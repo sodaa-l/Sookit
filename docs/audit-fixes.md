@@ -56,3 +56,13 @@
 | R2-7 | 低（跨平台） | titleBar Dynamic padding 改为 s.Padding(0, b.Right, 0, b.Left)（Windows b.Left=0 行为不变；macOS 避开左侧交通灯） | 代码审查，亮/暗 Windows 截图复查计划随最终构建 |
 | R2-5 | 低文档 | 已更新 DELIVERY 的线程/退出描述、实测测试状态与体积；最终发布将从干净 git commit 重建并更新 build-info SHA-256/非 dirty vcs 状态 | 最终 build-info 复核 |
 | R2-6 | 低测试 | 已补：Host.Post 挂载前行为、pendingTaskCount、config 尾随 JSON/并发、queuepage CoverDir、queue 恶意 ID/工作区、proc 上下文取消；其余 UI 视觉/真实计时退出仍为手工/烟测覆盖 | 上述测试 |
+
+## Round 3 独立复核（docs/audit-report-round3.md）
+
+**结论：高危 0、中危 0，无新发现。** 复核确认 R2-1～R2-4、R2-7 已修复：挂载前 Host.Post 只入队不内联；quitApp 在后台清理后再 App.Quit；动作 2 关机确认复检与 shutdown 绝对路径；pendingTaskCount 排除 Failed/Completed；标题栏左右用 b.Right/b.Left。指定包与全量 CGO_ENABLED=0 go test / go vet 通过。
+
+残余低危（无后续修改，记录为已知限制）：
+- 外部系统直接触发 OnBeforeQuit 时，OnQuit 在主线程 Queue.Close 同步清理且未显式关闭浏览器桥（仅 OS 结束会话/非 quitApp 路径；quitApp 常规退出已后台清理并关桥）。
+- 动作 2 在最终复检与启动 shutdown.exe 之间存在极窄 TOCTOU；只会在用户确认关机后的毫秒窗口内新建任务时触发。
+- pendingPost 使用追加队列，UI 线程/绑定并发时非严格 FIFO（功能正确性不依赖顺序）。
+- 桌面生命周期/主题切换/标题栏拖动/原生按钮/通知未做真机自动化，采用人工截屏+Release 烟测（activate→WM_CLOSE 正常退出 exit 0）。
