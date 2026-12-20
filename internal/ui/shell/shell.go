@@ -230,11 +230,6 @@ const (
 // appearance keeps the palette's deep background so light text stays legible.
 var mainBackdropFallback = s.LightDark(s.Hex("#F3F3F3"), s.Hex("#0F1315"))
 
-// sidebarBackground keeps the sidebar opaque in both themes: the requested
-// neutral #F5F5F5 in light appearance and the existing #181E21 dark Surface
-// so the dark palette's light text stays readable.
-var sidebarBackground = s.LightDark(s.Hex("#F5F5F5"), s.Hex("#181E21"))
-
 // sidebarBrand keeps the original Sookit artwork and wordmark at the top of
 // the now full-height sidebar (the old title bar's brand was not dropped).
 // It is not its own drag handle: sidebar's Column is the DragWindow region,
@@ -296,9 +291,9 @@ func (h *Host) sidebar() {
 	}
 	ui.Column().Style(
 		s.Width(250), s.Height(s.Fill), s.NoShrink(true),
-		// The sidebar is always opaque: #F5F5F5 in light appearance and the
-		// existing #181E21 Surface in dark appearance for readable contrast.
-		s.Background(sidebarBackground),
+		// The sidebar is always opaque; in the light palette Surface is the
+		// requested #FFFFFF (dark appearance keeps its #181E21 Surface).
+		s.Background(s.Palette.Surface),
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border),
 		// On macOS the traffic lights sit above the sidebar, so the brand
 		// starts below them (mygo-music's sidebar rule). Elsewhere the brand

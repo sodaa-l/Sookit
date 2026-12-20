@@ -28,7 +28,7 @@ const (
 // and mygo.json by the root version test. Release builds should pass their real
 // version (the Settings page passes App.Version). It is a var so -ldflags -X
 // can override it.
-var DefaultCurrentVersion = "build.261220.14"
+var DefaultCurrentVersion = "build.261220.13"
 
 // Status is the stringly state reported by update checks and downloads. The
 // values match the old Python API (newer/latest/ignored/failed/...).

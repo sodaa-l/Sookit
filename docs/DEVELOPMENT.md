@@ -73,7 +73,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 - **跨页面任务由队列统一调度**：页面不要把长任务塞进按钮回调；通过 `app.EnqueueYTDLP` 或 `queue.Manager.AddTask(TaskSpec{... Executor})` 入队，队列负责并发上限、暂停/恢复/取消、workspace、进程树终止、进度事件、持久化与清理。不要把后台 goroutine 的生命周期交给页面控件。
 - **可测试性**：页面依赖通过字段注入（`SniffFunc`、`FetchFunc`、`ConvertFunc`、`CheckSelfUpdate`、`Now` 等），使用 `ui.NewTester(view, w, h)` 做无头交互断言；按钮/输入框使用稳定且唯一的 `.Key("...")`（自动化测试与真实用户都依赖）。
 - **陈旧异步结果防护**：嗅探/封面/解析等异步回调必须校验请求代际或归属 ID，旧结果不得覆盖当前面板（旧决策 7/18/35/40、新实现代次校验）。
-- **主题与融合标题栏**：启动时 `kit.ApplyAccent(LoadThemeColor())`、`mygo.Theme.SetSource(savedThemeSource(cfg))`；设置页通过 `App.Hooks.SetThemeSource` 在主线程切换主题。窗口 `TitleBarHidden`、`TitleBarHeight=kit.WindowTitleBarHeight`(46)、`TrafficLightPosition=(20,20)`、`VibrancyUnderPage`，系统按钮仍由 MyGo 保留。侧栏为全高 250 DIP Column（`DragWindow`），背景始终不透明 `sidebarBackground`（浅色 #F5F5F5、深色 #181E21），顶部保留原版 logo + Sookit 字标（决策 96/97）；`c.TitleBar().Left>0` 时品牌区下移避开交通灯。`mainPane` 背景随 `c.Vibrancy()` 切换：true 为 Transparent（透出窗口的 Mica/系统材质），false 为 `mainBackdropFallback`（浅色 #F3F3F3、深色 #0F1315）；root/最外层在 true 时透明，侧栏用自身不透明白底覆盖自己的 250 DIP。主区最后叠加绝对定位 `page-top-edge` 拖动条（高度 `kit.WindowTopInset()`，Label“窗口顶部拖动区”）；其背景与主区同源，材质用 `MaterialFunc`：Vibrancy true 返回无着色 `glass.Blur{Radius:6}`（内容滚过时模糊、静止时透出同一份材质且无独立色带/发丝线），false 返回 nil 由背景画 #F3F3F3 回退。页面用 `kit.PageTop(base)` 或 `kit.PageStyle` 响应式预留安全区，使内容从窗口顶部开始、滚动时经过顶部条下方。不要恢复全宽不透明 titleBar；不要用固定像素覆盖系统按钮区域。详见决策 97（布局）、98（表面材质/颜色）与 99（侧栏浅色值改为 #F5F5F5）。
+- **主题与融合标题栏**：启动时 `kit.ApplyAccent(LoadThemeColor())`、`mygo.Theme.SetSource(savedThemeSource(cfg))`；设置页通过 `App.Hooks.SetThemeSource` 在主线程切换主题。窗口 `TitleBarHidden`、`TitleBarHeight=kit.WindowTitleBarHeight`(46)、`TrafficLightPosition=(20,20)`、`VibrancyUnderPage`，系统按钮仍由 MyGo 保留。侧栏为全高 250 DIP Column（`DragWindow`），背景始终不透明 `Palette.Surface`（浅色 #FFFFFF、深色 #181E21），顶部保留原版 logo + Sookit 字标（决策 96/97）；`c.TitleBar().Left>0` 时品牌区下移避开交通灯。`mainPane` 背景随 `c.Vibrancy()` 切换：true 为 Transparent（透出窗口的 Mica/系统材质），false 为 `mainBackdropFallback`（浅色 #F3F3F3、深色 #0F1315）；root/最外层在 true 时透明，侧栏用自身不透明白底覆盖自己的 250 DIP。主区最后叠加绝对定位 `page-top-edge` 拖动条（高度 `kit.WindowTopInset()`，Label“窗口顶部拖动区”）；其背景与主区同源，材质用 `MaterialFunc`：Vibrancy true 返回无着色 `glass.Blur{Radius:6}`（内容滚过时模糊、静止时透出同一份材质且无独立色带/发丝线），false 返回 nil 由背景画 #F3F3F3 回退。页面用 `kit.PageTop(base)` 或 `kit.PageStyle` 响应式预留安全区，使内容从窗口顶部开始、滚动时经过顶部条下方。不要恢复全宽不透明 titleBar；不要用固定像素覆盖系统按钮区域。详见决策 97（布局）与 98（表面材质/颜色）。
 - **字号下限 13 DIP**（决策 88）：全站所有界面文字（顶栏/侧栏/页头/卡片/表头/提示/徽标/底栏）显式 `FontSize` 不得低于 13 DIP；主题基准保持 14 DIP。`internal/ui/kit/font_floor_test.go` 的 `TestFontFloor13DIP` 守护该规则。长格式规格在 13 DIP 下允许最多两行换行并保留 Tooltip。
 - **路径与输入清洗**（旧决策 32）：路径输入框需 `.strip()` 清洗首尾引号并规范化，再进行 `preflight`（拒绝输出与任一输入同绝对路径、大小写不敏感/`os.SameFile` 同文件）；URL 输入框禁止用路径规范化（含 `://`）。
 
@@ -111,13 +111,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 
 ## 版本号规范（旧 PyQt6 规则，决策 85）
 
-格式 `YYMMDD.N`：日期 + 当天递增序号（当天首个版本 N=1），例如 `261220.14`。**三处同步**：
+格式 `YYMMDD.N`：日期 + 当天递增序号（当天首个版本 N=1），例如 `261220.13`。**三处同步**：
 
 | 位置 | 形式 | 当前值 |
 |---|---|---|
-| `main.go` `appVersion`（窗口标题/设置页/托盘） | 带 `build.` 前缀：`build.YYMMDD.N` | `build.261220.14` |
-| `mygo.json` `version`（MyGo 打包/安装器元数据） | 不带前缀：`YYMMDD.N` | `261220.14` |
-| `internal/update/version.go` `DefaultCurrentVersion`（空 Current 的更新检查缺省） | 带 `build.` 前缀 | `build.261220.14` |
+| `main.go` `appVersion`（窗口标题/设置页/托盘） | 带 `build.` 前缀：`build.YYMMDD.N` | `build.261220.13` |
+| `mygo.json` `version`（MyGo 打包/安装器元数据） | 不带前缀：`YYMMDD.N` | `261220.13` |
+| `internal/update/version.go` `DefaultCurrentVersion`（空 Current 的更新检查缺省） | 带 `build.` 前缀 | `build.261220.13` |
 
 - 根包 `version_test.go` 强制校验三处同步、日期合法性、语义化/日期解析及更新资产名；`scripts/build-release.ps1` 构建前再次校验。升版时三处一起改并运行测试，禁止只改一处。
 - **Release tag**：必须带前缀 `build.YYMMDD.N`（与 `APP_VERSION` 一致）；纯数字 `YYMMDD.N` 会被旧比较规则视为语义化。
@@ -169,8 +169,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 | 96 | 顶栏精简为原版 logo + Sookit 并增加左侧留白 | 顶栏移除“音视频工具箱”、分隔线与版本号及 Host.Version；仅保留 24 DIP 原版 logo 与 14 DIP 粗体 Sookit；左内边距 b.Left + 16 DIP（右仍 b.Right），44 DIP 拖动/双击最大化、主题同步不变；shell 新增几何/文本测试 | [96-simplify-titlebar-brand-and-inset.md](decisions/96-simplify-titlebar-brand-and-inset.md) |
 | 97 | 融合标题栏（借鉴 mygo-music）：全高侧栏品牌 + 悬浮玻璃拖动条 | 移除全宽 titleBar；250 DIP 全高侧栏 `DragWindow`，原版 24 DIP logo + 14 DIP 粗体 Sookit 常驻顶部（左 16 DIP、底距 8 DIP，12+24+8=44 保持旧导航起点）；macOS `TitleBar.Left>0` 时品牌下移。Window TitleBarHeight 46 + TrafficLightPosition(20,20)+VibrancySidebar（仅材质可用时透明，其余实色回退）。mainPane `page-top-edge` 绝对定位、`glass.ScrollEdge{Hard:true}`、`DragWindow`，高度 `kit.WindowTopInset()`；页面 `kit.PageStyle`/`kit.PageTop(base)` 响应式顶部安全区，内容从顶部滚动经过玻璃条下方；全屏/无控件为零。替代决策 83/96 的全宽顶栏布局，保留原版 logo/软件名；其中侧栏透明、主区不透明与 ScrollEdge 表面规则由决策 98 取代 | [97-blended-titlebar-sidebar-brand-glass-edge.md](decisions/97-blended-titlebar-sidebar-brand-glass-edge.md) |
 | 95 | 已完成页原仓缩略图网格、命令条与缩略图来源链 | 已完成列表改为 RepeatAutoFill(250–500) 自适应网格；卡片仅封面(16:9、MinHeight140、Contain、圆角8)+两行粗体标题+频道/时长单行 meta；封面点击 Popover 命令条（打开文件/文件夹/删除文件）；删除支持默认仅删记录与勾选同时删本地文件（批任务无确认），新增 Hooks.OpenFile；缩略图按 covers 缓存→cover_data→input_img→input_video 抽帧并回写缓存→cover_url 下载，迟到封面重试；嗅探成功封面写入 metadata.cover_data；与旧记录兼容 | [95-completed-page-legacy-thumbnail-grid.md](decisions/95-completed-page-legacy-thumbnail-grid.md) |
-| 98 | 白色不透明侧栏、主区 UnderPage Vibrancy 与 #F3F3F3 回退 | 侧栏始终不透明（浅色 #FFFFFF 后由决策 99 改为 #F5F5F5；深色保留 #181E21 保可读）；Window VibrancyUnderPage（Windows 仍 Mica），主区与 page-top-edge 随 c.Vibrancy() 切换：true 透明、false 浅色 #F3F3F3（深色 #0F1315）；顶部不再用 ScrollEdge 固定底色/硬边，改为无着色 `glass.Blur{Radius:6}`，回退 nil 画 #F3F3F3；测试用 Tester.Image 像素断言 | [98-opaque-white-sidebar-vibrancy-main.md](decisions/98-opaque-white-sidebar-vibrancy-main.md) |
-| 99 | 侧栏浅色背景微调为 #F5F5F5 | 新增 `sidebarBackground = LightDark(#F5F5F5,#181E21)` 并用于 sidebar Column；浅色侧栏继续不透明、不参与 Vibrancy，深色保持；主区/顶部条 Vibrancy 与 #F3F3F3 回退不变；按用户要求小改动不重建发布包；版本升 .14 | [99-sidebar-background-f5f5f5.md](decisions/99-sidebar-background-f5f5f5.md) |
+| 98 | 白色不透明侧栏、主区 UnderPage Vibrancy 与 #F3F3F3 回退 | 侧栏始终不透明 Surface（浅色 #FFFFFF；深色保留 #181E21 保可读）；Window VibrancyUnderPage（Windows 仍 Mica），主区与 page-top-edge 随 c.Vibrancy() 切换：true 透明、false 浅色 #F3F3F3（深色 #0F1315）；顶部不再用 ScrollEdge 固定底色/硬边，改为无着色 `glass.Blur{Radius:6}`，回退 nil 画 #F3F3F3；测试用 Tester.Image 像素断言 | [98-opaque-white-sidebar-vibrancy-main.md](decisions/98-opaque-white-sidebar-vibrancy-main.md) |
 | 旧 01–73 | 旧版行为决策（迁移参考） | 详见适用性矩阵；行为参考不等于当前实现已逐项对齐，具体以代码/交付说明为准 | [README.md](decisions/README.md) |
 
 ## 迁移说明
