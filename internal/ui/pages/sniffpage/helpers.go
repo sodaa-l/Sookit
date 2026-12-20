@@ -41,16 +41,41 @@ func displayChannel(info *sniff.Info) string {
 	return "未知"
 }
 
-// buildOptionRows groups default-view cards into pairs for the two-column grid.
+// optionColumns chooses a balanced card count per row for the default view:
+// up to three options sit in one full row (the common case for X/YouTube
+// videos), four options use a 2x2 grid instead of leaving one orphan card,
+// and larger groups flow in rows of three with the last row stretched.
+func optionColumns(n int) int {
+	switch {
+	case n <= 0:
+		return 0
+	case n <= 3:
+		return n
+	case n == 4:
+		return 2
+	default:
+		return 3
+	}
+}
+
+// buildOptionRows groups default-view cards into adaptive rows. Every row's
+// cards share the available width, so no half-empty row is left behind.
 func buildOptionRows(kind string, opts []sniff.ViewOption) []optionRow {
-	rows := make([]optionRow, 0, (len(opts)+1)/2)
-	for i := 0; i < len(opts); i += 2 {
-		row := optionRow{A: optionCell{Kind: kind, Index: i, Opt: opts[i]}}
-		if i+1 < len(opts) {
-			cell := optionCell{Kind: kind, Index: i + 1, Opt: opts[i+1]}
-			row.B = &cell
+	if len(opts) == 0 {
+		return nil
+	}
+	cols := optionColumns(len(opts))
+	rows := make([]optionRow, 0, (len(opts)+cols-1)/cols)
+	for i := 0; i < len(opts); i += cols {
+		end := i + cols
+		if end > len(opts) {
+			end = len(opts)
 		}
-		rows = append(rows, row)
+		cells := make([]optionCell, 0, end-i)
+		for j := i; j < end; j++ {
+			cells = append(cells, optionCell{Kind: kind, Index: j, Opt: opts[j]})
+		}
+		rows = append(rows, optionRow{Cells: cells})
 	}
 	return rows
 }

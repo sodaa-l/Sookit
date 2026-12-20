@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -1143,6 +1144,132 @@ func TestSniffLayoutIsVerticalWithBottomActionBar(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("OpenFolderFunc was not called")
+	}
+}
+
+func TestBuildOptionRowsAdaptiveColumns(t *testing.T) {
+	makeOpts := func(n int) []sniff.ViewOption {
+		out := make([]sniff.ViewOption, n)
+		for i := range out {
+			out[i] = sniff.ViewOption{
+				ID: fmt.Sprintf("v%d", i), Kind: sniff.OptionKindVideo,
+				Title: fmt.Sprintf("format-%d", i), Subtitle: "avc1 · mp4", Spec: fmt.Sprintf("spec-%d", i),
+			}
+		}
+		return out
+	}
+	cases := []struct {
+		n        int
+		rows     int
+		rowSizes []int
+	}{
+		{0, 0, nil},
+		{1, 1, []int{1}},
+		{2, 1, []int{2}},
+		{3, 1, []int{3}},    // 3 formats: one full row (no orphan card)
+		{4, 2, []int{2, 2}}, // 4 formats: balanced 2x2 instead of 3+1
+		{5, 2, []int{3, 2}}, // last row stretches its two cards
+		{6, 2, []int{3, 3}},
+		{7, 3, []int{3, 3, 1}},
+	}
+	for _, tc := range cases {
+		rows := buildOptionRows(sniff.OptionKindVideo, makeOpts(tc.n))
+		if len(rows) != tc.rows {
+			t.Fatalf("n=%d: got %d rows, want %d", tc.n, len(rows), tc.rows)
+		}
+		gotIndex := 0
+		for ri, row := range rows {
+			if len(row.Cells) != tc.rowSizes[ri] {
+				t.Fatalf("n=%d row=%d: got %d cells, want %d", tc.n, ri, len(row.Cells), tc.rowSizes[ri])
+			}
+			for _, cell := range row.Cells {
+				if cell.Index != gotIndex || cell.Kind != sniff.OptionKindVideo || cell.Opt.ID != fmt.Sprintf("v%d", gotIndex) {
+					t.Fatalf("n=%d row=%d: cell=%+v, want index %d in order", tc.n, ri, cell, gotIndex)
+				}
+				gotIndex++
+			}
+		}
+		if gotIndex != tc.n {
+			t.Fatalf("n=%d: placed %d cells", tc.n, gotIndex)
+		}
+	}
+}
+
+func TestDefaultViewThreeColumnsFillRow(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	p.SniffFunc = staticSniff(&sniff.Info{
+		Title: "三列布局", Channel: "测试频道", Duration: 3725, ID: "abc123DEF45", Extractor: "youtube",
+		Formats: []sniff.Format{
+			{FormatID: "18", Ext: "mp4", Type: sniff.TypeVideoAudio, Quality: "360p", VCodec: "avc1", ACodec: "mp4a", Height: 360, Filesize: 20 << 20},
+			{FormatID: "137", Ext: "mp4", Type: sniff.TypeVideoOnly, Quality: "1080p", VCodec: "avc1", Height: 1080, FPS: 30, Filesize: 80 << 20},
+			{FormatID: "247", Ext: "webm", Type: sniff.TypeVideoOnly, Quality: "720p", VCodec: "vp9", Height: 720, FPS: 30, Filesize: 40 << 20},
+			{FormatID: "140", Ext: "m4a", Type: sniff.TypeAudioOnly, Quality: "128kbps", ACodec: "mp4a", Abr: 128, Filesize: 4 << 20},
+			{FormatID: "251", Ext: "webm", Type: sniff.TypeAudioOnly, Quality: "160kbps", ACodec: "opus", Abr: 160, Filesize: 5 << 20},
+			{FormatID: "250", Ext: "webm", Type: sniff.TypeAudioOnly, Quality: "32kbps", ACodec: "opus", Abr: 32, Filesize: 2 << 20},
+		},
+	}, nil)
+	tt := ui.NewTester(p.View, 880, 820)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	submitURLViaEnter(t, tt, testVideoURL)
+	waitFor(t, tt, "three-column default view", func() bool {
+		return tt.HasText("三列布局") && !p.sniffing.Peek() && len(p.videoRows.Peek()) > 0
+	})
+	// Three video formats share one row instead of wrapping 2+1 and leaving
+	// half the row empty; the same applies to the three audio formats.
+	if rows := p.videoRows.Peek(); len(rows) != 1 || len(rows[0].Cells) != 3 {
+		t.Fatalf("video rows = %d (first has %d cells), want one row of three", len(rows), len(rows[0].Cells))
+	}
+	if rows := p.audioRows.Peek(); len(rows) != 1 || len(rows[0].Cells) != 3 {
+		t.Fatalf("audio rows = %d, want one row of three", len(rows))
+	}
+	r1080, ok := tt.Find("1080p")
+	if !ok {
+		t.Fatalf("1080p card title not found; texts=%q", tt.Texts())
+	}
+	r720, ok := tt.Find("720p")
+	if !ok {
+		t.Fatalf("720p card title not found; texts=%q", tt.Texts())
+	}
+	r360, ok := tt.Find("360p")
+	if !ok {
+		t.Fatalf("360p card title not found; texts=%q", tt.Texts())
+	}
+	// A selected card has a 2px accent border instead of 1px, which shifts
+	// its text by one pixel; allow that within the same visual row.
+	sameRow := func(ys ...float32) bool {
+		for _, y := range ys[1:] {
+			d := y - ys[0]
+			if d < 0 {
+				d = -d
+			}
+			if d > 2 {
+				return false
+			}
+		}
+		return true
+	}
+	if !sameRow(r1080.Y, r720.Y, r360.Y) {
+		t.Fatalf("three video cards should share one row: 1080p=%+v 720p=%+v 360p=%+v", r1080, r720, r360)
+	}
+	if !(r1080.X < r720.X && r720.X < r360.X) {
+		t.Fatalf("three video cards should be laid out left to right: 1080p=%+v 720p=%+v 360p=%+v", r1080, r720, r360)
+	}
+	if r720.X-r1080.X < 150 || r360.X-r720.X < 150 {
+		t.Fatalf("three columns should spread across the panel width: 1080p=%+v 720p=%+v 360p=%+v", r1080, r720, r360)
+	}
+	a160, _ := tt.Find("160kbps")
+	a128, _ := tt.Find("128kbps")
+	a32, _ := tt.Find("32kbps")
+	if !sameRow(a160.Y, a128.Y, a32.Y) || !(a160.X < a128.X && a128.X < a32.X) {
+		t.Fatalf("three audio cards should share one row: 160=%+v 128=%+v 32=%+v", a160, a128, a32)
+	}
+	if a160.Y <= r1080.Y {
+		t.Fatalf("audio group should sit below video group: audio=%+v video=%+v", a160, r1080)
+	}
+	if u := tt.Untracked(); len(u) != 0 {
+		t.Fatalf("untracked reads: %v", u)
 	}
 }
 

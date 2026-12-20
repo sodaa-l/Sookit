@@ -5,7 +5,7 @@ Sookit 是原 PyQt6/Fluent 桌面工具「Sookit 音视频工具箱」的独立�
 - 许可证：GPL-3.0-or-later（见 [LICENSE](LICENSE)；原项目为同一许可证）。
 - 数据目录：默认沿用旧版 `%APPDATA%\Sookit`、`%LOCALAPPDATA%\Sookit\{covers,log}`，支持原 `VIDEOTOOLBOX_*` 环境变量覆盖；不修改旧程序目录。
 - 原版 Sookit 图标、托盘图标、Chrome 扩展与 GPL 许可证均来自旧仓库。
-- 版本号沿用旧版 PyQt6 规则：应用/标题/发布 tag 为 `build.YYMMDD.rev`，`mygo.json` 打包版本为 `YYMMDD.rev`（当前 `build.261220.2` / `261220.2`），详见 [开发文档](docs/DEVELOPMENT.md)。
+- 版本号沿用旧版 PyQt6 规则：应用/标题/发布 tag 为 `build.YYMMDD.rev`，`mygo.json` 打包版本为 `YYMMDD.rev`（当前 `build.261220.3` / `261220.3`），详见 [开发文档](docs/DEVELOPMENT.md)。
 
 ## 快速开始
 

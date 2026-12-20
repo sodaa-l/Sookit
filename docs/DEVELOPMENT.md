@@ -108,13 +108,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 
 ## 版本号规范（旧 PyQt6 规则，决策 85）
 
-格式 `YYMMDD.N`：日期 + 当天递增序号（当天首个版本 N=1），例如 `261220.2`。**三处同步**：
+格式 `YYMMDD.N`：日期 + 当天递增序号（当天首个版本 N=1），例如 `261220.3`。**三处同步**：
 
 | 位置 | 形式 | 当前值 |
 |---|---|---|
-| `main.go` `appVersion`（窗口标题/设置页/托盘） | 带 `build.` 前缀：`build.YYMMDD.N` | `build.261220.2` |
-| `mygo.json` `version`（MyGo 打包/安装器元数据） | 不带前缀：`YYMMDD.N` | `261220.2` |
-| `internal/update/version.go` `DefaultCurrentVersion`（空 Current 的更新检查缺省） | 带 `build.` 前缀 | `build.261220.2` |
+| `main.go` `appVersion`（窗口标题/设置页/托盘） | 带 `build.` 前缀：`build.YYMMDD.N` | `build.261220.3` |
+| `mygo.json` `version`（MyGo 打包/安装器元数据） | 不带前缀：`YYMMDD.N` | `261220.3` |
+| `internal/update/version.go` `DefaultCurrentVersion`（空 Current 的更新检查缺省） | 带 `build.` 前缀 | `build.261220.3` |
 
 - 根包 `version_test.go` 强制校验三处同步、日期合法性、语义化/日期解析及更新资产名；`scripts/build-release.ps1` 构建前再次校验。升版时三处一起改并运行测试，禁止只改一处。
 - **Release tag**：必须带前缀 `build.YYMMDD.N`（与 `APP_VERSION` 一致）；纯数字 `YYMMDD.N` 会被旧比较规则视为语义化。
@@ -155,6 +155,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 | 84 | 审计修复与发布策略更新 | Round 1–3 审计高/中危清零：退出/投递/取消/超时/路径/持久化修复与回归测试；发布从干净 commit 重建；残余低危记录 | [84-audit-fixes-and-release-policy.md](decisions/84-audit-fixes-and-release-policy.md) |
 | 85 | 版本号对齐旧规则与旧文档迁移治理 | 版本 `build.YYMMDD.rev` / 打包 `YYMMDD.rev` 三处同步并有测试/脚本校验；tag `build.*`、安装器规范名 `Sookit-Setup-YYMMDD.rev.exe`；决策按 `docs/decisions/NN-slug.md` 管理，旧适用决策原文迁入、未迁移项逐条说明 | [85-version-rule-and-legacy-doc-migration.md](decisions/85-version-rule-and-legacy-doc-migration.md) |
 | 86 | 视频嗅探页上下布局与底部固定操作栏 | 页头→URL 卡→整宽视频信息卡→整宽可滚动格式面板→固定底栏（保存目录/浏览/打开目录/已选摘要/立即下载）；无后端变更，Key 保持不变（下载按钮文案改「立即下载」） | [86-sniff-page-vertical-layout.md](decisions/86-sniff-page-vertical-layout.md) |
+| 87 | 嗅探默认视图自适应多列卡片 | 按选项数选列（≤3 用 n 列、4 用 2×2、≥5 每行 3 且末行均分铺满）；`optionRow.Cells` 等宽；卡片白底/选中强调描边浅底、三行信息单行省略+Tooltip；新增自适应列与三列几何测试 | [87-sniff-default-view-adaptive-grid.md](decisions/87-sniff-default-view-adaptive-grid.md) |
 | 旧 01–73 | 旧版行为决策（迁移参考） | 详见适用性矩阵；行为参考不等于当前实现已逐项对齐，具体以代码/交付说明为准 | [README.md](decisions/README.md) |
 
 ## 迁移说明
