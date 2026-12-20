@@ -10,8 +10,10 @@ import (
 )
 
 // appVersion is the version reported in the window title and Settings page.
-// mygo.json keeps the packaging version (0.1.0) in step with it.
-const appVersion = "0.1.0-mygo"
+// It follows the legacy PyQt6 rule build.YYMMDD.rev (see docs/DEVELOPMENT.md).
+// mygo.json keeps the packaging version (YYMMDD.rev, without the build. prefix)
+// and internal/update.DefaultCurrentVersion keeps the full value in step.
+const appVersion = "build.261220.1"
 
 func main() {
 	silent := false

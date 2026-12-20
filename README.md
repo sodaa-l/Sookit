@@ -5,6 +5,7 @@ Sookit 是原 PyQt6/Fluent 桌面工具「Sookit 音视频工具箱」的独立�
 - 许可证：GPL-3.0-or-later（见 [LICENSE](LICENSE)；原项目为同一许可证）。
 - 数据目录：默认沿用旧版 `%APPDATA%\Sookit`、`%LOCALAPPDATA%\Sookit\{covers,log}`，支持原 `VIDEOTOOLBOX_*` 环境变量覆盖；不修改旧程序目录。
 - 原版 Sookit 图标、托盘图标、Chrome 扩展与 GPL 许可证均来自旧仓库。
+- 版本号沿用旧版 PyQt6 规则：应用/标题/发布 tag 为 `build.YYMMDD.rev`，`mygo.json` 打包版本为 `YYMMDD.rev`（当前 `build.261220.1` / `261220.1`），详见 [开发文档](docs/DEVELOPMENT.md)。
 
 ## 快速开始
 
@@ -24,8 +25,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1
 构建脚本会先编译 `packaging/sookit-native-host.exe`，再由 `go tool mygo build` 生成：
 
 - `build/windows-amd64/Sookit.exe` 与 `sookit-native-host.exe`（浏览器 Native Messaging 宿主）、`browser-extension/`
-- `build/windows-amd64/sookit-setup-0.1.0-amd64.exe`（NSIS 安装器，未签名开发版）
-- `dist/Sookit-0.1.0-windows-amd64/` 便携目录与 zip，以及安装器副本与 `build-info.txt`
+- `build/windows-amd64/sookit-setup-<YYMMDD.rev>-amd64.exe`（MyGo 原始 NSIS 输出，未签名开发版）
+- `dist/Sookit-<YYMMDD.rev>-windows-amd64/` 便携目录与 zip（含 docs/DEVELOPMENT.md 与 docs/decisions/）
+- `dist/Sookit-Setup-<YYMMDD.rev>.exe`（按旧更新资产契约重命名的规范安装器副本，build-info.txt 记录其 SHA-256）
 
 ## 目录结构
 
@@ -42,10 +44,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1
 
 ## 文档导航
 
-- [交付说明与功能对照](docs/DELIVERY.md)
-- [人工后续步骤（签名/发布/商店）](docs/MANUAL_FOLLOWUPS.md)
-- [架构决策](docs/decisions.md) · [迁移规格](docs/migration-spec.md) · [进度记录](docs/progress.md)
-- [独立审计报告 Round 1](docs/audit-report.md) · [Round 2](docs/audit-report-round2.md)（如已生成） · [QA E2E 报告](docs/qa-e2e-report.md)
+- [开发文档（架构/模块/约定/版本/发布/决策索引）](docs/DEVELOPMENT.md)
+- [交付说明与功能对照](docs/DELIVERY.md) · [人工后续步骤（签名/发布/商店）](docs/MANUAL_FOLLOWUPS.md)
+- [决策目录 docs/decisions/](docs/decisions/README.md)（01–73 旧版行为参考适用性矩阵、74 起新仓决策） · [迁移规格](docs/migration-spec.md) · [进度记录](docs/progress.md)
+- [独立审计报告 Round 1](docs/audit-report.md) · [Round 2](docs/audit-report-round2.md) · [Round 3](docs/audit-report-round3.md) · [QA E2E 报告](docs/qa-e2e-report.md)
 - [旧仓行为规格](docs/research/old-repo-spec.md) · [MyGo API 速查](docs/research/mygo-ui-cheatsheet.md)
 - [第三方许可声明](THIRD_PARTY_NOTICES/README.md)
 
@@ -53,5 +55,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1
 
 - 所有迁移/E2E/审计使用临时隔离目录 `.tmp/`；未改动真实用户配置或旧仓库。
 - 浏览器桥接仅监听当前用户+SYSTEM 的命名管道，验证固定扩展 origin/URL 白名单，总闸损坏时 fail-closed。
-- 未配置签名密钥的本地构建不启用自动安装更新：设置页仅检查更新并打开 Release 页面（详见 DECISIONS D6）。
+- 未配置签名密钥的本地构建不启用自动安装更新：设置页仅检查更新并打开 Release 页面（详见决策 79）。
 - 禁止 `ui.WebView`、cgo；`plugins/automation` 仅存在于 `//go:build e2e` 文件，Release 不包含。

@@ -29,6 +29,19 @@ jobs:
       - name: Show toolchain
         run: go version
 
+      - name: Check legacy date version rule and synced sources
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $cfg = Get-Content mygo.json -Raw -Encoding UTF8 | ConvertFrom-Json
+          $v = [string]$cfg.version
+          if ($v -notmatch '^\d{6}\.\d+$') { throw "mygo.json version '$v' is not YYMMDD.rev" }
+          $main = Get-Content main.go -Raw -Encoding UTF8
+          if ($main -notmatch ('const appVersion = "build\.' + [regex]::Escape($v) + '"')) { throw "main.go appVersion is not build.$v" }
+          $upd = Get-Content internal/update/version.go -Raw -Encoding UTF8
+          if ($upd -notmatch ('DefaultCurrentVersion = "build\.' + [regex]::Escape($v) + '"')) { throw "update.DefaultCurrentVersion is not build.$v" }
+          Write-Host "Version rule check passed: build.$v (packaging $v)"
+
       - name: Pure Go tests (CGO disabled)
         run: go test -count=1 ./...
 
@@ -53,7 +66,7 @@ jobs:
       - name: Check license and notices files
         shell: pwsh
         run: |
-          $required = @("LICENSE", "README.md", "THIRD_PARTY_NOTICES/README.md", "THIRD_PARTY_NOTICES/github.com-egoist-mygo/LICENSE", "docs/DELIVERY.md", "docs/MANUAL_FOLLOWUPS.md")
+          $required = @("LICENSE", "README.md", "THIRD_PARTY_NOTICES/README.md", "THIRD_PARTY_NOTICES/github.com-egoist-mygo/LICENSE", "docs/DELIVERY.md", "docs/MANUAL_FOLLOWUPS.md", "docs/DEVELOPMENT.md", "docs/decisions/README.md", "docs/decisions/74-version-and-framework-lock.md")
           foreach ($f in $required) { if (-not (Test-Path -LiteralPath $f)) { throw "Missing required file: $f" } }
 
       - name: Build native browser host (Go, no cgo)

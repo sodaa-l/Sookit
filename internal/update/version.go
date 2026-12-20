@@ -24,9 +24,11 @@ const (
 )
 
 // DefaultCurrentVersion is used when a caller passes an empty Current. It
-// matches the last Python build's APP_VERSION; release builds should pass
-// their real version instead. It is a var so -ldflags -X can override it.
-var DefaultCurrentVersion = "build.261107.1"
+// follows the legacy build.YYMMDD.rev rule and is kept in step with main.appVersion
+// and mygo.json by the root version test. Release builds should pass their real
+// version (the Settings page passes App.Version). It is a var so -ldflags -X
+// can override it.
+var DefaultCurrentVersion = "build.261220.1"
 
 // Status is the stringly state reported by update checks and downloads. The
 // values match the old Python API (newer/latest/ignored/failed/...).

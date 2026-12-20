@@ -32,9 +32,26 @@ function Invoke-Checked {
 }
 
 $Config = Get-Content -LiteralPath (Join-Path $Root "mygo.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-$AppVersion = if ($Version) { $Version } else { [string]$Config.version }
+# Version convention (legacy PyQt6 rule, see docs/DEVELOPMENT.md and decision 85):
+#   main.appVersion / update.DefaultCurrentVersion = build.YYMMDD.rev
+#   mygo.json version                               = YYMMDD.rev
+$AppVersion = [string]$Config.version
 if (-not $AppVersion) { throw "mygo.json has no version" }
-Write-Host ("== Sookit {0} release build (CGO_ENABLED=0) ==" -f $AppVersion)
+if ($AppVersion -notmatch '^\d{6}\.\d+$') { throw "mygo.json version '$AppVersion' is not YYMMDD.rev" }
+if ($Version) {
+    $NormalizedVersion = $Version -replace '^build\.', ''
+    if ($NormalizedVersion -ne $AppVersion) { throw "-Version '$Version' does not match mygo.json version '$AppVersion'" }
+}
+$FullVersion = "build.$AppVersion"
+$MainSource = Get-Content -LiteralPath (Join-Path $Root "main.go") -Raw -Encoding UTF8
+if ($MainSource -notmatch ('const appVersion = "' + [regex]::Escape($FullVersion) + '"')) {
+    throw "main.go appVersion is not $FullVersion (sync main.go, mygo.json, internal/update/version.go)"
+}
+$UpdateVersionSource = Get-Content -LiteralPath (Join-Path $Root "internal/update/version.go") -Raw -Encoding UTF8
+if ($UpdateVersionSource -notmatch ('DefaultCurrentVersion = "' + [regex]::Escape($FullVersion) + '"')) {
+    throw "internal/update/version.go DefaultCurrentVersion is not $FullVersion"
+}
+Write-Host ("== Sookit {0} (packaging {1}) release build (CGO_ENABLED=0) ==" -f $FullVersion, $AppVersion)
 
 if (-not (Test-Path -LiteralPath (Join-Path $Root "packaging/com.sookit.browser.json"))) {
     # Never required at build time: the packaged app writes the absolute host
@@ -64,8 +81,12 @@ Invoke-Checked "go" $MygoArgs
 
 $SookitExe = Join-Path $BuildDir "Sookit.exe"
 $BuiltHost = Join-Path $BuildDir "sookit-native-host.exe"
-$InstallerName = "sookit-setup-{0}-amd64.exe" -f $AppVersion
-$Installer = Join-Path $BuildDir $InstallerName
+# MyGo names its raw NSIS output <slug>-setup-<version>-<arch>.exe. The legacy
+# update contract downloads Sookit-Setup-<version>.exe (no build. prefix, no
+# arch); keep the raw output in build/ and publish the canonical asset copy.
+$InstallerRawName = "sookit-setup-{0}-amd64.exe" -f $AppVersion
+$InstallerRaw = Join-Path $BuildDir $InstallerRawName
+$InstallerName = "Sookit-Setup-{0}.exe" -f $AppVersion
 if (-not (Test-Path -LiteralPath $SookitExe)) { throw "Sookit.exe not found in $BuildDir" }
 if (-not (Test-Path -LiteralPath $BuiltHost)) { throw "sookit-native-host.exe not found in $BuildDir" }
 
@@ -89,10 +110,11 @@ Copy-Item -LiteralPath (Join-Path $Root "LICENSE") -Destination (Join-Path $Port
 Copy-Item -LiteralPath (Join-Path $Root "README.md") -Destination (Join-Path $Portable "README.md") -Force
 Copy-Item -LiteralPath (Join-Path $Root "THIRD_PARTY_NOTICES") -Destination (Join-Path $Portable "THIRD_PARTY_NOTICES") -Recurse -Force
 New-Item -ItemType Directory -Force -Path (Join-Path $Portable "docs") | Out-Null
-foreach ($d in @("DELIVERY.md", "MANUAL_FOLLOWUPS.md", "decisions.md")) {
+foreach ($d in @("DELIVERY.md", "MANUAL_FOLLOWUPS.md", "DEVELOPMENT.md")) {
     $src = Join-Path $Root ("docs/" + $d)
     if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination (Join-Path $Portable ("docs/" + $d)) -Force }
 }
+Copy-Item -LiteralPath (Join-Path $Root "docs/decisions") -Destination (Join-Path $Portable "docs/decisions") -Recurse -Force
 
 # Compose build info: exact toolchain, embedded modules and SHA-256 of every distributed executable.
 $GoVersion = (& go version 2>&1 | Out-String).Trim()
@@ -104,7 +126,8 @@ function Get-Sha256([string]$Path) {
 $Lines = New-Object System.Collections.Generic.List[string]
 $Lines.Add("Sookit MyGo build info")
 $Lines.Add(("Built (UTC): {0}" -f [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")))
-$Lines.Add(("App version: {0}" -f $AppVersion))
+$Lines.Add(("App version (APP_VERSION): {0}" -f $FullVersion))
+$Lines.Add(("Packaging version (mygo.json): {0}" -f $AppVersion))
 $Lines.Add(("Toolchain: {0}" -f $GoVersion))
 $Lines.Add("CGO_ENABLED=0; MyGo v1.0.0-beta.14; no WebView; no e2e automation plugin")
 $Lines.Add("")
@@ -112,7 +135,7 @@ $Lines.Add("SHA-256:")
 foreach ($f in @("Sookit.exe", "sookit-native-host.exe")) {
     $Lines.Add(("{0}  {1}" -f (Get-Sha256 (Join-Path $Portable $f)), $f))
 }
-if (Test-Path -LiteralPath $Installer) { $Lines.Add(("{0}  {1}" -f (Get-Sha256 $Installer), $InstallerName)) }
+if (Test-Path -LiteralPath $InstallerRaw) { $Lines.Add(("{0}  {1}" -f (Get-Sha256 $InstallerRaw), $InstallerName)) }
 $Lines.Add("")
 $Lines.Add("go version -m Sookit.exe:")
 $Lines.Add($ModuleInfo)
@@ -124,8 +147,8 @@ $Lines.Add("Note: com.sookit.browser.json is generated next to Sookit.exe on fir
 $Lines | Set-Content -LiteralPath (Join-Path $Portable "build-info.txt") -Encoding UTF8
 $Lines | Set-Content -LiteralPath (Join-Path $DistRoot "build-info.txt") -Encoding UTF8
 
-if (Test-Path -LiteralPath $Installer) {
-    Copy-Item -LiteralPath $Installer -Destination (Join-Path $DistRoot $InstallerName) -Force
+if (Test-Path -LiteralPath $InstallerRaw) {
+    Copy-Item -LiteralPath $InstallerRaw -Destination (Join-Path $DistRoot $InstallerName) -Force
 } else {
     Write-Host "i Installer was skipped or not produced; portable folder is still complete."
 }

@@ -1,0 +1,163 @@
+# Sookit（Go + MyGo）开发文档
+
+> 面向开发者与 AI 编码助手的快速上手指南：架构、模块速查、编码约定、已知边界与**决策索引**。
+> 本文由旧仓 PyQt6 `docs/DEVELOPMENT.md` 中仍适用的通用工程规则、行为契约、版本与发布规范迁移并适配到纯 Go + MyGo 实现（2026-12-20）；旧仓专属架构/流程不再照搬。
+
+## 架构总览
+
+```text
+main.go                 入口：--silent、单实例锁、OnSecondInstance、app.New → newDesktop
+desktop.go              窗口/托盘/通知/关闭确认/退出清理/自动退出与关机/主题钩子
+desktop_browser.go      浏览器本机桥（status/activate/download_best/download_cover…）与宿主清单维护
+pages.go                8 个页面注入 App 并装配到 shell（无占位页面）
+automation_e2e.go       仅 //go:build e2e：导入 MyGo plugins/automation 供外部测试驱动
+  │
+  ├─ internal/app       容器：版本/路径/配置/日志/队列；任务入队、旧式封面下载、桌面 Hooks
+  ├─ internal/ui        kit（主题/控件）· shell（一体化标题栏、侧栏、页面保活）· pages（8 个页面）
+  ├─ 领域包            media / sniff / subtitle / gifconv / queue / browser / update / download
+  ├─ 基础设施          paths / config / proc / autostart / applog
+  └─ nativehost        独立 Chrome Native Messaging 宿主入口（打包为 sookit-native-host.exe）
+```
+
+依赖方向：`pages` → `app`/领域包；领域包不依赖 UI；`internal/proc` 统一管理外部进程；`internal/app` 负责把桌面回调注入页面（可注入测试函数）。旧仓 PyQt6/Fluent/QThread 模块映射：MainWindow → desktop.go + shell；PageBase/QThread Worker → 页面异步函数 + goroutine + Host.Post/ctx.Post；Functions/workers → internal 领域包；native_host.py → internal/browser/nativehost。
+
+## 目录与模块速查
+
+| 路径 | 职责 / 关键导出 |
+|---|---|
+| `main.go` / `desktop*.go` / `pages.go` | `appVersion = "build.YYMMDD.rev"`、单实例、托盘、通知、`task_complete_action`、浏览器 IPC、页面装配 |
+| `internal/app` | `App{Version,Root,DataDir,CoverDir,Cfg,Log,Queue,SniffOpts,Hooks}`、`EnqueueYTDLP`、`DownloadBrowserCover`、`Close` |
+| `internal/paths` | `DataDir/CoverDir/LogDir/ToolsDir/ConfigFile/CompletedTasksFile/ActiveWorkspacesFile/UpdatesDir`；`%APPDATA%/Sookit`、`%LOCALAPPDATA%/Sookit` 与 `VIDEOTOOLBOX_*` 覆盖 |
+| `internal/config` | JSON 配置 `Store`：原子写、保留未知键、下载设置、关闭动作、主题/浏览器开关等；损坏配置 fail-closed 规则见决策 77 |
+| `internal/proc` | `Command/Exit/Running`、`Start/Run/Capture/CaptureBytes/CaptureBytesContext`、`KillTreePID/PausePID/ResumePID`；隐藏窗口、合并输出、进程树 |
+| `internal/applog` | 1MB×3 轮转日志、订阅、最近 500 行；关闭后不再重开文件 |
+| `internal/autostart` | HKCU Run 键 `Sookit` = `"<exe>" --silent` |
+| `internal/media` | FFmpeg/FFprobe 探测、`BurnSubtitles`、`ReplaceAudio`、`ExtractAudio`、`ExtractFrame`、时长/大小格式化 |
+| `internal/sniff` | yt-dlp 定位/参数、`Sniff`、平台元数据/频道/直播/GIF 列表、默认视图选项、格式分类、缩略图 |
+| `internal/subtitle` | 轨道构建/筛选/分组、字幕与评论下载、严格清单、字幕/评论输出格式 |
+| `internal/download` | `RunYTDLP`/`DownloadVideo/RunArgs`（宽容媒体验收、严格字幕清单、诊断回放）、aria2c、进度解析、缩略图下载 |
+| `internal/gifconv` | 自动质量决策/自定义参数/宽度搜索/预算、`ConvertToGIF`、`FetchItems`、`DownloadAndConvert` |
+| `internal/queue` | `Manager` 并发（默认3）、workspace/registry/completed 持久化、暂停/恢复/取消、进度解析、事件订阅、旧数据形状兼容 |
+| `internal/browser` | 协议、URL 白名单、`Server/Client` 命名管道、Native Host、注册诊断/修复、源码态重建 |
+| `internal/update` | `IsNewer/IsSemver/IsDateVersion/AssetVersion/SetupAssetName`、发布检查、安装器下载+SHA-256、yt-dlp/Deno 更新 |
+| `internal/ui/kit` | 主题 token、原始图标、Card/Section/Alert/Field/Button 等 MyGo 原生控件封装 |
+| `internal/ui/shell` | `Host`/`Page`、待挂载投递队列 `pendingPost`、自绘标题栏、侧栏、页面保活与 Badge |
+| `internal/ui/pages/*` | `sniffpage`、`monitorpage`、`gifpage`、`toolspages`（burn/replace/extract）、`queuepage`、`settingspage`；稳定自动化 Key 与可注入依赖 |
+| `browser-extension/` | 旧版 Chrome MV3 扩展（原样复制，含 popup/background/native 通信） |
+| `scripts/build-release.ps1` / `mygo.json` | 纯 Go 构建、MyGo NSIS、dist 便携目录/zip/安装器/哈希；见决策 82 |
+| `docs/decisions/` | 每条决策一文件：01–73 迁移旧行为参考，74 起新仓决策；索引在本文末尾 |
+
+## 硬性约束与环境
+
+- **纯 Go、无 cgo**：全程 `CGO_ENABLED=0`；禁止 `import "C"`/`#cgo`；不引入依赖 CGO 的库（含 SQLite 驱动）；不依赖 Bun/Python 运行时。
+- **无 WebView**：禁止 `ui.WebView` 与任何 WebView2 运行时依赖；UI 只用 MyGo 原生控件。
+- **自动化隔离**：`plugins/automation` 仅允许出现在 `//go:build e2e` 的独立文件 `automation_e2e.go`；Release（无 e2e tag）不得链接 automation/inspector/updater/webview。禁止反射 `reflect.Type.Method`/`Value.Method`/`MethodByName` 出现在核心可达路径。
+- **旧仓只读**：`D:/VideoToolBox` 仅作行为参考；禁止改旧仓或真实 `%APPDATA%/Sookit` 数据；测试/迁移/E2E 只用 `.tmp/` 隔离目录与克隆夹具。
+- **不 push 远端**（当前仓库无 remote）；发布动作由人工按 `docs/MANUAL_FOLLOWUPS.md` 执行。
+- 工具链：Go 1.27.5+；MyGo 由 `go.mod` 的 `tool` + `require` 锁定 v1.0.0-beta.14；API 以本地参考源码/`go tool mygo skills` 为准，不凭记忆编造。
+
+```powershell
+$env:CGO_ENABLED = "0"
+go test ./...
+go vet ./...
+go tool mygo vet ./...
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   # 完整发布；-SkipTests 可跳过测试复跑
+```
+
+## 页面与异步模型（迁移自旧「页面开发模式 / 线程安全」）
+
+- **耗时操作绝不阻塞 UI 主线程**：外部进程、磁盘、网络都在 goroutine；先 `c := ui.Current()` 再 `c.Post(...)`，或 `Host.Post(fn)`（唯一受支持的后台→UI 入口）。挂载前来自后台的 `Host.Post` 只进入 `pendingPost`，由首次 `bind` 统一 `Context.Post` 派发，绝不在后台调用者内联执行。
+- **页面不直接持有/展示每页日志**（决策 81）：日志只在内部或队列/诊断处；页面反馈使用 Alert/状态 Badge/进度条等原生控件。
+- **跨页面任务由队列统一调度**：页面不要把长任务塞进按钮回调；通过 `app.EnqueueYTDLP` 或 `queue.Manager.AddTask(TaskSpec{... Executor})` 入队，队列负责并发上限、暂停/恢复/取消、workspace、进程树终止、进度事件、持久化与清理。不要把后台 goroutine 的生命周期交给页面控件。
+- **可测试性**：页面依赖通过字段注入（`SniffFunc`、`FetchFunc`、`ConvertFunc`、`CheckSelfUpdate`、`Now` 等），使用 `ui.NewTester(view, w, h)` 做无头交互断言；按钮/输入框使用稳定且唯一的 `.Key("...")`（自动化测试与真实用户都依赖）。
+- **陈旧异步结果防护**：嗅探/封面/解析等异步回调必须校验请求代际或归属 ID，旧结果不得覆盖当前面板（旧决策 7/18/35/40、新实现代次校验）。
+- **主题与标题栏**：启动时 `kit.ApplyAccent(LoadThemeColor())`、`mygo.Theme.SetSource(savedThemeSource(cfg))`；设置页通过 `App.Hooks.SetThemeSource` 在主线程切换主题。标题栏见决策 83，使用 `c.TitleBar()` 动态右/左 padding，勿用固定像素占用系统按钮区域。
+- **路径与输入清洗**（旧决策 32）：路径输入框需 `.strip()` 清洗首尾引号并规范化，再进行 `preflight`（拒绝输出与任一输入同绝对路径、大小写不敏感/`os.SameFile` 同文件）；URL 输入框禁止用路径规范化（含 `://`）。
+
+## 外部进程与取消检查点（迁移自旧「子进程参数约定 / 下载取消检查点」）
+
+- **统一经 `internal/proc` 启动外部进程**，页面/领域函数不得各自 `os/exec` 裸起子进程（测试注入的 Runner 除外）。Windows 使用 `CREATE_NO_WINDOW` + 隐藏窗口 + 合并 stdout/stderr 逐行；取消/超时用 `taskkill /PID ... /T /F`（`SystemRoot\System32\taskkill.exe` 绝对路径）杀整棵进程树。
+- 暂停/恢复使用 `NtSuspendProcess`/`NtResumeProcess` 仅作用于主 PID（旧版一致边界，见旧决策 5）；取消/退出时只清理登记的 workspace/进程树。
+- 外部 CLI 参数必须放在可执行路径之后，禁止把参数误拼到 `Path`；日志/文本按 UTF-8 处理（yt-dlp 带 `--encoding utf-8`），避免中文路径/GBK 乱码。
+- **yt-dlp 宽容退出 vs 严格字幕清单**（旧决策 6/61）：媒体模式允许非零退出码但输出文件存在且非空时成功；字幕/评论下载走严格模式：要求零退出码且逐项校验期望清单，不能沿用媒体兜底。`--no-check-formats`、内置优先来源、诊断回放 `-v` 尾部见旧决策 36/42/34。
+- **可取消流程的阶段检查点**：更新/下载/探测等长流程在入口、本地版本查询后、远端最新版查询后、启动下载/子进程前检查 `ctx.Done()`；取消后不得再启动新的 aria2c/ffmpeg/子进程；HTTP 请求用带超时的 context（版本/探测通常 20s，yt-dlp 嗅探按调用方设置），aria2c 输出用逐行/reader 读取避免取消被阻塞。
+- 所有子进程超时/取消后必须清理进程树并等待退出（最多短等待），不要让 goroutine/子进程在关窗、取消、退出后残留（审计 H-1/R2-2 的教训）。
+
+## 数据兼容、任务与错误处理（迁移自旧「metadata / 配置」约定）
+
+- **配置与用户数据**：JSON 原子写、读写锁；读取时保留未知键（包括旧 `QFluentWidgets` 段与数字 `UseNumber`）；普通配置损坏回退默认值，但**浏览器扩展开关损坏必须 fail-closed**（返回错误，不误开闸）。完成记录 `completed_tasks.json` 保持旧数组形状 `{task_id,task_type,title,output_path,metadata}`，`active_workspaces.json` 为路径数组。迁移测试不触碰真实数据目录。
+- **任务元数据**：`TaskSpec`/`TaskSnapshot` 的正式字段有 `TaskID/TaskType/Title/Status/OutputPath/OutputDir/Workspace/OutputFiles/Metadata/CoverURL/Channel/Duration`；`Metadata` 为新任务保留扩展字典（如 `out_dir/url/format_spec/cover_url/channel/duration/browser_action`），读取旧完成记录时兼容旧键（如 `filename/out/cover_data/input_video` 等，以 `internal/queue` 兼容实现和 `internal/ui/pages/queuepage` 为准）。不要从 worker goroutine 直接改队列/页面状态，统一经队列事件或 UI 投递。
+- **更新版本比较**见下节；**自更新策略**见决策 79（无签名密钥只检查并打开发布页，不静默安装；未接原生签名更新器，不伪造密钥）。
+- **UAC/提权**：`internal/update` 遇到不可写返回 `ErrNeedsElevation` 等明确错误，不静默跳过失败；人工后续见 MANUAL_FOLLOWUPS。
+- **错误与提示**：失败必须回传可理解的用户错误（含退出码/诊断尾部，但别截断到无信息）；提示文案用中文；页面级失败只通知所属任务/页面，不向无关页面广播（旧 InfoBar 按发起页过滤原则；MyGo 通知/Alert 在 `desktop.go`/`kit` 实现）。
+- **通知**：默认开启 `general.toast_notification`，仅窗口不在前台时通过 MyGo Notification 显示；点击通知显示主窗口并按需要路由（队列/失败任务/封面完成目录）。
+
+## 关闭、退出与浏览器桥（详实现见决策 77–80、84）
+
+- `close_action=0` 隐藏窗口；`=1` 直接退出，Running/Waiting/Paused 任务存在时先确认；FAILED 卡片不作为“进行中”计入。
+- `quitApp` 在 UI 线程只置 quitting、取消自动退出定时器并写日志，后台 goroutine 依次关闭浏览器桥、`Queue.CancelAll(true)`、`mygo.App.Quit()`；`OnQuit` 负责 `App.Close()`（队列/日志收尾）。不要重新在主线程同步执行杀进程树/删除 workspace。
+- `task_complete_action`：0 无动作；1 在队列无待处理任务后 2 秒退出（启动/新任务可取消）；2 确认对话框返回后重新检查设置与待处理任务，再以绝对路径 `shutdown.exe /s /t 20` 执行。
+- 浏览器桥：命名管道仅当前用户+SYSTEM；总闸 fail-closed；协议/URL 白名单/超时按旧契约（决策 80）。当前接入 `status/activate/download_best/download_cover`；`sniff/parse_gif/monitor` 直推未接页面时返回明确“尚未接入，请在页面粘贴链接”的回执，禁止伪造成功。打包态首次启动由 exe 同目录宿主生成 `com.sookit.browser.json`（机器绝对路径不能进包）。
+
+## 测试与质量门禁
+
+- 纯 Go 单测/集成：`CGO_ENABLED=0 go test -count=1 ./...`、`go vet ./...`、`go tool mygo vet ./...` 全绿；真实 FFmpeg/ffprobe 与本地 HTTP 夹具覆盖核心链路，临时目录隔离。
+- E2E：`go build -tags e2e -o .tmp/sookit-e2e.exe .`；以 `--silent` 隐藏启动，经 `MYGO_AUTOMATION=<socket>` + `mygo-automation` 驱动并截图关切（亮/暗/CJK/截断/越界/交互）。`-tags e2e` 只用于测试构建，Release 必须无该 tag/插件。
+- 审计驱动：外部独立审计 + 审计修复映射（`docs/audit-fixes.md`）；修复后跑定向测试与全量测试。
+- 旧回归点与行为规格索引见 `docs/research/old-repo-spec.md`；已实现功能对照/限制见 `docs/DELIVERY.md`。
+
+## 版本号规范（旧 PyQt6 规则，决策 85）
+
+格式 `YYMMDD.N`：日期 + 当天递增序号（当天首个版本 N=1），例如 `261220.1`。**三处同步**：
+
+| 位置 | 形式 | 当前值 |
+|---|---|---|
+| `main.go` `appVersion`（窗口标题/设置页/托盘） | 带 `build.` 前缀：`build.YYMMDD.N` | `build.261220.1` |
+| `mygo.json` `version`（MyGo 打包/安装器元数据） | 不带前缀：`YYMMDD.N` | `261220.1` |
+| `internal/update/version.go` `DefaultCurrentVersion`（空 Current 的更新检查缺省） | 带 `build.` 前缀 | `build.261220.1` |
+
+- 根包 `version_test.go` 强制校验三处同步、日期合法性、语义化/日期解析及更新资产名；`scripts/build-release.ps1` 构建前再次校验。升版时三处一起改并运行测试，禁止只改一处。
+- **Release tag**：必须带前缀 `build.YYMMDD.N`（与 `APP_VERSION` 一致）；纯数字 `YYMMDD.N` 会被旧比较规则视为语义化。
+- **安装包/资产命名**：规范资产名 `Sookit-Setup-YYMMDD.N.exe`，配套 `Sookit-Setup-YYMMDD.N.exe.sha256`（旧更新协议）；`internal/update.AssetVersion` 会剥离 `v`/`build.`，`SetupAssetName` 生成上述资产名。MyGo 原始安装器名 `sookit-setup-YYMMDD.N-amd64.exe` 由构建脚本复制为 `dist/Sookit-Setup-YYMMDD.N.exe`，build-info 按规范名记录 SHA-256。便携目录/zip 使用 `Sookit-YYMMDD.N-windows-amd64`。
+- **比较语义**（`internal/update.IsNewer`，与旧 `app_update.is_newer` 一致）：远程也是 `build.YYMMDD[.rev]` 时先比 YYMMDD 再比 rev（缺省 rev=0）；远程为纯数字语义化版本（如 `1.0.0`）时优先于日期版（支持平滑迁移），双方皆语义化时逐段数值比较；解析失败一律按无更新。忽略版本记录在 `config.json` 的 `update.ignore_version`。
+
+## 打包与发布（迁移自旧「打包与发布」，适配 MyGo NSIS）
+
+- 旧仓流程（PyInstaller + Inno Setup 7 + updater.exe）**不适用**；新仓由 `scripts/build-release.ps1` 执行：校验版本 → `go test/go vet/mygo vet`（可 `-SkipTests`）→ 编译 `packaging/sookit-native-host.exe`（`-s -w`，CGO_ENABLED=0）→ 清 `build/windows-amd64` → `go tool mygo build`（默认下载/使用 NSIS，`-SkipInstaller` 可跳过）→ 形成 `dist/Sookit-<版本>-windows-amd64/` 便携目录（Sookit.exe、host、browser-extension、图标、LICENSE、README、THIRD_PARTY_NOTICES、docs 三/四件、build-info.txt）→ 规范安装器名复制到 dist → `Compress-Archive` 生成 zip。
+- 发布产物绝不包含 `com.sookit.browser.json`（首次启动按机器路径生成）、`.tmp/`、`build/`、e2e 自动化、测试夹具或真实用户数据。
+- 许可与合规：GPL-3.0-or-later、第三方声明 `THIRD_PARTY_NOTICES/` 随包；不得删改旧扩展与原始图标来源声明。无签名/无更新密钥时保持开发构建并在文档标注，CI 只做构建/校验/artifact，不发布/不 push。详见决策 82、84 与 `docs/MANUAL_FOLLOWUPS.md`。
+
+## 已知边界与上游 beta（发布前复核）
+
+- 无签名：安装器/可执行文件未签名；SmartScreen/企业策略可能需要人工放行。
+- 自更新：设置页检查版本并打开发布页（决策 79）；MyGo 原生签名更新器/updater 插件需密钥与发布源，当前未接入。
+- 浏览器直推：`download_best/download_cover/status/activate` 已接；`sniff/parse_gif/monitor` 仅诚实回执未接（决策 80）。
+- 平台限制：MyGo v1.0.0-beta.14 Windows 原生标题按钮为独立子窗口（截图/自动化可能只捕获客户区）；`Host.dispatch` 以 `ui.Context.Post` 为主，goroutine 判定为兜底，不依赖特定 Go Dump 格式作核心契约。
+- 尚未真机验证：NVENC 硬编码路径、公网 YouTube/X 反爬、NSIS 实际安装/卸载、UAC 提权、真实系统关机与多显示器托盘通知（列为人工/后续验证）。
+- 低风险审计残余：外部系统直接退出路径主线程 `Queue.Close` 同步清理；动作 2 复检至关机极窄 TOCTOU；`pendingPost` 非严格 FIFO——记录于 `docs/audit-fixes.md`。
+
+## 决策索引
+
+设计决策按编号拆分到 `docs/decisions/NN-slug.md`。编号即代码/文档引用中的 NN，**不复用、不改号**：旧仓行为决策沿用 01–73（仅迁移适用的 51 条原文）；新仓决策从 74 起。下表「结论」为改代码前必读的硬约束摘要；完整根因/取舍点开文件。旧仓 73 条的适用性/未迁移原因见 [`docs/decisions/README.md`](decisions/README.md)。
+
+| 编号 | 标题 | 结论（硬约束摘要） | 文件 |
+|---|---|---|---|
+| 74 | 版本与框架锁定 | MyGo v1.0.0-beta.14 由 go.mod tool/require 精确锁定，native 模板，无 Bun/前端运行时 | [74-version-and-framework-lock.md](decisions/74-version-and-framework-lock.md) |
+| 75 | 纯 Go / CGO_ENABLED=0 / 无 WebView | 禁 `import "C"`/cgo、`ui.WebView`、WebView2/updater 旧链路；自动化仅 `//go:build e2e`；核心路径禁反射 Method 查找 | [75-pure-go-no-cgo-no-webview.md](decisions/75-pure-go-no-cgo-no-webview.md) |
+| 76 | 架构分层 | 领域包不依赖 UI；进程统一经 `internal/proc`；页面通过注入依赖与稳定 Key 可无头测试；shell 页面保活 | [76-architecture-layering.md](decisions/76-architecture-layering.md) |
+| 77 | 数据目录与旧数据兼容 | 沿用 APPDATA/LOCALAPPDATA 路径与 `VIDEOTOOLBOX_*` 覆盖；保留未知配置键；原子写；completed_tasks/active_workspaces/workspace 旧形状兼容；真实数据不动 | [77-data-dir-and-legacy-data-compat.md](decisions/77-data-dir-and-legacy-data-compat.md) |
+| 78 | 通知与桌面生命周期 | 窗口 1131×731/最小 966×644；单实例（--silent 二次启动保持静默）；close_action/任务确认/托盘；task_complete_action 1/2 仅在队列无待处理任务后触发并复检；通知仅在开关开且主窗不在前台 | [78-desktop-lifecycle-and-notifications.md](decisions/78-desktop-lifecycle-and-notifications.md) |
+| 79 | 更新策略（无签名密钥降级） | 不携带旧 updater.exe；无签名密钥时自更新只检查并打开发布页，不静默安装；yt-dlp/Deno 更新仍完整可用；原生签名 updater 需人工密钥后接入 | [79-update-strategy-unsigned-fallback.md](decisions/79-update-strategy-unsigned-fallback.md) |
+| 80 | 浏览器桥接 | 命名管道仅当前用户+SYSTEM、协议/URL 白名单/总闸 fail-closed；独立 `sookit-native-host.exe`；已接 status/activate/download_best/download_cover，sniff/parse_gif/monitor 诚实回执未接 | [80-browser-bridge.md](decisions/80-browser-bridge.md) |
+| 81 | 页面日志移除与视觉升级 | 页面不放日志；使用 MyGo 原生控件+kit 统一视觉、原始 Sookit 图标、亮暗主题；每页截图自检现代感 | [81-page-log-removal-and-visual-refresh.md](decisions/81-page-log-removal-and-visual-refresh.md) |
+| 82 | 构建与分发 | GPL-3.0-or-later 与第三方声明随包；脚本先 host 后 `go tool mygo build` 产出 dist 便携目录/zip/NSIS 规范安装器；未签名开发构建；CI 只校验/artifact 不发布 | [82-build-and-distribution.md](decisions/82-build-and-distribution.md) |
+| 83 | 一体化原生标题栏与主题同步 | TitleBarHidden(44) 保留系统按钮；自绘顶栏融合侧栏/内容、支持拖动/最大化与动态 padding；主题与强调色启动恢复、设置页经 Hooks 主线程同步 | [83-integrated-titlebar-and-theme-sync.md](decisions/83-integrated-titlebar-and-theme-sync.md) |
+| 84 | 审计修复与发布策略更新 | Round 1–3 审计高/中危清零：退出/投递/取消/超时/路径/持久化修复与回归测试；发布从干净 commit 重建；残余低危记录 | [84-audit-fixes-and-release-policy.md](decisions/84-audit-fixes-and-release-policy.md) |
+| 85 | 版本号对齐旧规则与旧文档迁移治理 | 版本 `build.YYMMDD.rev` / 打包 `YYMMDD.rev` 三处同步并有测试/脚本校验；tag `build.*`、安装器规范名 `Sookit-Setup-YYMMDD.rev.exe`；决策按 `docs/decisions/NN-slug.md` 管理，旧适用决策原文迁入、未迁移项逐条说明 | [85-version-rule-and-legacy-doc-migration.md](decisions/85-version-rule-and-legacy-doc-migration.md) |
+| 旧 01–73 | 旧版行为决策（迁移参考） | 详见适用性矩阵；行为参考不等于当前实现已逐项对齐，具体以代码/交付说明为准 | [README.md](decisions/README.md) |
+
+## 迁移说明
+
+- 旧仓 `AGENTS.md` 的通用工程守则（先读文档/现有代码、理解调用链、最小正确改动、尊重已记录决策、验证第三方行为、考虑失败/取消/关闭路径、避免过度设计、非平凡改动先说明方案与风险、改后验证）已并入新仓 `AGENTS.md`。
+- 旧仓 `docs/DEVELOPMENT.md` 的行为/子进程/取消/metadata/版本/发布等适用规则已适配进本文；旧仓 Python/Qt 专属章节未迁移。迁移来源：`D:/VideoToolBox/AGENTS.md`、`D:/VideoToolBox/docs/DEVELOPMENT.md`、`D:/VideoToolBox/docs/decisions/`（只读，2026-12-20）。
+- 新仓文档以本文件、`docs/decisions/`、`docs/migration-spec.md`、`docs/DELIVERY.md`、`docs/MANUAL_FOLLOWUPS.md` 为准；历史审计报告中的旧 D 编号映射为 Dn → 决策 73+n。

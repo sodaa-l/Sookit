@@ -1,13 +1,13 @@
 # Sookit MyGo 重构进度（docs/progress.md）
 
-> 最终更新：2026-12-20 16:24 (Asia/Singapore)。
+> 最终更新：2026-12-20 17:00 (Asia/Singapore)（交付后追加：版本号对齐旧规则、旧文档适用部分迁移、新仓决策目录规范化）。
 
 ## 阶段状态
 
 | 阶段 | 状态 | 摘要 |
 |---|---|---|
 | Phase 0 环境与基线 | 已完成 | Go 1.27.5 windows/amd64、MyGo v1.0.0-beta.14 native 模板（go tool 锁定，无 Bun）；旧仓 D:/VideoToolBox 严格只读、基线 commit 474b574；mygo-automation 在 Windows AF_UNIX 实测可用；图标/托盘/扩展/GPL 许可均沿用原仓 |
-| Phase 1 规格冻结 | 已完成 | old-repo-spec.md、migration-spec.md、mygo-ui-cheatsheet.md、mygo-capabilities.md、decisions.md、progress.md |
+| Phase 1 规格冻结 | 已完成 | old-repo-spec.md、migration-spec.md、mygo-ui-cheatsheet.md、mygo-capabilities.md、progress.md；决策已按 docs/decisions/NN-slug.md 规范拆分（74–85 新仓决策，01–73 适用的旧行为决策原文迁移） |
 | Phase 2 纯 Go 核心 | 已完成 | CGO_ENABLED=0 go test ./... 全部包通过（最终构建脚本内记录）；无 ui.WebView、无 cgo、无注入自动化/updater |
 | Phase 3 UI Shell 与 8 页 | 已完成 | kit/shell + sniff/monitor/gif/toolspages(烧录/覆盖/提取)/queue/settings 全部真实接入；逐页截图自检+用户反馈迭代：原版图标、MyGo 原生控件现代化视觉、无每页日志、一体化自定义标题栏 |
 | Phase 4 E2E 与视觉 | 已完成（含诚实未覆盖项） | Lead 真实本地直链嗅探/下载、字幕烧录、隐藏自动化、主题/标题栏/Release 烟测；独立 QA 8/0 通过（docs/qa-e2e-report.md）；QA/Lead 截屏与深色/主题色验证 |
@@ -20,16 +20,21 @@
 - internal/ui/kit + shell：自定义调色板/字体/圆角/微阴影；一体化 TitleBarHidden 自绘 44px 顶栏 + 原生按钮占位 + DragWindow；Host.Post；亮暗主题原生外观同步。
 - internal/ui/pages：sniffpage 16 测试；toolspages 三页；queuepage 测试（含新增 coverDir 回归）；settingspage 27 测试（含探测超时/刷新恢复）；monitorpage 17 测试；gifpage 17 测试。
 - 根包：main/desktop/desktop_browser/pages + main_test.go；Release 探针验证单实例、自动 manifest、IPC、关闭无死锁。
-- 文档：README、DELIVERY、MANUAL_FOLLOWUPS、audit-report、audit-fixes、audit-report-round2（审计员生成）、qa-e2e-report、decisions、research/*。
+- 文档：README、DELIVERY、MANUAL_FOLLOWUPS、DEVELOPMENT、audit-report、audit-fixes、audit-report-round2/3、qa-e2e-report、docs/decisions/（51 条迁移旧决策 01–73 + 12 条新决策 74–85 + README 适用性矩阵，共 64 个文件）、research/*。
 
 ## 团队
 
 - Lead：架构/契约/共享包、app/desktop/main/pages/主题与标题栏、审计修复、QA 独立任务、发布脚本/CI/许可证/交付文档、最终构建与烟测。
 - 子智能体：scout-old（旧仓规格）、scout-mygo/scout-mygo2（MyGo 能力/速查）、core-media/sniff/subtitle/browser/queue/update/download/gif（领域包）、ui-shell、sniffpage/toolspage/queuepage/settingspage/monitorpage/gifpage（页面）、auditor（独立两轮只读审计）、qa-e2e（独立隐藏窗口真实 E2E）。
 
+## 交付后追加（2026-12-20，按用户反馈，见决策 85）
+
+- 版本号对齐旧 PyQt6 规则：`build.261220.1`（应用/窗口/tag/更新默认）与 `261220.1`（mygo.json 打包版本）；根包 `version_test.go` 校验三处同步/日期合法性/资产名；构建脚本与 CI 增加校验；构建脚本将 MyGo 原始 NSIS 输出规范命名为 `dist/Sookit-Setup-261220.1.exe` 并据此写 build-info。
+- 文档迁移：旧 AGENTS.md 通用工程守则并入新仓 AGENTS.md；新建 docs/DEVELOPMENT.md（Go/MyGo 架构、模块、旧行为约定、版本/发布规范、决策索引）；旧 decisions/ 逐条判断后迁移 51 条原文到 docs/decisions/01–73，其余 22 条在 docs/decisions/README.md 逐条说明未迁移原因与新对应；原单文件 docs/decisions.md 拆分为 docs/decisions/74–85，新仓继续沿用 docs/decisions/NN-slug.md 规范。
+
 ## 最终交付
 
-- 便携目录：dist/Sookit-0.1.0-windows-amd64/；zip：dist/Sookit-0.1.0-windows-amd64.zip；未签名安装器副本：dist/sookit-setup-0.1.0-amd64.exe；元数据：dist/build-info.txt。
+- 便携目录：dist/Sookit-261220.1-windows-amd64/；zip：dist/Sookit-261220.1-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.1.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.1-amd64.exe）；元数据：dist/build-info.txt。
 - 分支 feat/mygo-native-rewrite 本地提交；无 remote、未 push、未对外发布。旧仓未改，真实用户数据未触碰（全部测试使用 .tmp 隔离目录）。
 
 ## 已知限制/人工后续
