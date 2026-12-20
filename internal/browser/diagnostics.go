@@ -61,16 +61,31 @@ func normalizedPath(value string) string {
 	return strings.ToLower(filepath.Clean(resolved))
 }
 
-// resolvePath makes path absolute and resolves existing symlinks.
+// resolvePath makes path absolute and resolves symlinks. When the full path
+// does not exist (for example a missing file referenced by an extension
+// manifest), resolve the nearest existing ancestor and append the remaining
+// components. This keeps containment comparisons on the same canonical root
+// even when TEMP or the install directory is reached through a junction or
+// symlink (as on GitHub-hosted Windows runners).
 func resolvePath(path string) string {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		absolute = filepath.Clean(path)
 	}
-	if evaluated, err := filepath.EvalSymlinks(absolute); err == nil {
-		return evaluated
+	current := absolute
+	var missing []string
+	for {
+		if evaluated, err := filepath.EvalSymlinks(current); err == nil {
+			parts := append([]string{evaluated}, missing...)
+			return filepath.Join(parts...)
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return absolute
+		}
+		missing = append([]string{filepath.Base(current)}, missing...)
+		current = parent
 	}
-	return absolute
 }
 
 func sameFilesystemPath(a, b string) bool {

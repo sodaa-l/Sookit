@@ -73,18 +73,22 @@ func newHarnessAt(t *testing.T, dir string, setup ...func(*Page)) *harness {
 	return h
 }
 
-// waitFor polls for up to three seconds. The real queue goroutines need real
+// waitFor polls for up to ten seconds. The real queue goroutines need real
 // time; tt.Advance drains the posted UI callbacks and re-lays out the frame.
+// Ten seconds leaves headroom for cold/slow CI runners where cover decoding can
+// take longer than the old three-second limit.
+const waitForTimeout = 10 * time.Second
+
 func (h *harness) waitFor(what string, cond func() bool) {
 	h.t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(waitForTimeout)
 	for {
 		h.tt.Advance(20 * time.Millisecond)
 		if cond() {
 			return
 		}
 		if time.Now().After(deadline) {
-			h.t.Fatalf("timeout after 3s waiting for %s; texts=%q", what, h.tt.Texts())
+			h.t.Fatalf("timeout after %s waiting for %s; texts=%q", waitForTimeout, what, h.tt.Texts())
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

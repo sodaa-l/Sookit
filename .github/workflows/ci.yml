@@ -41,6 +41,13 @@ jobs:
           if ($upd -notmatch ('DefaultCurrentVersion = "build\.' + [regex]::Escape($v) + '"')) { throw "update.DefaultCurrentVersion is not build.$v" }
           Write-Host "Version rule check passed: build.$v (packaging $v)"
 
+      - name: Install FFmpeg for gifconv codec tests
+        shell: pwsh
+        run: |
+          choco install ffmpeg -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "choco install ffmpeg failed" }
+          Get-Command ffmpeg, ffprobe | Select-Object Name, Source
+
       - name: Pure Go tests (CGO disabled)
         run: go test -count=1 ./...
 

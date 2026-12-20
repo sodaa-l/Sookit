@@ -42,7 +42,14 @@ func TestWindowsPipeSecurityRestrictsToCurrentUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	currentSID := user.User.Sid.String()
-	if !strings.Contains(sddl, ";;;"+currentSID+")") {
+	granted := strings.Contains(sddl, ";;;"+currentSID+")")
+	// On the built-in local Administrator account (as used by GitHub's
+	// Windows runners), Windows renders the account SID with the SDDL alias
+	// LA in the descriptor even though the pipe was created for that SID.
+	if !granted && strings.HasSuffix(currentSID, "-500") {
+		granted = strings.Contains(sddl, ";;;LA)")
+	}
+	if !granted {
 		t.Errorf("DACL does not grant the current user %s: %s", currentSID, sddl)
 	}
 	if !strings.Contains(sddl, ";;;SY)") {

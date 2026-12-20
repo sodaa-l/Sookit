@@ -46,4 +46,4 @@
 
 ## 6. CI/仓库发布
 - `origin` 已配置为 `https://github.com/sodaa-l/Sookit.git`，功能分支已推送；`.github/workflows/ci.yml` 在 GitHub 上运行需 Go 1.27.5 可用（`actions/setup-go@v5` 按 go.mod 安装）。
-- ci.yml 仅由 pull_request 或手动 workflow_dispatch 触发（普通 push 不自动跑 CI），产出未签名纯 Go 构建、自维护 NSIS 安装器 artifact（choco NSIS + build-installer.ps1）并检查许可/依赖标记。release.yml 为正式 Release 构建（需 Secret MYGO_UPDATER_PRIVATE_KEY；Secrets 不入日志），由 tag/workflow_dispatch 触发，当前未执行；仍须用户明确授权。
+- ci.yml 仅由 pull_request 或手动 workflow_dispatch 触发（普通 push 不自动跑 CI）；测试前用 choco 安装 FFmpeg/ffprobe 以满足 gifconv 真实编码夹具，并产出未签名纯 Go 构建、自维护 NSIS 安装器 artifact（choco NSIS + build-installer.ps1）并检查许可/依赖标记。release.yml 为正式 Release 构建（需 Secret MYGO_UPDATER_PRIVATE_KEY；Secrets 不入日志），由 tag/workflow_dispatch 触发，当前未执行；仍须用户明确授权。

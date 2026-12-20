@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -245,6 +247,43 @@ func TestExtensionManifestIssues(t *testing.T) {
 				t.Errorf("issues = %v; want fragment %q", issues, c.fragment)
 			}
 		})
+	}
+}
+
+// makeDirectoryAlias creates a directory symlink (or an unprivileged Windows
+// junction) so path-normalization tests exercise the same alias shape as
+// GitHub-hosted Windows runners.
+func makeDirectoryAlias(t *testing.T, target, alias string) {
+	t.Helper()
+	if err := os.Symlink(target, alias); err == nil {
+		return
+	}
+	if runtime.GOOS == "windows" {
+		if out, err := exec.Command("cmd.exe", "/c", "mklink", "/J", alias, target).CombinedOutput(); err == nil {
+			return
+		} else {
+			t.Skipf("cannot create directory alias: %v (%s)", err, out)
+		}
+	}
+	t.Skip("cannot create directory symlink on this platform")
+}
+
+func TestExtensionManifestMissingReferenceThroughSymlinkedRoot(t *testing.T) {
+	realRoot := t.TempDir()
+	realExtension := filepath.Join(realRoot, "browser-extension")
+	writeExtensionFixture(t, realExtension, validExtensionManifest())
+	if err := os.Remove(filepath.Join(realExtension, "icons", "sookit-128.png")); err != nil {
+		t.Fatal(err)
+	}
+	aliasRoot := filepath.Join(t.TempDir(), "alias")
+	makeDirectoryAlias(t, realRoot, aliasRoot)
+
+	issues := extensionManifestIssues(filepath.Join(aliasRoot, "browser-extension"))
+	if !hasIssue(issues, "扩展缺少清单引用文件") {
+		t.Errorf("issues = %v; want missing referenced file", issues)
+	}
+	if hasIssue(issues, "扩展清单引用了目录外文件") {
+		t.Errorf("missing file was misclassified as outside extension directory: %v", issues)
 	}
 }
 

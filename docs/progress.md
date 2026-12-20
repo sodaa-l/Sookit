@@ -206,3 +206,9 @@
 
 - 用户确认补旧 Inno 迁移并明确要求“用户之前装的 tools 需保留”。installer.nsi 增加 SetRegView 64（安装与卸载 .onInit）；DetectInnoInstall 读 HKLM/HKCU 旧 Inno 卸载键 {F3A8B7C2-5E4D-4A2B-9C1E-8B7D6A5F4E3D}_is1 的 InstallLocation / Inno Setup: App Path；发现旧安装后沿用旧目录并 ACCEPT（非静默确认才能继续；/S 直接迁移；目录页 PRE Abort 跳过且 /D 不再改向）。
 - MigrateFromOldInno：若旧 $INSTDIR\tools 存在，先 Rename 到同卷 $INSTDIR.migrating-tools（失败就停止不删文件）；删除旧快捷方式；RMDir /r $INSTDIR 清除旧 PyQt6 文件与旧 unins000.*；重建目录后把 tools 原样移回；恢复失败保留暂存并提示；删除 HKLM/HKCU 旧 Inno 卸载键；不执行旧卸载器、不动 %APPDATA%\Sookit 与 %LOCALAPPDATA%\Sookit。可选组件节继续对已存在 ffmpeg/yt-dlp 跳过覆盖（用户之前的 tools/后续更新保留）。
+
+## 2026-12-21 CI 失败排查与测试环境修复
+
+- push 触发的 CI run 50674617042（提交 3d34762）在 Pure Go tests 失败：16 个用例、4 个包。排查为 GitHub Windows runner 环境差异暴露的测试/诊断问题：1) runner Temp 路径是别名/符号链接，实际路径前缀 RUNNER~1 而 EvalSymlinks 得 runneradmin；browser 诊断只对 root 做 EvalSymlinks 导致缺失引用文件被误判为目录外（实际 bug），字幕测试比较 resolved workspace 与未解析 t.TempDir 路径（测试 bug）；2) 内置 Administrator 的管道 DACL 在 SDDL 显示别名 LA，ipc 测试只匹配原始 SID；3) runner 无 ffmpeg 导致 10 个 gifconv 真实编码夹具失败且 Tail 为空；4) queuepage 封面 tile 等待 3s 超时，本地重复 10 次均通过，属于慢/偶发余量不足。
+- 修复：internal/browser/diagnostics.go resolvePath 改为解析最近存在的祖先再拼接剩余组件（缺失目标与 root 同一 canonical 路径），新增 symlink/junction 根目录下缺失引用的回归测试（factory makeDirectoryAlias，Windows 用 mklink /J，失败才 skip）；ipc_windows_test 接受内置 Administrator SID 以 LA 别名呈现（并保留原本“仅当前用户 + SYSTEM”断言）；queuepage waitFor 统一 10s 时限；ci.yml 在 go test 前 choco install ffmpeg 并 Get-Command ffmpeg/ffprobe 验证。MANUAL_FOLLOWUPS 同步。
+- 本地验证：gofmt 通过；CGO_ENABLED=0 go test -count=1 ./internal/browser ./internal/ui/pages/queuepage 通过（symlink 回归测试实际运行，未 skip；pipe 测试通过）；全量测试结果与手动 workflow_dispatch CI run 结果待本轮继续记录。未改产品版本、未 push（此条记录时）。
