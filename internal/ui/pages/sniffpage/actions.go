@@ -607,6 +607,27 @@ func (p *Page) downloadExecutor(rawURL, spec, outDir string, remote bool, cfg co
 	}
 }
 
+// openOutDir opens the resolved save directory in Explorer. It only runs on
+// the UI thread and reports a missing directory via the page alert instead of
+// asking Explorer to open an invalid path.
+func (p *Page) openOutDir() {
+	dir := strings.TrimSpace(p.resolveOutDir())
+	if dir == "" {
+		return
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		p.setAlert("保存目录不存在: "+dir, kit.ToneWarn)
+		return
+	}
+	if p.OpenFolderFunc != nil {
+		p.OpenFolderFunc(dir)
+		return
+	}
+	if p.app != nil {
+		p.app.OpenFolder(dir)
+	}
+}
+
 func (p *Page) browseOutDir() {
 	if p.browsing.Peek() {
 		return

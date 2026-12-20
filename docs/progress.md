@@ -1,6 +1,6 @@
 # Sookit MyGo 重构进度（docs/progress.md）
 
-> 最终更新：2026-12-20 17:00 (Asia/Singapore)（交付后追加：版本号对齐旧规则、旧文档适用部分迁移、新仓决策目录规范化）。
+> 最终更新：2026-12-20 17:35 (Asia/Singapore)（交付后追加：版本号对齐旧规则、旧文档适用部分迁移、新仓决策目录规范化）。
 
 ## 阶段状态
 
@@ -29,12 +29,16 @@
 
 ## 交付后追加（2026-12-20，按用户反馈，见决策 85）
 
-- 版本号对齐旧 PyQt6 规则：`build.261220.1`（应用/窗口/tag/更新默认）与 `261220.1`（mygo.json 打包版本）；根包 `version_test.go` 校验三处同步/日期合法性/资产名；构建脚本与 CI 增加校验；构建脚本将 MyGo 原始 NSIS 输出规范命名为 `dist/Sookit-Setup-261220.1.exe` 并据此写 build-info。
+- 版本号对齐旧 PyQt6 规则：`build.261220.1`（应用/窗口/tag/更新默认）与 `261220.1`（mygo.json 打包版本）；根包 `version_test.go` 校验三处同步/日期合法性/资产名；构建脚本与 CI 增加校验；构建脚本将 MyGo 原始 NSIS 输出规范命名为 `dist/Sookit-Setup-261220.2.exe` 并据此写 build-info。
 - 文档迁移：旧 AGENTS.md 通用工程守则并入新仓 AGENTS.md；新建 docs/DEVELOPMENT.md（Go/MyGo 架构、模块、旧行为约定、版本/发布规范、决策索引）；旧 decisions/ 逐条判断后迁移 51 条原文到 docs/decisions/01–73，其余 22 条在 docs/decisions/README.md 逐条说明未迁移原因与新对应；原单文件 docs/decisions.md 拆分为 docs/decisions/74–85，新仓继续沿用 docs/decisions/NN-slug.md 规范。
+
+## 交付后追加（2026-12-20 17:30，按用户反馈，决策 86）
+
+- 视频嗅探页由左右分栏改为上下结构：整宽视频信息卡（封面+标题/元信息/封面操作）→ 整宽可滚动音视频/字幕面板 → 底部固定操作栏（保存目录/浏览…/打开目录/已选摘要/立即下载）；下载按钮文案改为「立即下载」（Key 不变）。sniffpage 测试新增垂直布局与打开目录断言，经本地素材 + mygo-automation 实测截图检查后提交；同日修订版本递增为 `build.261220.2` / `261220.2`。
 
 ## 最终交付
 
-- 便携目录：dist/Sookit-261220.1-windows-amd64/；zip：dist/Sookit-261220.1-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.1.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.1-amd64.exe）；元数据：dist/build-info.txt。
+- 便携目录：dist/Sookit-261220.2-windows-amd64/；zip：dist/Sookit-261220.2-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.2.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.2-amd64.exe）；元数据：dist/build-info.txt。
 - 分支 feat/mygo-native-rewrite 本地提交；无 remote、未 push、未对外发布。旧仓未改，真实用户数据未触碰（全部测试使用 .tmp 隔离目录）。
 
 ## 已知限制/人工后续

@@ -74,6 +74,8 @@ type Page struct {
 	SubtitleRunner subtitle.Runner
 	// PickDirFunc overrides mygo.Dialog.Open for the browse button.
 	PickDirFunc func(defaultDir string) (string, error)
+	// OpenFolderFunc overrides opening the resolved save directory from the bottom bar.
+	OpenFolderFunc func(path string)
 	// SniffTimeout bounds one sniff; zero uses 60 seconds.
 	SniffTimeout time.Duration
 
@@ -202,16 +204,18 @@ func New(a *app.App) *Page {
 }
 
 // View builds the page. It is called once by the shell and kept mounted.
+//
+// Layout (top to bottom, matching the reference): page header, URL bar,
+// full-width video info card, full-width media/subtitle panel that takes the
+// remaining height and scrolls internally, then a fixed bottom bar with the
+// save directory and the primary download action.
 func (p *Page) View() {
 	ui.Column().Style(kit.PageStyle).Children(func() {
 		p.headerView()
 		p.urlBarView()
-		ui.Row().Style(
-			s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(12), s.Align(s.Stretch),
-		).Children(func() {
-			p.leftPaneView()
-			p.rightPaneView()
-		})
+		p.infoCardView()
+		p.contentPanelView()
+		p.bottomBarView()
 		p.confirmDialog()
 	})
 }
@@ -309,61 +313,50 @@ func (p *Page) urlBarView() {
 	})
 }
 
-func (p *Page) leftPaneView() {
+func (p *Page) infoCardView() {
 	ui.Column().Style(
-		s.Width(276), s.NoShrink(true), s.Padding(14), s.Gap(8), s.Radius(14),
+		s.Width(s.Fill), s.Padding(12, 14), s.Gap(10), s.Radius(14), s.NoShrink(true),
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 	).Children(func() {
-		ui.Box().Style(
-			s.Width(s.Fill), s.AspectRatio(16.0/9.0), s.Radius(10), s.Align(s.Center), s.Justify(s.Center),
-			s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-			s.Overflow(s.Clip),
-		).Key("sniff-cover").Children(func() {
-			ui.Show(func() bool { return p.cover.Get() != nil }, func() {
-				ui.Image(func() ui.ImageSource { return p.cover.Get() }).Fit(ui.Cover).
-					Style(s.Width(s.Fill), s.Height(s.Fill))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Center)).Children(func() {
+			// Cover stays on the left of the info card; the title, metadata and
+			// cover controls sit to its right, all above the formats panel.
+			ui.Box().Style(
+				s.Width(176), s.Height(104), s.Radius(10), s.Align(s.Center), s.Justify(s.Center),
+				s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+				s.Overflow(s.Clip),
+			).Label("视频封面").Key("sniff-cover").Children(func() {
+				ui.Show(func() bool { return p.cover.Get() != nil }, func() {
+					ui.Image(func() ui.ImageSource { return p.cover.Get() }).Fit(ui.Cover).
+						Style(s.Width(s.Fill), s.Height(s.Fill))
+				})
+				ui.Show(func() bool { return p.cover.Get() == nil }, func() {
+					ui.Column().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+						ui.Icon(kit.Get("sniff")).Style(s.Width(26), s.Height(26), s.TextColor(s.Palette.TextMuted))
+						ui.Text(func() string { return p.coverHint() }).Style(kit.SmallStyle)
+					})
+				})
 			})
-			ui.Show(func() bool { return p.cover.Get() == nil }, func() {
-				ui.Column().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-					ui.Icon(kit.Get("sniff")).Style(s.Width(26), s.Height(26), s.TextColor(s.Palette.TextMuted))
-					ui.Text(func() string { return p.coverHint() }).Style(kit.SmallStyle)
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).Children(func() {
+				ui.Text(func() string { return p.titleText() }).
+					Style(s.FontSize(17), s.FontWeight(s.Bold), s.MaxLines(2), s.LineHeight(1.25)).
+					Tooltip(func() string { return p.titleText() }).
+					Label(func() string { return p.titleText() }).Key("sniff-title")
+				ui.Text(func() string { return p.metaText() }).
+					Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(2))
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Select(p.coverChoice, p.coverOptions).Label("封面分辨率").Key("sniff-cover-select").
+						Disabled(func() bool {
+							opts := p.coverOptions.Get()
+							return len(opts) == 0 || (len(opts) == 1 && opts[0] == "无可用封面")
+						}).Style(s.Width(220), s.MinWidth(0)).Tooltip(func() string { return p.coverChoice.Get() })
+					ui.Button("下载封面").Disabled(func() bool {
+						opts := p.coverOptions.Get()
+						return p.coverSaving.Get() || len(opts) == 0 || (len(opts) == 1 && opts[0] == "无可用封面")
+					}).Key("sniff-cover-download").OnClick(p.startCoverSave)
 				})
 			})
 		})
-		ui.Text(func() string { return p.titleText() }).
-			Style(s.FontSize(16), s.FontWeight(s.Bold), s.MaxLines(2), s.LineHeight(1.25)).
-			Tooltip(func() string { return p.titleText() }).
-			Label(func() string { return p.titleText() }).Key("sniff-title")
-		ui.Text(func() string { return p.metaText() }).
-			Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(2))
-		ui.Divider()
-		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Select(p.coverChoice, p.coverOptions).Label("封面分辨率").Key("sniff-cover-select").
-				Disabled(func() bool {
-					opts := p.coverOptions.Get()
-					return len(opts) == 0 || (len(opts) == 1 && opts[0] == "无可用封面")
-				}).Style(s.Grow(1), s.MinWidth(0)).Tooltip(func() string { return p.coverChoice.Get() })
-			ui.Button("下载封面").Disabled(func() bool {
-				opts := p.coverOptions.Get()
-				return p.coverSaving.Get() || len(opts) == 0 || (len(opts) == 1 && opts[0] == "无可用封面")
-			}).Key("sniff-cover-download").OnClick(p.startCoverSave)
-		})
-		ui.Divider()
-		kit.Labeled("保存目录", func() {
-			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.TextInput(p.outDir).Placeholder("默认下载目录").Label("保存目录输入").
-					Style(s.Grow(1), s.MinWidth(0)).Key("sniff-output-dir")
-				ui.Button(func() string {
-					if p.browsing.Get() {
-						return "…"
-					}
-					return "浏览…"
-				}).Disabled(func() bool { return p.browsing.Get() }).Key("sniff-browse").OnClick(p.browseOutDir)
-			})
-		})
-		ui.Text(func() string { return p.outDirHint() }).
-			Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).
-			Tooltip(func() string { return p.outDirHint() }).Key("sniff-outdir-hint")
 	})
 }
 
@@ -377,9 +370,9 @@ func (p *Page) outDirHint() string {
 	return "留空时保存到系统下载目录"
 }
 
-func (p *Page) rightPaneView() {
+func (p *Page) contentPanelView() {
 	ui.Column().Style(
-		s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(12, 14), s.Gap(10), s.Radius(14),
+		s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Padding(12, 14), s.Gap(10), s.Radius(14),
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 	).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
@@ -403,20 +396,45 @@ func (p *Page) rightPaneView() {
 				return p.contentTab.Get() != 1
 			}).Children(p.subtitleBody)
 		})
-		ui.Show(func() bool { return p.contentTab.Get() == 0 }, func() {
-			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+	})
+}
+
+// bottomBarView is the fixed action bar below the formats panel. The save
+// directory and open-folder controls stay on the left; the selected-format
+// summary and primary download button sit on the right (media tab only).
+func (p *Page) bottomBarView() {
+	ui.Column().Style(
+		s.Width(s.Fill), s.Padding(8, 12), s.Gap(4), s.Radius(12), s.NoShrink(true),
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Text("保存目录").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.NoShrink(true))
+			ui.TextInput(p.outDir).Placeholder("默认下载目录").Label("保存目录输入").
+				Style(s.Grow(1), s.MinWidth(110)).Key("sniff-output-dir")
+			ui.Button(func() string {
+				if p.browsing.Get() {
+					return "…"
+				}
+				return "浏览…"
+			}).Disabled(func() bool { return p.browsing.Get() }).Key("sniff-browse").OnClick(p.browseOutDir)
+			ui.Button("打开目录").Key("sniff-open-dir").OnClick(p.openOutDir)
+			ui.Show(func() bool { return p.contentTab.Get() == 0 }, func() {
 				ui.Text(func() string { return p.mediaSummary() }).
-					Style(s.Grow(1), s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).
+					Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0),
+						s.MaxWidth(260), s.SingleLine(true), s.Ellipsis("…")).
 					Tooltip(func() string { return p.mediaSummary() }).Key("sniff-selection")
 				ui.PrimaryButton(func() string {
 					if p.submitting.Get() {
 						return "加入队列中…"
 					}
-					return "下载"
+					return "立即下载"
 				}).Disabled(func() bool { return p.info.Get() == nil || p.submitting.Get() }).
-					Style(s.MinWidth(96)).Key("sniff-download").OnClick(p.onDownloadClick)
+					Style(s.MinWidth(104), s.NoShrink(true)).Key("sniff-download").OnClick(p.onDownloadClick)
 			})
 		})
+		ui.Text(func() string { return p.outDirHint() }).
+			Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).
+			Tooltip(func() string { return p.outDirHint() }).Key("sniff-outdir-hint")
 	})
 }
 

@@ -61,7 +61,7 @@ func newTestEnv(t *testing.T) *testEnv {
 
 func (e *testEnv) mount(t *testing.T) *ui.Tester {
 	t.Helper()
-	tt := ui.NewTester(e.page.View, 880, 640)
+	tt := ui.NewTester(e.page.View, 880, 820)
 	t.Cleanup(tt.Close)
 	tt.Frame()
 	return tt
@@ -456,7 +456,7 @@ func TestDownloadEnqueuesYTDLPTask(t *testing.T) {
 	if got := p.outDir.Peek(); got != outDir {
 		t.Fatalf("outDir signal = %q, want %q", got, outDir)
 	}
-	if err := tt.Click("下载"); err != nil {
+	if err := tt.Click("立即下载"); err != nil {
 		t.Fatalf("click download: %v", err)
 	}
 	var spec queue.TaskSpec
@@ -509,7 +509,7 @@ func TestDownloadEnqueuesYTDLPTask(t *testing.T) {
 	if got := count.Load(); got != 1 {
 		t.Fatalf("enqueue count = %d, want 1", got)
 	}
-	if err := tt.Click("下载"); err != nil {
+	if err := tt.Click("立即下载"); err != nil {
 		t.Fatalf("second click download: %v", err)
 	}
 	waitFor(t, tt, "duplicate guard", func() bool { return tt.HasText("请勿重复提交") })
@@ -556,7 +556,7 @@ func TestNonStandardPairRequiresConfirmation(t *testing.T) {
 	if !tt.HasText("预测合并扩展名: mkv") {
 		t.Fatalf("predicted mkv ext missing; texts=%q", tt.Texts())
 	}
-	if err := tt.Click("下载"); err != nil {
+	if err := tt.Click("立即下载"); err != nil {
 		t.Fatalf("click download: %v", err)
 	}
 	waitFor(t, tt, "non-standard dialog", func() bool { return tt.HasText("非标准编码组合") })
@@ -578,7 +578,7 @@ func TestNonStandardPairRequiresConfirmation(t *testing.T) {
 	if got := count.Load(); got != 0 {
 		t.Fatalf("cancel still enqueued: %d", got)
 	}
-	if err := tt.Click("下载"); err != nil {
+	if err := tt.Click("立即下载"); err != nil {
 		t.Fatalf("click download again: %v", err)
 	}
 	waitFor(t, tt, "non-standard dialog again", func() bool { return tt.HasText("非标准编码组合") })
@@ -1057,7 +1057,7 @@ func TestCustomFormatSpecOverridesTableSelection(t *testing.T) {
 	}
 	tt.Type("bestvideo+bestaudio")
 	waitFor(t, tt, "custom spec summary", func() bool { return tt.HasText("使用自定义格式: bestvideo+bestaudio") })
-	if err := tt.Click("下载"); err != nil {
+	if err := tt.Click("立即下载"); err != nil {
 		t.Fatalf("click download: %v", err)
 	}
 	select {
@@ -1067,6 +1067,82 @@ func TestCustomFormatSpecOverridesTableSelection(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("custom spec download was not enqueued")
+	}
+}
+
+func TestSniffLayoutIsVerticalWithBottomActionBar(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	p.SniffFunc = staticSniff(sampleInfo(), nil)
+	tt := ui.NewTester(p.View, 880, 820)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	sniffAndWait(t, env, tt, testVideoURL)
+	waitFor(t, tt, "title after sniff", func() bool { return tt.HasText("测试视频") && !p.sniffing.Peek() })
+
+	cover, ok := tt.Find("视频封面")
+	if !ok {
+		t.Fatalf("cover box not found; texts=%q", tt.Texts())
+	}
+	title, ok := tt.Find("测试视频")
+	if !ok {
+		t.Fatalf("title not found; texts=%q", tt.Texts())
+	}
+	if title.X <= cover.X+cover.W {
+		t.Fatalf("title should sit to the right of the cover: cover=%+v title=%+v", cover, title)
+	}
+	if title.Y >= cover.Y+cover.H || title.Y+title.H <= cover.Y {
+		t.Fatalf("title should share the top info card row with the cover: cover=%+v title=%+v", cover, title)
+	}
+	tabs, ok := tt.Find("音视频")
+	if !ok {
+		t.Fatalf("content tabs not found; texts=%q", tt.Texts())
+	}
+	if title.Y+title.H > tabs.Y {
+		t.Fatalf("info card must be above the media panel: title=%+v tabs=%+v", title, tabs)
+	}
+	formatHeading, ok := tt.Find("视频画质")
+	if !ok {
+		t.Fatalf("format heading not found; texts=%q", tt.Texts())
+	}
+	if formatHeading.Y <= tabs.Y {
+		t.Fatalf("format cards must be below the media tabs: heading=%+v tabs=%+v", formatHeading, tabs)
+	}
+	download, ok := tt.Find("立即下载")
+	if !ok {
+		t.Fatalf("download button not found; texts=%q", tt.Texts())
+	}
+	if download.Y < formatHeading.Y {
+		t.Fatalf("download action should be in the bottom bar below formats: button=%+v heading=%+v", download, formatHeading)
+	}
+	openBtn, ok := tt.Find("打开目录")
+	if !ok {
+		t.Fatalf("open directory button not found; texts=%q", tt.Texts())
+	}
+	if download.Y > openBtn.Y+openBtn.H || openBtn.Y > download.Y+download.H {
+		t.Fatalf("save-dir controls and download action should share the bottom bar: open=%+v download=%+v", openBtn, download)
+	}
+
+	// The bottom bar is wider than the old narrow left pane and spans the page.
+	if openBtn.X < title.X {
+		t.Fatalf("bottom save-dir controls should start near the page left edge, not in a narrow side pane: open=%+v title=%+v", openBtn, title)
+	}
+
+	// Open-folder action resolves the current save directory and calls the injected hook.
+	dir := t.TempDir()
+	p.outDir.Set(dir)
+	got := make(chan string, 1)
+	p.OpenFolderFunc = func(path string) { got <- path }
+	if err := tt.Click("打开目录"); err != nil {
+		t.Fatalf("click open directory: %v", err)
+	}
+	select {
+	case path := <-got:
+		if path != dir {
+			t.Fatalf("opened %q, want %q", path, dir)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("OpenFolderFunc was not called")
 	}
 }
 
