@@ -492,13 +492,14 @@ func (p *Page) optionCard(cell optionCell) {
 	selected := func() bool {
 		return p.selKind.Get() == cell.Kind && p.selIndex.Get() == cell.Index
 	}
-	// Keep the border width and title-row height constant across selection
-	// states. MyGo draws borders inside the element, so switching 1px -> 2px
-	// changed the card's outer width/height on every click; the badge also
-	// made a selected row taller than an unselected one. Selection is shown
-	// with color/background and the badge only, never by changing geometry.
-	ui.Column().Style(
-		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(10, 12), s.Gap(3), s.Radius(10),
+	// Keep the border width and the selection indicator's box constant across
+	// selection states. MyGo draws borders inside the element, so switching
+	// 1px -> 2px changed the card's outer width/height on every click. Like the
+	// legacy OptionRow, the right side holds an 18 DIP radio-style circle: a
+	// hollow ring when unselected, a filled accent circle with a white check
+	// when selected. The circle's size never changes, so its box stays stable.
+	ui.Row().Style(
+		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(10, 12), s.Gap(10), s.Align(s.Center), s.Radius(10),
 		s.Cursor(s.CursorPointer), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Background(s.Palette.Surface),
 		s.Dynamic(func() s.Attr {
@@ -509,17 +510,50 @@ func (p *Page) optionCard(cell optionCell) {
 		}),
 	).Key("opt-" + opt.ID).Label(opt.Title + " · " + opt.Subtitle).
 		OnClick(func() { p.selectOption(cell.Kind, cell.Index) }).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(22), s.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Text(opt.Title).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1)).
-				Tooltip(opt.Title)
-			ui.Show(selected, func() { kit.Badge("已选") })
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+			ui.Text(opt.Title).Style(
+				s.FontSize(14), s.FontWeight(s.Semibold), s.SingleLine(true), s.Ellipsis("…"),
+				s.Dynamic(func() s.Attr {
+					if selected() {
+						return s.Of(s.TextColor(s.Palette.Accent))
+					}
+					return s.Of(s.TextColor(s.Palette.Text))
+				}),
+			).Tooltip(opt.Title)
+			ui.Text(opt.Subtitle).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…")).
+				Tooltip(opt.Subtitle)
+			// At the 13 DIP floor, a long HLS spec no longer fits one line in a
+			// three-column card; wrap to at most two lines instead of hiding it.
+			ui.Text(opt.Spec).Style(s.Font("monospace"), s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.MaxLines(2), s.LineHeight(1.25)).
+				Tooltip(opt.Spec)
 		})
-		ui.Text(opt.Subtitle).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…")).
-			Tooltip(opt.Subtitle)
-		// At the 13 DIP floor, a long HLS spec no longer fits one line in a
-		// three-column card; wrap to at most two lines instead of hiding it.
-		ui.Text(opt.Spec).Style(s.Font("monospace"), s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.MaxLines(2), s.LineHeight(1.25)).
-			Tooltip(opt.Spec)
+		p.optionSelectionMark(selected)
+	})
+}
+
+// optionSelectionMark mirrors the legacy OptionRow check: an 18 DIP circle
+// on the card's right edge, hollow when unselected and filled with the
+// accent color plus a white check when selected. The circle keeps the same
+// box in both states; only its colors and the check icon visibility change.
+func (p *Page) optionSelectionMark(selected func() bool) {
+	ui.Box().Style(
+		s.Width(18), s.Height(18), s.Radius(999), s.NoShrink(true),
+		s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(1),
+		s.Dynamic(func() s.Attr {
+			if selected() {
+				return s.Of(s.Background(s.Palette.Accent), s.BorderColor(s.Palette.Accent))
+			}
+			return s.Of(s.Background(s.Transparent), s.BorderColor(s.Palette.TextMuted))
+		}),
+	).Label(func() string {
+		if selected() {
+			return "已选"
+		}
+		return "未选中"
+	}).Children(func() {
+		ui.Show(selected, func() {
+			ui.Icon(kit.Get("check")).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.AccentText), s.NoShrink(true))
+		})
 	})
 }
 

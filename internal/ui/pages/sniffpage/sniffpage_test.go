@@ -1345,9 +1345,17 @@ func TestOptionCardsKeepGeometryWhenSelectionChanges(t *testing.T) {
 				t.Errorf("%s: card %q moved/resized: got %+v, want %+v", step.reason, label, r, want)
 			}
 		}
+		// The legacy-style right-edge circle is part of the accessible tree:
+		// exactly one card is marked 已选 (filled check), the rest 未选中.
+		if got := countExact(tt.Texts(), "已选"); got != 1 {
+			t.Fatalf("%s: selected check count = %d, want exactly 1", step.reason, got)
+		}
+		if got := countExact(tt.Texts(), "未选中"); got != len(cardLabels)-1 {
+			t.Fatalf("%s: unselected circle count = %d, want %d", step.reason, got, len(cardLabels)-1)
+		}
 	}
 	if got := countExact(tt.Texts(), "已选"); got != 1 {
-		t.Fatalf("selected badge count = %d, want exactly 1", got)
+		t.Fatalf("selected check count = %d, want exactly 1", got)
 	}
 	if u := tt.Untracked(); len(u) != 0 {
 		t.Fatalf("untracked reads: %v", u)
