@@ -111,13 +111,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 
 ## 版本号规范（旧 PyQt6 规则，决策 85）
 
-格式 `YYMMDD.N`：日期 + 当天递增序号（当天首个版本 N=1），例如 `261220.10`。**三处同步**：
+格式 `YYMMDD.N`：日期 + 当天递增序号（当天首个版本 N=1），例如 `261220.11`。**三处同步**：
 
 | 位置 | 形式 | 当前值 |
 |---|---|---|
-| `main.go` `appVersion`（窗口标题/设置页/托盘） | 带 `build.` 前缀：`build.YYMMDD.N` | `build.261220.10` |
-| `mygo.json` `version`（MyGo 打包/安装器元数据） | 不带前缀：`YYMMDD.N` | `261220.10` |
-| `internal/update/version.go` `DefaultCurrentVersion`（空 Current 的更新检查缺省） | 带 `build.` 前缀 | `build.261220.10` |
+| `main.go` `appVersion`（窗口标题/设置页/托盘） | 带 `build.` 前缀：`build.YYMMDD.N` | `build.261220.11` |
+| `mygo.json` `version`（MyGo 打包/安装器元数据） | 不带前缀：`YYMMDD.N` | `261220.11` |
+| `internal/update/version.go` `DefaultCurrentVersion`（空 Current 的更新检查缺省） | 带 `build.` 前缀 | `build.261220.11` |
 
 - 根包 `version_test.go` 强制校验三处同步、日期合法性、语义化/日期解析及更新资产名；`scripts/build-release.ps1` 构建前再次校验。升版时三处一起改并运行测试，禁止只改一处。
 - **Release tag**：必须带前缀 `build.YYMMDD.N`（与 `APP_VERSION` 一致）；纯数字 `YYMMDD.N` 会被旧比较规则视为语义化。
@@ -166,6 +166,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 | 89 | 嗅探默认视图卡片点击几何稳定 | 选中不再改边框宽度（固定 1px，只换强调色/浅底/徽标），标题行固定 22 DIP；回归测试逐项断言点击同排/跨组/重复点击后 6 张卡片 X/Y/W/H 与基线完全一致 | [89-stabilize-option-card-geometry.md](decisions/89-stabilize-option-card-geometry.md) |
 | 88 | 全站最小字号下限 13 DIP | 57 处 11/12 DIP 显式字号提高到 13 DIP，原 13+ 保留层级；主题基准固定 14 DIP；默认视图长规格最多两行换行+Tooltip；`TestFontFloor13DIP` 扫描源码与主题；逐页截图验证 | [88-minimum-font-size-13dip.md](decisions/88-minimum-font-size-13dip.md) |
 | 94 | 动图页选择区回归原仓 | 去掉独立卡片底色/描边/「✓ 已选」/meta 与计数徽标；240 DIP 固定宽平铺网格，228×135 圆角 8 封面 + 15 DIP 标题，选中仅显示右上角 22×22 主题色圆形对勾且标题变强调色；悬停半透明遮罩；操作行 96 DIP 全选 + 180 DIP 带图标主按钮；选择/全选作用域/计数/入队逻辑不变 | [94-gif-page-legacy-selection-ui.md](decisions/94-gif-page-legacy-selection-ui.md) |
+| 96 | 顶栏精简为原版 logo + Sookit 并增加左侧留白 | 顶栏移除“音视频工具箱”、分隔线与版本号及 Host.Version；仅保留 24 DIP 原版 logo 与 14 DIP 粗体 Sookit；左内边距 b.Left + 16 DIP（右仍 b.Right），44 DIP 拖动/双击最大化、主题同步不变；shell 新增几何/文本测试 | [96-simplify-titlebar-brand-and-inset.md](decisions/96-simplify-titlebar-brand-and-inset.md) |
 | 95 | 已完成页原仓缩略图网格、命令条与缩略图来源链 | 已完成列表改为 RepeatAutoFill(250–500) 自适应网格；卡片仅封面(16:9、MinHeight140、Contain、圆角8)+两行粗体标题+频道/时长单行 meta；封面点击 Popover 命令条（打开文件/文件夹/删除文件）；删除支持默认仅删记录与勾选同时删本地文件（批任务无确认），新增 Hooks.OpenFile；缩略图按 covers 缓存→cover_data→input_img→input_video 抽帧并回写缓存→cover_url 下载，迟到封面重试；嗅探成功封面写入 metadata.cover_data；与旧记录兼容 | [95-completed-page-legacy-thumbnail-grid.md](decisions/95-completed-page-legacy-thumbnail-grid.md) |
 | 旧 01–73 | 旧版行为决策（迁移参考） | 详见适用性矩阵；行为参考不等于当前实现已逐项对齐，具体以代码/交付说明为准 | [README.md](decisions/README.md) |
 

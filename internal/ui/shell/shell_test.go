@@ -2,6 +2,7 @@ package shell
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -34,6 +35,42 @@ func cleanShellTester(t *testing.T, tt *ui.Tester) {
 	if e := tt.StaticEffects(); len(e) > 0 {
 		t.Errorf("static effects: %v", e)
 	}
+}
+
+// TestTitleBarShowsBrandOnlyWithLeadingInset locks the simplified title bar:
+// just the original mark and "Sookit", with breathing room on the left and
+// no tagline, version or separator.
+func TestTitleBarShowsBrandOnlyWithLeadingInset(t *testing.T) {
+	h := New([]Page{statePage("alpha", "Alpha", "Alpha 页面", "sniff")})
+	tt := ui.NewTester(h.View(), 1000, 700)
+	t.Cleanup(tt.Close)
+
+	logo, ok := tt.Find("Sookit 图标")
+	if !ok {
+		t.Fatalf("title bar logo not found; texts=%q", tt.Texts())
+	}
+	title, ok := tt.Find("Sookit")
+	if !ok {
+		t.Fatalf("title bar Sookit wordmark not found; texts=%q", tt.Texts())
+	}
+	if logo.X < titleBarLeadingInset-0.01 {
+		t.Fatalf("logo X = %.2f, want at least %d DIP leading inset", logo.X, titleBarLeadingInset)
+	}
+	if title.X < logo.X+logo.W+4 {
+		t.Fatalf("wordmark X = %.2f, logo right = %.2f: expected clear spacing", title.X, logo.X+logo.W)
+	}
+	if logo.Y < 0 || logo.Y+logo.H > 44.5 {
+		t.Fatalf("logo Y range = %.2f..%.2f, want inside the 44 DIP title bar", logo.Y, logo.Y+logo.H)
+	}
+	for _, text := range tt.Texts() {
+		if strings.Contains(text, "音视频工具箱") {
+			t.Errorf("title bar still shows tagline, texts=%q", tt.Texts())
+		}
+		if strings.Contains(text, "build.") || strings.HasPrefix(strings.TrimSpace(text), "·") {
+			t.Errorf("title bar still shows version/separator text %q, texts=%q", text, tt.Texts())
+		}
+	}
+	cleanShellTester(t, tt)
 }
 
 func TestHostNavigationPreservesPageState(t *testing.T) {

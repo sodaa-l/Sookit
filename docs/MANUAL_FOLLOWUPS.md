@@ -14,7 +14,7 @@
 ## 2. 原生自动更新（MyGo updater）
 1. 运行 `go tool mygo keygen -o <安全目录>` 生成更新签名密钥对；私钥只放密码管理器/CI Secret（`MYGO_UPDATER_PRIVATE_KEY` 或受控路径），公钥写入 `mygo.json` 的 `updates.publicKey`，并配置 `updates.github` / `updates.url`。
 2. 在 `main.go` 启用 MyGo updater 插件（beta.14 的 `plugins/updater` 为纯原生，不拉 WebView；禁止改用 `plugins/updater/native` 或 WebView2 路径）。替换设置页“检查更新仅提示”的降级分支，保留使用签名清单验证/原子替换；接入前必须做篡改清单/离线/中断恢复测试。
-3. 版本号/标签策略已按旧规则对齐（决策 85）：应用/窗口/Release tag 使用 `build.YYMMDD.rev`，`mygo.json version` 使用 `YYMMDD.rev`，`internal/update.DefaultCurrentVersion` 同步；`version_test.go`、构建脚本和 CI 校验。正式发布时仍需人工：①升版三处同步；②创建带 `build.` 前缀的 GitHub Release tag（如 `build.261220.10`）；③上传安装器为规范资产名 `Sookit-Setup-YYMMDD.rev.exe` 与同名 `.sha256`（`scripts/build-release.ps1` 会把 MyGo 原始 NSIS 输出复制为该规范名并写入 build-info SHA-256）；④不要改用纯数字 `YYMMDD.rev` tag（会被旧比较规则当语义化版本）。
+3. 版本号/标签策略已按旧规则对齐（决策 85）：应用/窗口/Release tag 使用 `build.YYMMDD.rev`，`mygo.json version` 使用 `YYMMDD.rev`，`internal/update.DefaultCurrentVersion` 同步；`version_test.go`、构建脚本和 CI 校验。正式发布时仍需人工：①升版三处同步；②创建带 `build.` 前缀的 GitHub Release tag（如 `build.261220.11`）；③上传安装器为规范资产名 `Sookit-Setup-YYMMDD.rev.exe` 与同名 `.sha256`（`scripts/build-release.ps1` 会把 MyGo 原始 NSIS 输出复制为该规范名并写入 build-info SHA-256）；④不要改用纯数字 `YYMMDD.rev` tag（会被旧比较规则当语义化版本）。
 4. 发布签名清单与安装包到受信任 HTTPS/GitHub Release（本任务禁止 push/对外发布，未执行）。
 
 ## 3. 浏览器扩展/本机宿主

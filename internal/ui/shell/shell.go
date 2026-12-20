@@ -49,8 +49,6 @@ type Host struct {
 	// BadgeSignal is the text shown on the queue item; "" hides the badge.
 	// SetBadge updates it safely from any goroutine.
 	BadgeSignal *ui.Signal[string]
-	// Version is optional text under the Sookit wordmark.
-	Version string
 	// AlertSlot, when set, adds content at the top of the main pane (for
 	// example kit.Alert bars). It runs once as the view is made, so use
 	// ui.Show/ui.Dynamic inside it for reactive messages.
@@ -198,11 +196,17 @@ func (h *Host) dispatch(fn func()) {
 	ctx.Post(fn)
 }
 
+// titleBarLeadingInset is the breathing room between the window's left edge
+// and the brand mark. The right padding still comes from MyGo's TitleBar
+// reader so the system caption buttons never overlap the bar.
+const titleBarLeadingInset = 16
+
 // titleBar draws the app's own chrome under the native window controls of
 // a TitleBarHidden window. It merges with the sidebar surface, carries the
-// original Sookit mark, and doubles as the drag handle (double click still
-// maximizes). The right padding reserves the exact room the system caption
-// buttons take, reported by MyGo's TitleBar reader.
+// original Sookit mark and the Sookit wordmark (no tagline or version), and
+// doubles as the drag handle (double click still maximizes). The right
+// padding reserves the exact room the system caption buttons take, reported
+// by MyGo's TitleBar reader.
 func (h *Host) titleBar(c *ui.Context) {
 	bar := c.TitleBar()
 	ui.Column().Style(
@@ -217,18 +221,15 @@ func (h *Host) titleBar(c *ui.Context) {
 				if b.Height > height {
 					height = b.Height
 				}
-				return s.Of(s.Height(height), s.Padding(0, b.Right, 0, b.Left))
+				return s.Of(s.Height(height), s.Padding(0, b.Right, 0, b.Left+titleBarLeadingInset))
 			}),
 		)).Children(func() {
 			if bmp, err := ui.DecodeBitmap(shellLogoPNG); err == nil && bmp != nil {
-				ui.Image(bmp).Style(s.Width(24), s.Height(24), s.NoShrink(true), s.Radius(6))
+				ui.Image(bmp).Style(s.Width(24), s.Height(24), s.NoShrink(true), s.Radius(6)).
+					Label("Sookit 图标").Key("titlebar-logo")
 			}
-			ui.Text("Sookit").Style(s.Of(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text)))
-			ui.Box().Style(s.Width(1), s.Height(12), s.NoShrink(true), s.Background(s.Palette.Border))
-			ui.Text("音视频工具箱").Style(kit.SmallStyle)
-			if h.Version != "" {
-				ui.Text("· " + h.Version).Style(s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true)))
-			}
+			ui.Text("Sookit").Style(s.Of(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))).
+				Key("titlebar-title")
 		})
 		ui.Box().Style(s.Width(s.Fill), s.NoShrink(true), s.Height(1), s.Background(s.Palette.Border))
 	})

@@ -104,7 +104,6 @@ func (d *desktop) setup() {
 		}
 	}
 	d.host = shell.New(buildPages(d.a))
-	d.host.Version = appVersion
 	d.host.Current.Set("sniff")
 	// Native chrome (caption buttons, tray menu, dialogs) follows the saved
 	// in-app appearance instead of only the Windows app-mode setting.
