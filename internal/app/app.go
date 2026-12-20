@@ -7,8 +7,6 @@
 package app
 
 import (
-	"os"
-	"path/filepath"
 	"sync"
 
 	"sookit/internal/applog"
@@ -71,13 +69,11 @@ func New(version string) (*App, error) {
 	return a, nil
 }
 
-// DownloadsDir is the user's Downloads folder used as final fallback when a
-// task's output directory is not writable.
+// DownloadsDir is the user's actual Windows Downloads known folder (which may
+// be redirected to another drive), used as the default output directory and
+// as the final fallback when a task's configured directory is not writable.
 func (a *App) DownloadsDir() string {
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		return filepath.Join(home, "Downloads")
-	}
-	return paths.AppRoot()
+	return paths.DownloadsDir()
 }
 
 // Close stops the queue (killing running process trees) and flushes logs.

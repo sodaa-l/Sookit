@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -71,10 +70,7 @@ type Manager struct {
 }
 
 func defaultDownloadsDir() string {
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		return filepath.Join(home, "Downloads")
-	}
-	return filepath.Join(".", "Downloads")
+	return paths.DownloadsDir()
 }
 
 // NewManager creates a Manager, loads completed_tasks.json, cleans stale

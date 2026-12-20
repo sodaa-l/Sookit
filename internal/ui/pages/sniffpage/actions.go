@@ -16,6 +16,7 @@ import (
 
 	"sookit/internal/config"
 	"sookit/internal/download"
+	"sookit/internal/paths"
 	"sookit/internal/queue"
 	"sookit/internal/sniff"
 	"sookit/internal/ui/kit"
@@ -465,10 +466,7 @@ func (p *Page) resolveOutDir() string {
 	if p.app != nil {
 		return p.app.DownloadsDir()
 	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		return filepath.Join(home, "Downloads")
-	}
-	return "."
+	return paths.DownloadsDir()
 }
 
 func (p *Page) bestCoverURL() string {

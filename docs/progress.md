@@ -146,6 +146,13 @@
 - 实现：sniffpage defaultViewBody/tableViewBody 在 info==nil 时直接 return（信息卡标题/引导、无格式空态、字幕提示保留）；actions.go mediaSummary info nil 返回 ""（保留 Grow 占位）；删除 outDirHint() 与底栏第二行 Text Key sniff-outdir-hint；mediaSummary 表格只返回“已选: id + id”，删掉“· 预测合并扩展名: …”后缀及无用的 predictedExt helper；needsMergeWarning/specForSelection/MergedExt/确认弹窗/真实 yt-dlp spec 未改。底栏变单行。
 - 测试：TestInitialEmptyState 改断言等待空态文案不出现、countExact("等待嗅探")==1（信息卡）、无尚未嗅探/默认保存到等；TestBrowseOutputDirViaInjectedPicker 选择目录后确认四种提示不出现；TestTableViewSelectionAndViewPreference 摘要期望“已选: 18”并断言无“预测合并扩展名/合并扩展名”；TestNonStandardPairRequiresConfirmation 摘要“已选: 140 + 247”无后缀且仍弹非标准确认。新增 docs/decisions/105-remove-redundant-sniff-copy.md，DEVELOPMENT 索引更新，104 测试描述加后续说明；未构建发布包，版本仍 .13。
 
+## 交付后追加（2026-12-21 00:51，决策 106）
+
+- 用户提醒本机 Downloads 不在 C 盘。实测 Shell KnownFolder Downloads=D:\Downloads（注册表 User Shell Folders/Shell Folders 同步），C:\Users\ZIJIAN\Downloads 仍存在但只是残留目录；旧 DownloadsDir 用 os.UserHomeDir()+Downloads 会静默保存到错误位置，确认为 bug。
+- 新增 internal/paths/downloads_windows.go：DownloadsDir() 调 golang.org/x/sys/windows.KnownFolderPath(windows.FOLDERID_Downloads,0)，清路径返回；仅 API 出错才回退 fallbackDownloadsDir()（downloads.go）；downloads_other.go 非 Windows fallback。go.mod x/sys v0.50.0 变为直接依赖（纯 Go，无 cgo）。
+- 统一调用：App.DownloadsDir()→paths.DownloadsDir()；queue.defaultDownloadsDir()→paths.DownloadsDir()；sniff resolveOutDir app==nil 回退→paths.DownloadsDir()；gif defaultOutDir app==nil 回退→paths.DownloadsDir()。保存目录输入/app override/任务 out_dir/queue 测试临时 DownloadsDir 优先级均不变。本机默认定位到 D:\Downloads。
+- 新增测试 paths/downloads_windows_test.go（与 Windows KnownFolderPath 独立对比、重定向时排除 legacy）、app/downloads_windows_test.go、queue/downloads_windows_test.go；定向 paths/app/queue 测试通过；全量测试/vet 见提交。新增 docs/decisions/106-default-downloads-windows-known-folder.md，DEVELOPMENT 索引更新；未构建发布包（源码重启生效，旧 dist 不含修复）。
+
 ## 最终交付
 
 - 便携目录：dist/Sookit-261220.13-windows-amd64/；zip：dist/Sookit-261220.13-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.13.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.13-amd64.exe）；元数据：dist/build-info.txt。

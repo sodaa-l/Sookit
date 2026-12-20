@@ -16,6 +16,7 @@ import (
 
 	"sookit/internal/config"
 	"sookit/internal/gifconv"
+	"sookit/internal/paths"
 	"sookit/internal/queue"
 	"sookit/internal/sniff"
 	"sookit/internal/ui/kit"
@@ -71,10 +72,7 @@ func (p *Page) defaultOutDir() string {
 			return d
 		}
 	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		return filepath.Join(home, "Downloads")
-	}
-	return "."
+	return paths.DownloadsDir()
 }
 
 func (p *Page) downloadConfig() config.DownloadConfig {
