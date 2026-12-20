@@ -76,9 +76,9 @@
 | Sookit.exe（Release，无 e2e） | 16.57 MiB（17,373,696 bytes；精确哈希见发行包 build-info.txt） |
 | sookit-native-host.exe（stripped） | ≈3.5 MiB（约 3.66 MB） |
 | browser-extension/ | 108 KiB（原样） |
-| Sookit-Setup-261220.9.exe（dist 规范名；raw: sookit-setup-261220.9-amd64.exe） | 6.80 MiB（7,130,688 bytes；未签名；精确哈希见 build-info.txt） |
-| 便携目录 Sookit-261220.9-windows-amd64/ | 20.85 MiB（21,865,118 bytes；含许可/文档/图标） |
-| 便携 zip Sookit-261220.9-windows-amd64.zip | 8.89 MiB（9,318,558 bytes） |
+| Sookit-Setup-261220.9.exe（dist 规范名；raw: sookit-setup-261220.9-amd64.exe） | ≈6.80 MiB（未签名；内嵌构建时间戳使字节数随构建略变，精确字节/哈希见 build-info.txt） |
+| 便携目录 Sookit-261220.9-windows-amd64/ | ≈20.85 MiB（含许可/文档/图标） |
+| 便携 zip Sookit-261220.9-windows-amd64.zip | ≈8.89 MiB |
 | 构建信息/SHA-256 | dist/build-info.txt |
 | 运行时依赖 | Go 标准库 + MyGo（纯 Go）；无 Node/Bun/Python/.NET/WebView2 必需；外部 FFmpeg/yt-dlp 等按功能调用 |
 
