@@ -1177,15 +1177,16 @@ func TestBuildOptionRowsAdaptiveColumns(t *testing.T) {
 		n        int
 		rows     int
 		rowSizes []int
+		cols     int
 	}{
-		{0, 0, nil},
-		{1, 1, []int{1}},
-		{2, 1, []int{2}},
-		{3, 1, []int{3}},    // 3 formats: one full row (no orphan card)
-		{4, 2, []int{2, 2}}, // 4 formats: balanced 2x2 instead of 3+1
-		{5, 2, []int{3, 2}}, // last row stretches its two cards
-		{6, 2, []int{3, 3}},
-		{7, 3, []int{3, 3, 1}},
+		{0, 0, nil, 0},
+		{1, 1, []int{1}, 1},
+		{2, 1, []int{2}, 2},
+		{3, 1, []int{3}, 3},    // 3 formats: one full row (no orphan card)
+		{4, 2, []int{2, 2}, 2}, // 4 formats: balanced 2x2 instead of 3+1
+		{5, 2, []int{3, 2}, 3}, // last row has 2 cards but keeps 3-column track width
+		{6, 2, []int{3, 3}, 3},
+		{7, 3, []int{3, 3, 1}, 3},
 	}
 	for _, tc := range cases {
 		rows := buildOptionRows(sniff.OptionKindVideo, makeOpts(tc.n))
@@ -1194,6 +1195,9 @@ func TestBuildOptionRowsAdaptiveColumns(t *testing.T) {
 		}
 		gotIndex := 0
 		for ri, row := range rows {
+			if row.Cols != tc.cols {
+				t.Fatalf("n=%d row=%d: Cols=%d, want %d", tc.n, ri, row.Cols, tc.cols)
+			}
 			if len(row.Cells) != tc.rowSizes[ri] {
 				t.Fatalf("n=%d row=%d: got %d cells, want %d", tc.n, ri, len(row.Cells), tc.rowSizes[ri])
 			}
@@ -1421,5 +1425,73 @@ func TestDarkThemeRenders(t *testing.T) {
 	waitFor(t, tt, "dark cover", func() bool { return p.cover.Peek() != nil })
 	if u := tt.Untracked(); len(u) != 0 {
 		t.Fatalf("untracked reads in dark theme: %v", u)
+	}
+}
+
+func TestDefaultViewPartialLastRowKeepsColumnWidth(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	p.info.Set(&sniff.Info{Title: "五档画质", Channel: "测试频道", Duration: 120, ID: "abc123DEF45"})
+	mk := func(id, title string, height int) sniff.ViewOption {
+		return sniff.ViewOption{ID: id, Kind: sniff.OptionKindVideo, Title: title, Subtitle: "vp9+opus · webm", Spec: "hls-" + title}
+	}
+	videoOpts := []sniff.ViewOption{
+		mk("v1", "2160p", 2160), mk("v2", "1440p", 1440), mk("v3", "1080p", 1080),
+		mk("v4", "720p", 720), mk("v5", "480p", 480),
+	}
+	p.viewOpts.Set(sniff.ViewOptions{Video: videoOpts})
+	p.videoRows.Set(buildOptionRows(sniff.OptionKindVideo, videoOpts))
+	tt := ui.NewTester(p.View, 880, 820)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	tt.Frame()
+
+	card := func(title string) ui.Rect {
+		t.Helper()
+		r, ok := tt.Find(title + " · vp9+opus · webm")
+		if !ok {
+			t.Fatalf("card titled %s not found; texts=%q", title, tt.Texts())
+		}
+		return r
+	}
+	c2160, c1440, c1080 := card("2160p"), card("1440p"), card("1080p")
+	c720, c480 := card("720p"), card("480p")
+	if !(c2160.X < c1440.X && c1440.X < c1080.X) {
+		t.Fatalf("first row should have three cards left to right: %+v %+v %+v", c2160, c1440, c1080)
+	}
+	if c720.Y <= c1080.Y+c1080.H || c480.Y <= c1080.Y+c1080.H {
+		t.Fatalf("second row should sit below first row: row1=%+v row2=%+v,%+v", c2160, c720, c480)
+	}
+	if c720.Y != c480.Y || c480.X <= c720.X+c720.W {
+		t.Fatalf("second row should place 720p and 480p side by side: %+v %+v", c720, c480)
+	}
+	// Every card in the 5-item grid keeps the exact same width as a top-row
+	// card; the second row's two cards align to the first two column tracks.
+	for name, c := range map[string]ui.Rect{"1440p": c1440, "1080p": c1080, "720p": c720, "480p": c480} {
+		if math.Abs(float64(c.W-c2160.W)) > 0.6 {
+			t.Fatalf("%s width = %.2f, want same as 2160p card %.2f", name, c.W, c2160.W)
+		}
+	}
+	if math.Abs(float64(c720.X-c2160.X)) > 0.6 || math.Abs(float64(c480.X-c1440.X)) > 0.6 {
+		t.Fatalf("second-row cards should align to top-row columns: 720p=%+v 480p=%+v top1=%+v top2=%+v", c720, c480, c2160, c1440)
+	}
+	// The trailing third track stays empty: the second row must not reach the
+	// right edge of the third top-row card.
+	if c480.X+c480.W > c1080.X+c1080.W-8 {
+		t.Fatalf("second row stretched into the trailing track: 480p right=%.1f, third-column right=%.1f", c480.X+c480.W, c1080.X+c1080.W)
+	}
+	if err := tt.Click("720p"); err != nil {
+		t.Fatalf("click 720p: %v", err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if got := card("720p"); got != c720 {
+		t.Fatalf("selecting 720p changed the card geometry: before=%+v after=%+v", c720, got)
+	}
+	if got := card("2160p"); got != c2160 {
+		t.Fatalf("selecting 720p moved the 2160p card: before=%+v after=%+v", c2160, got)
+	}
+	if p.selKind.Peek() != sniff.OptionKindVideo || p.selIndex.Peek() != 3 {
+		t.Fatalf("selection = (%q,%d), want video/3", p.selKind.Peek(), p.selIndex.Peek())
 	}
 }

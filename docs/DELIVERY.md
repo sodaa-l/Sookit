@@ -1,6 +1,6 @@
 # Sookit MyGo 重构交付说明（DELIVERY）
 
-> 版本：`build.261220.8`（应用内显示/APP_VERSION；打包元数据 `261220.8`；沿用旧版 `build.YYMMDD.rev` 规则，见决策 85）｜平台：Windows 10/11 x64｜框架：MyGo v1.0.0-beta.14 Native｜Go 1.27.5｜CGO_ENABLED=0
+> 版本：`build.261220.9`（应用内显示/APP_VERSION；打包元数据 `261220.9`；沿用旧版 `build.YYMMDD.rev` 规则，见决策 85）｜平台：Windows 10/11 x64｜框架：MyGo v1.0.0-beta.14 Native｜Go 1.27.5｜CGO_ENABLED=0
 > 本文件在最终验证后更新；实际二进制哈希与模块清单见发行包内 `build-info.txt`。
 
 ## 1. 交付物位置
@@ -9,9 +9,9 @@
 |---|---|
 | 源代码仓库 | `D:/project/sookit-mygo`，分支 `feat/mygo-native-rewrite`（本地提交，未 push） |
 | 旧仓库（严格只读，未改） | `D:/VideoToolBox` |
-| 便携目录（最终） | `D:/project/sookit-mygo/dist/Sookit-261220.8-windows-amd64/` |
-| 便携 zip | `D:/project/sookit-mygo/dist/Sookit-261220.8-windows-amd64.zip` |
-| 未签名安装器（开发/本地验证，不随仓库追踪） | 规范资产名 `dist/Sookit-Setup-261220.8.exe`（旧更新契约）；MyGo 原始输出 `build/windows-amd64/sookit-setup-261220.8-amd64.exe` |
+| 便携目录（最终） | `D:/project/sookit-mygo/dist/Sookit-261220.9-windows-amd64/` |
+| 便携 zip | `D:/project/sookit-mygo/dist/Sookit-261220.9-windows-amd64.zip` |
+| 未签名安装器（开发/本地验证，不随仓库追踪） | 规范资产名 `dist/Sookit-Setup-261220.9.exe`（旧更新契约）；MyGo 原始输出 `build/windows-amd64/sookit-setup-261220.9-amd64.exe` |
 | 构建元数据 | `dist/build-info.txt`（Go 版本、嵌入模块、SHA-256） |
 | 发布脚本 | `scripts/build-release.ps1`（可选 `-SkipTests`/`-SkipInstaller`） |
 | CI | `.github/workflows/ci.yml`（windows-latest：版本规则三处同步校验、CGO=0 测试、vet、mygo vet、依赖标记、许可/文档文件、纯 Go Release 构建、产物校验） |
@@ -30,7 +30,7 @@
 
 | 功能 | 新实现/状态 | 验证与备注 |
 |---|---|---|
-| 视频嗅探：输入/Enter/超时取消、封面回退、标题/格式、默认双列卡片与表格视图、互斥单选、扩展名预测、非标准组合确认、自定义格式 | 完成（internal/sniff + sniffpage） | 真实 yt-dlp 对本地直链嗅探 E2E；“已嗅探 · 1 个格式/标题 test/表格格式行”；YouTube 公网被本机反爬阻断，底层用单元/夹具测试覆盖 |
+| 视频嗅探：输入/Enter/超时取消、封面回退、标题/格式、默认多列卡片与表格视图、互斥单选、扩展名预测、非标准组合确认、自定义格式 | 完成（internal/sniff + sniffpage） | 真实 yt-dlp 对本地直链嗅探 E2E；“已嗅探 · 1 个格式/标题 test/表格格式行”；YouTube 公网被本机反爬阻断，底层用单元/夹具测试覆盖；默认视图 5 档画质（2160P/1440P/1080P/720P/480P）末行固定列轨道测试：五卡同宽 262.0 DIP，720P/480P 对齐首行第 1/2 列，决策 93 |
 | 封面显示与旧仓版最终兜底：随窗口等比伸缩、有封面后外框=实际图片区域且无边框、圆角只裁图片、常规失败后缓存→落盘→yt-dlp | 完成（sniffpage/cover_fallback*.go） | 几何/像素断言：1131 宽占位 211.2×124.8、载入 16:9 后外框=图片 211.2×118.8、无边框、四角裁剪，1440 增至 268.9×151.3；旧仓三级链 + 同 URL 只试一次 + 新嗅探/App.Close 取消子进程树；默认落盘下载用 httptest 验证 UA/字节；真实公网 yt-dlp 防盗链链路受反爬限制未跑 |
 | 嗅探字幕：轨道/自动字幕/评论、语言/格式选择、进度、严格清单下载 | 完成（internal/subtitle + sniffpage） | 单测 86.9% 覆盖；真实公网字幕下载受反爬限制未跑 |
 | 嗅探下载：精确格式入队、真实 download.DownloadVideo、配置并发/aria2c、元数据/封面、防重入 | 完成 | 真实链路：嗅探 → 表格选 mp4 → 填入输出目录 → 任务入队 → 本地 `test.mp4` 43,151B → completed_tasks 记录 |
@@ -76,9 +76,9 @@
 | Sookit.exe（Release，无 e2e） | ≈16.4 MiB（约 17.2 MB；精确字节与哈希见发行包 build-info.txt） |
 | sookit-native-host.exe（stripped） | ≈3.5 MiB（约 3.66 MB） |
 | browser-extension/ | 108 KiB（原样） |
-| Sookit-Setup-261220.8.exe（dist 规范名；raw: sookit-setup-261220.8-amd64.exe） | ≈6.8 MiB（未签名；精确字节/哈希见 build-info.txt） |
-| 便携目录 Sookit-261220.8-windows-amd64/ | ≈20.4 MiB（含许可/文档/图标） |
-| 便携 zip Sookit-261220.8-windows-amd64.zip | ≈8.6 MiB |
+| Sookit-Setup-261220.9.exe（dist 规范名；raw: sookit-setup-261220.9-amd64.exe） | ≈6.8 MiB（未签名；精确字节/哈希见 build-info.txt） |
+| 便携目录 Sookit-261220.9-windows-amd64/ | ≈20.4 MiB（含许可/文档/图标） |
+| 便携 zip Sookit-261220.9-windows-amd64.zip | ≈8.6 MiB |
 | 构建信息/SHA-256 | dist/build-info.txt |
 | 运行时依赖 | Go 标准库 + MyGo（纯 Go）；无 Node/Bun/Python/.NET/WebView2 必需；外部 FFmpeg/yt-dlp 等按功能调用 |
 
@@ -93,7 +93,7 @@
 7. **gifconv 算法细节**：Go 中位切/MAE 为近似 Pillow 的实现，起始色数/MAE 边界可能略异；预设与预算/升级/取消/原子替换均已真实验证；BEST/CUSTOM 直接编码。
 8. **无 -race 检测**：环境无 gcc/cgo，不能运行 Go race detector；通过锁语义审查与并发读写功能测试（config/queue 等）缓解。
 9. **仅 Windows 桌面**：Windows 专有注册表/命名管道/进程树/tray；非 Windows 不在此次范围。安装器为 MyGo NSIS 未签名开发版，未在该机器实际安装（避免修改系统）；推荐便携目录。若安装到只读目录，首启写 manifest 可能失败，需管理员或改用可写目录/手动注册（MANUAL_FOLLOWUPS）。
-10. **上游 beta.14**：Window.SetWindowButtonsTheme 已具备；隐藏标题栏的系统按钮由 MyGo 子窗口绘制（自动化截图仅捕获客户区，按钮在屏幕实际可见）。版本已按旧规则对齐（决策 85）：应用内/窗口/标签 `build.261220.8`，mygo.json `261220.8`，internal/update 默认 `build.261220.8`；Release tag 使用 `build.YYMMDD.rev`，发布资产名 `Sookit-Setup-YYMMDD.rev.exe`。
+10. **上游 beta.14**：Window.SetWindowButtonsTheme 已具备；隐藏标题栏的系统按钮由 MyGo 子窗口绘制（自动化截图仅捕获客户区，按钮在屏幕实际可见）。版本已按旧规则对齐（决策 85）：应用内/窗口/标签 `build.261220.9`，mygo.json `261220.9`，internal/update 默认 `build.261220.9`；Release tag 使用 `build.YYMMDD.rev`，发布资产名 `Sookit-Setup-YYMMDD.rev.exe`。
 11. **低风险未完全处理项**：暂停仅挂起主 PID（旧版一致）；封面兜底已支持新嗅探/App.Close 取消并杀 yt-dlp 进程树，但常规缩略图 HTTP 请求使用独立 goroutine + 15s 超时且仅按代次丢弃结果，App.Close 不等其结束；sniffpage 无卸载生命周期（页面常驻）；更新安装器未来如需自动安装必须内置哈希/签名与名称清洗（当前未接自动安装）；部分低风险已修：taskkill 绝对路径、applog Close 后不重开、关闭确认含等待任务、输出路径防覆盖输入、主题色/打开链接校验。详见 docs/audit-fixes.md 与 Round 2。
 12. **封面兜底格式边界**：可解码能力以 MyGo `ui.DecodeBitmap`（PNG/JPEG/GIF）为准；旧 Qt `QImage` 额外支持的 WEBP 等在 Go 版会按魔数报 `yt-dlp 产物无法解码（WEBP）` 并保持占位，不做静默降级。旧仓兜底链路的真实公网 yt-dlp 防盗链分支未在反爬环境实测，已由注入测试与默认落盘 httptest 覆盖。
 

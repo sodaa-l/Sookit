@@ -65,9 +65,14 @@
   - 新增 `cover_fallback_test.go`、`cover_ui_test.go`、`internal/app/cleanup_test.go`：几何/像素断言（占位边框像素、载入后四角裁剪与顶边图片色、外框=图片 rect、Resize 1131→1440→966）、缓存键/收益链/默认 HTTP 落盘/参数逐项比较/格式魔数/取消/应用关闭，全部通过；同时更新 `TestSniffLayoutIsVerticalWithBottomActionBar` 的封面断言为 16:9 176×99（880 DIP 挂载）。
 - 全量 `CGO_ENABLED=0 go test -count=1 ./...` 复跑全绿（此前一次在并发重负载下 `internal/proc` 进程取消超时断言偶发失败，单独复测 0.88s 及全量复跑均通过；非本次代码回归），`go vet ./...`、`go tool mygo vet ./...` 无输出；版本递增为 `build.261220.8` / `261220.8`。
 
+## 交付后追加（2026-12-20 18:48，决策 93）
+
+- 用户截图反馈「我想让720P 和 480P 的卡片与 2160P 一样宽」：默认视图此前 ≥5 项按 3+2 排列，末行两张卡用 Flex Grow 均分整行导致明显宽于首行三卡。现已改为每组所有行共用固定列轨道：`optionRow.Cols` 记录轨道数，`optionRowView` 用单行 CSS Grid（`Columns(Repeat(cols, Fr(1)))`, Gap 8）只放真实卡片，空轨道自然留白。5 档画质实测全部卡宽 262.0 DIP，720P/480P 分别对齐首行第 1/2 列，480P 不进入第 3 列，选中 720P 后卡片矩形保持完全一致。
+- 新增 `TestDefaultViewPartialLastRowKeepsColumnWidth`，扩展 `TestBuildOptionRowsAdaptiveColumns` 的 `Cols` 断言；嗅探页全量测试通过；决策 87 的末行均分规则由决策 93 取代（其余 ≤3 整行、4 项 2×2 不变）。版本同步递增为 `build.261220.9` / `261220.9`，Release 重新打包。
+
 ## 最终交付
 
-- 便携目录：dist/Sookit-261220.7-windows-amd64/；zip：dist/Sookit-261220.7-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.7.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.7-amd64.exe）；元数据：dist/build-info.txt。
+- 便携目录：dist/Sookit-261220.9-windows-amd64/；zip：dist/Sookit-261220.9-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.9.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.9-amd64.exe）；元数据：dist/build-info.txt。
 - 分支 feat/mygo-native-rewrite 本地提交；无 remote、未 push、未对外发布。旧仓未改，真实用户数据未触碰（全部测试使用 .tmp 隔离目录）。
 
 ## 已知限制/人工后续

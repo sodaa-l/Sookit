@@ -58,8 +58,11 @@ func optionColumns(n int) int {
 	}
 }
 
-// buildOptionRows groups default-view cards into adaptive rows. Every row's
-// cards share the available width, so no half-empty row is left behind.
+// buildOptionRows groups default-view cards into adaptive rows. All rows of
+// a group use the same number of column tracks: <=3 options use n columns,
+// 4 use 2x2 and >=5 use 3 columns per row. A partial last row keeps those
+// column widths and leaves trailing slots empty (for example 5 formats render
+// as a 3-card row followed by 2 cards each exactly as wide as a top-row card).
 func buildOptionRows(kind string, opts []sniff.ViewOption) []optionRow {
 	if len(opts) == 0 {
 		return nil
@@ -75,7 +78,7 @@ func buildOptionRows(kind string, opts []sniff.ViewOption) []optionRow {
 		for j := i; j < end; j++ {
 			cells = append(cells, optionCell{Kind: kind, Index: j, Opt: opts[j]})
 		}
-		rows = append(rows, optionRow{Cells: cells})
+		rows = append(rows, optionRow{Cells: cells, Cols: cols})
 	}
 	return rows
 }

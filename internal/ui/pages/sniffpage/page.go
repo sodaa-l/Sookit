@@ -48,10 +48,13 @@ type optionCell struct {
 	Opt   sniff.ViewOption
 }
 
-// optionRow is one adaptive row of the default-view card grid. Each row holds
-// one to three cells; cells in the same row grow equally to fill the width.
+// optionRow is one adaptive row of the default-view card grid. Cells holds
+// the real cards; Cols is the grid width used by the whole group. A partial
+// last row keeps the same column tracks (and therefore the same card width)
+// as the rows above it, leaving trailing tracks empty instead of stretching.
 type optionRow struct {
 	Cells []optionCell
+	Cols  int
 }
 
 // Page is the 嗅探 page. Export fields are optional test injection points and
@@ -513,7 +516,14 @@ func (p *Page) optionRowView(row optionRow) {
 	if len(row.Cells) == 0 {
 		return
 	}
-	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Stretch)).Children(func() {
+	slots := row.Cols
+	if slots < len(row.Cells) {
+		slots = len(row.Cells)
+	}
+	// A one-row CSS grid with fixed track count every row. A partial last row
+	// only populates the first tracks, so each card keeps exactly the width
+	// of the same column in a full row above it instead of growing to fill.
+	ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(slots, s.Fr(1))), s.Gap(8)).Children(func() {
 		for i := range row.Cells {
 			p.optionCard(row.Cells[i])
 		}
