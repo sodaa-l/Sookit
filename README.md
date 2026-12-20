@@ -11,6 +11,8 @@ Sookit 是原 PyQt6/Fluent 桌面工具「Sookit 音视频工具箱」的独立�
 
 需要 **Go 1.27.5+**（Windows 10/11 x64）。MyGo 以 `go tool` 形式锁定在 `go.mod`（v1.0.0-beta.14），不需要 Bun。
 
+Windows 下可直接双击仓库根目录的 [启动Sookit.bat](启动Sookit.bat) 启动源码版：脚本检查 `go` 后在最小化窗口内执行 `CGO_ENABLED=0 go run .`（首次编译需数秒；失败时保留窗口并暂停显示错误）。
+
 ```powershell
 # 开发/测试（全程无 CGO）
 $env:CGO_ENABLED = "0"
