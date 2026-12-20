@@ -172,7 +172,7 @@ func (p *Page) viewGuideBody(c *ui.Context) {
 	p.guideStep(2, "开启开发者模式", "打开页面右上角的开发者模式开关", nil)
 	p.guideStep(3, "加载扩展", "点击“加载已解压的扩展程序”，选择扩展目录", func() {
 		guideChip(func() {
-			ui.Text(prefix).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+			ui.Text(prefix).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 			ui.Text(elideMiddle(dir, 44)).Style(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.SingleLine(true)).Tooltip(dir).Key("browser-extension-path")
 			ui.Button("复制路径").Key("browser-copy-path").OnClick(func() {
 				p.copyText(c, dir, "扩展目录路径已复制。")
@@ -186,7 +186,7 @@ func (p *Page) viewGuideBody(c *ui.Context) {
 	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Start), s.Padding(36, 0, 0, 0)).Children(func() {
 		ui.Icon(kit.Get("info")).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		ui.Text("扩展更新后，在 Chrome 扩展页重新加载并刷新视频页").Style(
-			s.Grow(1), s.MinWidth(0), s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4), s.BreakAll(true),
+			s.Grow(1), s.MinWidth(0), s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4), s.BreakAll(true),
 		)
 	})
 }
@@ -197,7 +197,7 @@ func (p *Page) guideStep(n int, title, detail string, extra func()) {
 			s.Width(24), s.Height(24), s.Radius(12), s.NoShrink(true),
 			s.Background(s.Palette.Accent.Alpha(0.14)), s.Align(s.Center), s.Justify(s.Center),
 		).Children(func() {
-			ui.Text(fmt.Sprintf("%d", n)).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent))
+			ui.Text(fmt.Sprintf("%d", n)).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent))
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(5)).Children(func() {
 			ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Semibold))
@@ -283,11 +283,11 @@ func (p *Page) viewBrowserDiagnose(c *ui.Context) {
 			).Children(func() {
 				ui.Show(func() bool { return p.diagPhase.Get() == diagBroken }, func() {
 					ui.Text("组件文件不完整或检查失败，请尝试重新安装 Sookit。").Style(
-						s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted), s.BreakAll(true),
+						s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted), s.BreakAll(true),
 					)
 				})
 				ui.Text(func() string { return "• " + strings.Join(p.diagIssues.Get(), "\n• ") }).Style(
-					s.FontSize(12), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted), s.BreakAll(true),
+					s.FontSize(13), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted), s.BreakAll(true),
 				).Selectable().Key("browser-diagnose-details")
 			})
 		})

@@ -44,11 +44,11 @@ func (p *Page) viewDependencies(c *ui.Context) {
 				OnClick(func() { p.onRefreshTools(c) })
 		})
 		ui.Text("内置 tools 来源会同时维护 yt-dlp 与 Deno；PATH 来源只检查更新，不代为下载。").Style(
-			s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4), s.BreakAll(true),
+			s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4), s.BreakAll(true),
 		)
 		ui.Show(func() bool { return p.ytProgress.Get() != "" }, func() {
 			ui.Text(func() string { return p.ytProgress.Get() }).Style(
-				s.FontSize(12), s.TextColor(s.Palette.Accent), s.LineHeight(1.4), s.BreakAll(true),
+				s.FontSize(13), s.TextColor(s.Palette.Accent), s.LineHeight(1.4), s.BreakAll(true),
 			).Key("ytdlp-progress")
 		})
 		ui.Show(func() bool { return p.ytNotice.Get().Text != "" }, func() {

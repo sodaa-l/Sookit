@@ -29,7 +29,7 @@
 
 ## 交付后追加（2026-12-20，按用户反馈，见决策 85）
 
-- 版本号对齐旧 PyQt6 规则：`build.261220.1`（应用/窗口/tag/更新默认）与 `261220.1`（mygo.json 打包版本）；根包 `version_test.go` 校验三处同步/日期合法性/资产名；构建脚本与 CI 增加校验；构建脚本将 MyGo 原始 NSIS 输出规范命名为 `dist/Sookit-Setup-261220.3.exe` 并据此写 build-info。
+- 版本号对齐旧 PyQt6 规则：`build.261220.1`（应用/窗口/tag/更新默认）与 `261220.1`（mygo.json 打包版本）；根包 `version_test.go` 校验三处同步/日期合法性/资产名；构建脚本与 CI 增加校验；构建脚本将 MyGo 原始 NSIS 输出规范命名为 `dist/Sookit-Setup-261220.4.exe` 并据此写 build-info。
 - 文档迁移：旧 AGENTS.md 通用工程守则并入新仓 AGENTS.md；新建 docs/DEVELOPMENT.md（Go/MyGo 架构、模块、旧行为约定、版本/发布规范、决策索引）；旧 decisions/ 逐条判断后迁移 51 条原文到 docs/decisions/01–73，其余 22 条在 docs/decisions/README.md 逐条说明未迁移原因与新对应；原单文件 docs/decisions.md 拆分为 docs/decisions/74–85，新仓继续沿用 docs/decisions/NN-slug.md 规范。
 
 ## 交付后追加（2026-12-20 17:30，按用户反馈，决策 86）
@@ -40,9 +40,13 @@
 
 - 嗅探页默认视图改为自适应多列卡片：≤3 个选项各占一列铺满整行（3 个不再 2+1 留白）、4 个 2×2、≥5 每行 3 个且末行均分铺满；卡片白底/选中强调描边浅底、标题/副标题/规格单行省略带 Tooltip、内边距与间距收紧。新增自适应列单测与 3+3 三列几何断言，临时无头渲染截图自检；全量测试/vet 通过，同日修订版本发布为 `build.261220.3` / `261220.3`。
 
+## 交付后追加（2026-12-20 17:56，决策 88）
+
+- 全站最小字号下限调整为 13 DIP：57 处原 11/12 DIP 显式字号提高到 13 DIP，原有 13/14+ 字号层级保留；主题基准字号固定 14 DIP；新增 `TestFontFloor13DIP` 扫描非测试 UI 源码与亮/暗主题并断言不低于 13 DIP。嗅探默认视图长 HLS 规格改为最多两行换行+Tooltip，3 列卡片保持同排。全部 UI 测试通过；曾按全站 14 DIP 中间态逐页截图检查 8 页无溢出，最终 13 DIP 默认视图用无头渲染确认。同日修订版本递增为 `build.261220.4` / `261220.4`。
+
 ## 最终交付
 
-- 便携目录：dist/Sookit-261220.3-windows-amd64/；zip：dist/Sookit-261220.3-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.3.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.3-amd64.exe）；元数据：dist/build-info.txt。
+- 便携目录：dist/Sookit-261220.4-windows-amd64/；zip：dist/Sookit-261220.4-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.4.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.4-amd64.exe）；元数据：dist/build-info.txt。
 - 分支 feat/mygo-native-rewrite 本地提交；无 remote、未 push、未对外发布。旧仓未改，真实用户数据未触碰（全部测试使用 .tmp 隔离目录）。
 
 ## 已知限制/人工后续

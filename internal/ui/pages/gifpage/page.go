@@ -256,7 +256,7 @@ func (p *Page) headerView() {
 		ui.Badge("GIF").Style(
 			s.Padding(2, 9), s.Radius(999), s.NoShrink(true),
 			s.Background(s.Palette.Accent.Alpha(0.14)), s.TextColor(s.Palette.Accent),
-			s.FontSize(11), s.FontWeight(s.Semibold),
+			s.FontSize(13), s.FontWeight(s.Semibold),
 		)
 	})
 }
@@ -326,7 +326,7 @@ func (p *Page) actionsView() {
 			ui.Badge(p.doneCount).Key("gif-done-count").Style(
 				s.Padding(2, 9), s.Radius(999), s.NoShrink(true),
 				s.Background(s.Palette.Accent.Alpha(0.12)), s.TextColor(s.Palette.Accent),
-				s.FontSize(11), s.FontWeight(s.Semibold),
+				s.FontSize(13), s.FontWeight(s.Semibold),
 			)
 		})
 		ui.Button(p.toggleLabel).
@@ -348,7 +348,7 @@ func (p *Page) statusView() {
 			ui.Icon(kit.Get("success")).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Success), s.NoShrink(true))
 			ui.Text(p.status).
 				Key("gif-status").
-				Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+				Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 		})
 	})
 }
@@ -387,7 +387,7 @@ func (p *Page) emptyView() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Justify(s.Center), s.Wrap(true), s.Padding(14, 0, 0, 0)).Children(func() {
 			for _, step := range []string{"① 粘贴链接", "② 勾选条目", "③ 自动转 GIF"} {
 				ui.Text(step).Style(
-					s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true),
+					s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true),
 					s.Padding(3, 9), s.Radius(999),
 					s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 				)
@@ -415,7 +415,7 @@ func (p *Page) cardView(c *gifCard) {
 				ui.Image(c.cover).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
 			}, func() {
 				ui.Text(c.coverText).Style(
-					s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center),
+					s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center),
 					s.Padding(0, 8), s.SingleLine(true),
 				)
 			})
@@ -430,10 +430,10 @@ func (p *Page) cardView(c *gifCard) {
 				}
 				return ""
 			}).Key(fmt.Sprintf("gif-card-state-%d", c.item.Index)).Style(
-				s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent), s.NoShrink(true),
+				s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent), s.NoShrink(true),
 			)
 		})
-		ui.Text(c.meta()).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+		ui.Text(c.meta()).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 	})
 }
 

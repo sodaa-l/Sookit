@@ -188,7 +188,7 @@ func (p *Page) trackRow(t subtitle.Track) {
 			OnChange(func() { p.onTrackToggle(t.Key) })
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			ui.Text(name).Style(s.FontSize(13), s.FontWeight(s.Medium), s.SingleLine(true))
-			ui.Text(details).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).Tooltip(details)
+			ui.Text(details).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).Tooltip(details)
 		})
 	})
 }

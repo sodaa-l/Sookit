@@ -232,7 +232,7 @@ func (p *Page) headerView() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text("视频嗅探").Style(s.FontSize(22), s.FontWeight(s.Bold))
 				ui.Badge(func() string { return p.statusText() }).
-					Style(s.Padding(2, 9), s.Radius(999), s.FontSize(11), s.FontWeight(s.Semibold), s.NoShrink(true),
+					Style(s.Padding(2, 9), s.Radius(999), s.FontSize(13), s.FontWeight(s.Semibold), s.NoShrink(true),
 						s.Dynamic(func() s.Attr {
 							switch p.statusTone() {
 							case "success":
@@ -343,7 +343,7 @@ func (p *Page) infoCardView() {
 					Tooltip(func() string { return p.titleText() }).
 					Label(func() string { return p.titleText() }).Key("sniff-title")
 				ui.Text(func() string { return p.metaText() }).
-					Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(2))
+					Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.MaxLines(2))
 				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Select(p.coverChoice, p.coverOptions).Label("封面分辨率").Key("sniff-cover-select").
 						Disabled(func() bool {
@@ -408,7 +408,7 @@ func (p *Page) bottomBarView() {
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 	).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			ui.Text("保存目录").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.NoShrink(true))
+			ui.Text("保存目录").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.NoShrink(true))
 			ui.TextInput(p.outDir).Placeholder("默认下载目录").Label("保存目录输入").
 				Style(s.Grow(1), s.MinWidth(110)).Key("sniff-output-dir")
 			ui.Button(func() string {
@@ -420,7 +420,7 @@ func (p *Page) bottomBarView() {
 			ui.Button("打开目录").Key("sniff-open-dir").OnClick(p.openOutDir)
 			ui.Show(func() bool { return p.contentTab.Get() == 0 }, func() {
 				ui.Text(func() string { return p.mediaSummary() }).
-					Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0),
+					Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0),
 						s.MaxWidth(260), s.SingleLine(true), s.Ellipsis("…")).
 					Tooltip(func() string { return p.mediaSummary() }).Key("sniff-selection")
 				ui.PrimaryButton(func() string {
@@ -433,7 +433,7 @@ func (p *Page) bottomBarView() {
 			})
 		})
 		ui.Text(func() string { return p.outDirHint() }).
-			Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).
+			Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).
 			Tooltip(func() string { return p.outDirHint() }).Key("sniff-outdir-hint")
 	})
 }
@@ -462,13 +462,13 @@ func (p *Page) defaultViewBody() {
 			return
 		}
 		if len(video) > 0 {
-			ui.Text("视频画质").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+			ui.Text("视频画质").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 			for _, row := range video {
 				p.optionRowView(row)
 			}
 		}
 		if len(audio) > 0 {
-			ui.Text("音频").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+			ui.Text("音频").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 			for _, row := range audio {
 				p.optionRowView(row)
 			}
@@ -509,9 +509,11 @@ func (p *Page) optionCard(cell optionCell) {
 				Tooltip(opt.Title)
 			ui.Show(selected, func() { kit.Badge("已选") })
 		})
-		ui.Text(opt.Subtitle).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…")).
+		ui.Text(opt.Subtitle).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…")).
 			Tooltip(opt.Subtitle)
-		ui.Text(opt.Spec).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…")).
+		// At the 13 DIP floor, a long HLS spec no longer fits one line in a
+		// three-column card; wrap to at most two lines instead of hiding it.
+		ui.Text(opt.Spec).Style(s.Font("monospace"), s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.MaxLines(2), s.LineHeight(1.25)).
 			Tooltip(opt.Spec)
 	})
 }
@@ -546,7 +548,7 @@ func (p *Page) tableHeader() {
 		s.Padding(4, 6), s.Radius(6), s.Background(s.Palette.Background)).Children(func() {
 		cell := func(text string, w int) {
 			ui.Box().Style(s.Width(w), s.Shrink(1), s.MinWidth(0)).Children(func() {
-				ui.Text(text).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+				ui.Text(text).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 			})
 		}
 		cell("选择", colCheck)
@@ -572,9 +574,9 @@ func (p *Page) tableRow(f sniff.Format) {
 	).Children(func() {
 		cell := func(text string, w int, mono bool) {
 			ui.Box().Style(s.Width(w), s.Shrink(1), s.MinWidth(0)).Children(func() {
-				style := []s.Attr{s.FontSize(12), s.SingleLine(true)}
+				style := []s.Attr{s.FontSize(13), s.SingleLine(true)}
 				if mono {
-					style = append(style, s.Font("monospace"), s.FontSize(11))
+					style = append(style, s.Font("monospace"), s.FontSize(13))
 				}
 				ui.Text(text).Style(style...).Tooltip(text)
 			})

@@ -60,6 +60,7 @@ func themed(base *ui.Theme) *ui.Theme {
 	accentMu.RUnlock()
 	t := base.WithAccent(a)
 	t.Font = FontFamily
+	t.FontSize = 14 // base control size; explicit secondary text floor is 13 DIP (MyGo macOS default is 13)
 	t.Radius = 9
 	if t.Dark {
 		t.Background = s.Hex("#0F1315")
@@ -134,8 +135,8 @@ var (
 	SubtitleStyle     = s.Of(s.FontSize(16), s.FontWeight(s.Semibold))
 	SectionTitleStyle = s.Of(s.FontSize(17), s.FontWeight(s.Semibold))
 	MutedStyle        = s.TextColor(s.Palette.TextMuted)
-	SmallStyle        = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	MonoStyle         = s.Of(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.45))
+	SmallStyle        = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+	MonoStyle         = s.Of(s.Font("monospace"), s.FontSize(13), s.LineHeight(1.45))
 	PageStyle         = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Padding(20, 24, 28), s.Gap(16))
 	PagePadding       = s.Padding(20, 24, 28)
 	ButtonRowStyle    = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center))

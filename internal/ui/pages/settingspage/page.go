@@ -709,7 +709,7 @@ func (p *Page) settingRow(title, desc string, control func()) {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 			ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Medium))
 			if desc != "" {
-				ui.Text(desc).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4), s.BreakAll(true))
+				ui.Text(desc).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4), s.BreakAll(true))
 			}
 		})
 		ui.Box().Style(s.NoShrink(true)).Children(control)
@@ -783,7 +783,7 @@ func (p *Page) viewDownload() {
 		})
 		if !p.aria2cAvailable {
 			ui.Text("未检测到 tools/aria2c/aria2c.exe：aria2c 相关选项已禁用，原有配置值仍会保留。").Style(
-				s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4), s.BreakAll(true),
+				s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4), s.BreakAll(true),
 			)
 		}
 	})
@@ -814,7 +814,7 @@ func (p *Page) viewPersonalization(c *ui.Context) {
 			ui.Text(func() string {
 				color := p.accent.Get()
 				return fmt.Sprintf("当前主题色：%s（%s）", accentName(color), color)
-			}).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)).Key("theme-color-status")
+			}).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted)).Key("theme-color-status")
 			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Key("theme-color").Children(func() {
 				p.accentButton(c, kit.AccentMint, "薄荷绿 #3A9B8A", "theme-color-mint")
 				p.accentButton(c, kit.AccentDodgeBlue, "道奇蓝 #0098ff", "theme-color-blue")
@@ -830,7 +830,7 @@ func (p *Page) viewAbout(c *ui.Context) {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 				ui.Text("Sookit  —  "+p.version()).Style(s.FontSize(15), s.FontWeight(s.Semibold)).Key("about-version")
 				ui.Text("本构建未配置自动更新签名：发现新版本时会给出提示，并可打开 Release 页面手动下载更新，不会静默安装。").Style(
-					s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4), s.BreakAll(true),
+					s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4), s.BreakAll(true),
 				)
 			})
 			ui.PrimaryButton("检查更新").Label("检查 Sookit 更新").Key("about-check-update").

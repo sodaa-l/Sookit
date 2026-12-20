@@ -249,13 +249,13 @@ func (p *Page) tabs() {
 						return strconv.Itoa(len(snap.Active))
 					}
 					return strconv.Itoa(len(snap.Completed))
-				}).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.Opacity(0.82))
+				}).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.Opacity(0.82))
 			})
 		}
 		ui.Text(func() string {
 			snap := p.snap.Get()
 			return fmt.Sprintf("共 %d 个任务", len(snap.Active)+len(snap.Completed))
-		}).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.TextAlign(s.End))
+		}).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.TextAlign(s.End))
 	})
 }
 
@@ -296,9 +296,9 @@ func (p *Page) completedPane() {
 var (
 	pageStyle = s.Of(kit.PageStyle, s.Padding(20, 28, 26), s.Gap(18))
 
-	metaStyle  = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	labelStyle = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-	valueStyle = s.Of(s.FontSize(12), s.TextColor(s.Palette.Text), s.Grow(1), s.MinWidth(0), s.BreakAll(true))
+	metaStyle  = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+	labelStyle = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+	valueStyle = s.Of(s.FontSize(13), s.TextColor(s.Palette.Text), s.Grow(1), s.MinWidth(0), s.BreakAll(true))
 
 	cardStyle = s.Of(
 		s.Width(s.Fill), s.Padding(16, 18), s.Gap(12),
@@ -483,7 +483,7 @@ func (p *Page) errorBox(id, msg string) {
 		ui.Icon(kit.Get("error")).Style(s.Width(16), s.Height(16), s.TextColor(s.Palette.Danger), s.NoShrink(true))
 		ui.ScrollView().Style(s.Grow(1), s.Height(62), s.MinWidth(0)).Children(func() {
 			ui.Text(msg).Style(
-				s.TextColor(s.Palette.Danger), s.FontSize(12), s.LineHeight(1.45), s.BreakAll(true),
+				s.TextColor(s.Palette.Danger), s.FontSize(13), s.LineHeight(1.45), s.BreakAll(true),
 			).Selectable()
 		})
 	})
@@ -491,7 +491,7 @@ func (p *Page) errorBox(id, msg string) {
 
 func chip(text string) {
 	ui.Box().Style(chipStyle).Children(func() {
-		ui.Text(text).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+		ui.Text(text).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 	})
 }
 
@@ -501,8 +501,8 @@ func pathStrip(iconName, label, value string) {
 		s.Radius(8), s.Background(s.Palette.Background),
 	).Children(func() {
 		ui.Icon(kit.Get(iconName)).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-		ui.Text(label).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-		ui.Text(value).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.BreakAll(true)).Selectable()
+		ui.Text(label).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+		ui.Text(value).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.BreakAll(true)).Selectable()
 	})
 }
 
@@ -513,7 +513,7 @@ func statusBadge(t queue.TaskSnapshot) ui.Element {
 		s.Background(fg.Alpha(0.12)), s.BorderWidth(1), s.BorderColor(fg.Alpha(0.28)),
 	).Children(func() {
 		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(999), s.Background(fg))
-		ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(fg))
+		ui.Text(label).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(fg))
 	})
 }
 

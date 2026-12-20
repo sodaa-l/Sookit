@@ -150,8 +150,8 @@ func (p *Page) View() {
 }
 
 var (
-	settingLabelStyle = s.Of(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
-	metaTextStyle     = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	settingLabelStyle = s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
+	metaTextStyle     = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 )
 
 func (p *Page) headerView() {
@@ -175,7 +175,7 @@ func (p *Page) headerView() {
 		).Children(func() {
 			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(999), s.Background(s.Palette.Accent))
 			ui.Text(func() string { return fmt.Sprintf("%d 个监控任务", len(p.cards.Get())) }).
-				Key("monitor-count").Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
+				Key("monitor-count").Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
 		})
 	})
 }
@@ -247,7 +247,7 @@ func emptyChip(text string) {
 		s.Padding(3, 10), s.Radius(999), s.Background(s.Palette.Background),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 	).Children(func() {
-		ui.Text(text).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+		ui.Text(text).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 	})
 }
 
@@ -306,7 +306,7 @@ func (p *Page) cardHeader(c *CardModel) {
 				ui.Badge(func() string { return c.track().Status }).
 					Key("monitor-status-"+c.ID).
 					Style(
-						s.Padding(2, 8), s.Radius(999), s.NoShrink(true), s.FontSize(12), s.FontWeight(s.Medium),
+						s.Padding(2, 8), s.Radius(999), s.NoShrink(true), s.FontSize(13), s.FontWeight(s.Medium),
 						s.Dynamic(func() s.Attr {
 							fg, bg := statusColors(c.track().Status)
 							return s.Of(s.TextColor(fg), s.Background(bg))
@@ -321,7 +321,7 @@ func (p *Page) cardHeader(c *CardModel) {
 				}, func() {
 					ui.Text(c.binding(func(st CardState) string { return st.StatusText })).
 						Style(
-							s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.3),
+							s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.3),
 							s.BreakAll(true), s.Grow(1), s.MinWidth(0),
 						)
 				})
@@ -337,7 +337,7 @@ func (p *Page) cardMeta(c *CardModel) {
 				return "频道：待获取"
 			}
 			return "频道：" + st.Channel
-		})).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(1), s.MaxWidth(240))
+		})).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.MaxLines(1), s.MaxWidth(240))
 		ui.Show(func() bool { return c.track().Duration > 0 }, func() {
 			ui.Text(c.binding(func(st CardState) string { return "时长：" + formatDuration(st.Duration) })).
 				Style(metaTextStyle)
@@ -368,7 +368,7 @@ func (p *Page) cardProgress(c *CardModel) {
 				}).Style(s.Grow(1), s.MinWidth(0)).Key("monitor-progress-" + c.ID)
 				ui.Text(c.binding(func(st CardState) string {
 					return fmt.Sprintf("%.0f%%", clampPercent(st.Progress))
-				})).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+				})).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 			})
 			ui.Show(func() bool {
 				st := c.track()
@@ -386,7 +386,7 @@ func (p *Page) cardProgress(c *CardModel) {
 						parts = append(parts, st.ProgressText)
 					}
 					return strings.Join(parts, "  ·  ")
-				})).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+				})).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 			})
 		})
 	})
@@ -404,7 +404,7 @@ func (p *Page) cardError(c *CardModel) {
 			)
 			ui.Text(c.binding(func(st CardState) string { return st.Error })).
 				Style(
-					s.FontSize(12), s.TextColor(s.Palette.Danger), s.LineHeight(1.35),
+					s.FontSize(13), s.TextColor(s.Palette.Danger), s.LineHeight(1.35),
 					s.BreakAll(true), s.Grow(1), s.MinWidth(0),
 				).Selectable()
 		})

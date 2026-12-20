@@ -72,6 +72,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 - **可测试性**：页面依赖通过字段注入（`SniffFunc`、`FetchFunc`、`ConvertFunc`、`CheckSelfUpdate`、`Now` 等），使用 `ui.NewTester(view, w, h)` 做无头交互断言；按钮/输入框使用稳定且唯一的 `.Key("...")`（自动化测试与真实用户都依赖）。
 - **陈旧异步结果防护**：嗅探/封面/解析等异步回调必须校验请求代际或归属 ID，旧结果不得覆盖当前面板（旧决策 7/18/35/40、新实现代次校验）。
 - **主题与标题栏**：启动时 `kit.ApplyAccent(LoadThemeColor())`、`mygo.Theme.SetSource(savedThemeSource(cfg))`；设置页通过 `App.Hooks.SetThemeSource` 在主线程切换主题。标题栏见决策 83，使用 `c.TitleBar()` 动态右/左 padding，勿用固定像素占用系统按钮区域。
+- **字号下限 13 DIP**（决策 88）：全站所有界面文字（顶栏/侧栏/页头/卡片/表头/提示/徽标/底栏）显式 `FontSize` 不得低于 13 DIP；主题基准保持 14 DIP。`internal/ui/kit/font_floor_test.go` 的 `TestFontFloor13DIP` 守护该规则。长格式规格在 13 DIP 下允许最多两行换行并保留 Tooltip。
 - **路径与输入清洗**（旧决策 32）：路径输入框需 `.strip()` 清洗首尾引号并规范化，再进行 `preflight`（拒绝输出与任一输入同绝对路径、大小写不敏感/`os.SameFile` 同文件）；URL 输入框禁止用路径规范化（含 `://`）。
 
 ## 外部进程与取消检查点（迁移自旧「子进程参数约定 / 下载取消检查点」）
@@ -108,13 +109,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 
 ## 版本号规范（旧 PyQt6 规则，决策 85）
 
-格式 `YYMMDD.N`：日期 + 当天递增序号（当天首个版本 N=1），例如 `261220.3`。**三处同步**：
+格式 `YYMMDD.N`：日期 + 当天递增序号（当天首个版本 N=1），例如 `261220.4`。**三处同步**：
 
 | 位置 | 形式 | 当前值 |
 |---|---|---|
-| `main.go` `appVersion`（窗口标题/设置页/托盘） | 带 `build.` 前缀：`build.YYMMDD.N` | `build.261220.3` |
-| `mygo.json` `version`（MyGo 打包/安装器元数据） | 不带前缀：`YYMMDD.N` | `261220.3` |
-| `internal/update/version.go` `DefaultCurrentVersion`（空 Current 的更新检查缺省） | 带 `build.` 前缀 | `build.261220.3` |
+| `main.go` `appVersion`（窗口标题/设置页/托盘） | 带 `build.` 前缀：`build.YYMMDD.N` | `build.261220.4` |
+| `mygo.json` `version`（MyGo 打包/安装器元数据） | 不带前缀：`YYMMDD.N` | `261220.4` |
+| `internal/update/version.go` `DefaultCurrentVersion`（空 Current 的更新检查缺省） | 带 `build.` 前缀 | `build.261220.4` |
 
 - 根包 `version_test.go` 强制校验三处同步、日期合法性、语义化/日期解析及更新资产名；`scripts/build-release.ps1` 构建前再次校验。升版时三处一起改并运行测试，禁止只改一处。
 - **Release tag**：必须带前缀 `build.YYMMDD.N`（与 `APP_VERSION` 一致）；纯数字 `YYMMDD.N` 会被旧比较规则视为语义化。
@@ -156,6 +157,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 | 85 | 版本号对齐旧规则与旧文档迁移治理 | 版本 `build.YYMMDD.rev` / 打包 `YYMMDD.rev` 三处同步并有测试/脚本校验；tag `build.*`、安装器规范名 `Sookit-Setup-YYMMDD.rev.exe`；决策按 `docs/decisions/NN-slug.md` 管理，旧适用决策原文迁入、未迁移项逐条说明 | [85-version-rule-and-legacy-doc-migration.md](decisions/85-version-rule-and-legacy-doc-migration.md) |
 | 86 | 视频嗅探页上下布局与底部固定操作栏 | 页头→URL 卡→整宽视频信息卡→整宽可滚动格式面板→固定底栏（保存目录/浏览/打开目录/已选摘要/立即下载）；无后端变更，Key 保持不变（下载按钮文案改「立即下载」） | [86-sniff-page-vertical-layout.md](decisions/86-sniff-page-vertical-layout.md) |
 | 87 | 嗅探默认视图自适应多列卡片 | 按选项数选列（≤3 用 n 列、4 用 2×2、≥5 每行 3 且末行均分铺满）；`optionRow.Cells` 等宽；卡片白底/选中强调描边浅底、三行信息单行省略+Tooltip；新增自适应列与三列几何测试 | [87-sniff-default-view-adaptive-grid.md](decisions/87-sniff-default-view-adaptive-grid.md) |
+| 88 | 全站最小字号下限 13 DIP | 57 处 11/12 DIP 显式字号提高到 13 DIP，原 13+ 保留层级；主题基准固定 14 DIP；默认视图长规格最多两行换行+Tooltip；`TestFontFloor13DIP` 扫描源码与主题；逐页截图验证 | [88-minimum-font-size-13dip.md](decisions/88-minimum-font-size-13dip.md) |
 | 旧 01–73 | 旧版行为决策（迁移参考） | 详见适用性矩阵；行为参考不等于当前实现已逐项对齐，具体以代码/交付说明为准 | [README.md](decisions/README.md) |
 
 ## 迁移说明

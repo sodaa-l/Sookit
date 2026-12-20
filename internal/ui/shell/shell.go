@@ -227,7 +227,7 @@ func (h *Host) titleBar(c *ui.Context) {
 			ui.Box().Style(s.Width(1), s.Height(12), s.NoShrink(true), s.Background(s.Palette.Border))
 			ui.Text("音视频工具箱").Style(kit.SmallStyle)
 			if h.Version != "" {
-				ui.Text("· " + h.Version).Style(s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true)))
+				ui.Text("· " + h.Version).Style(s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true)))
 			}
 		})
 		ui.Box().Style(s.Width(s.Fill), s.NoShrink(true), s.Height(1), s.Background(s.Palette.Border))

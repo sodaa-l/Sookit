@@ -109,7 +109,7 @@ func Section(title, desc string, body func()) ui.Element {
 func Labeled(label string, control func()) ui.Element {
 	return ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 		if label != "" {
-			ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
+			ui.Text(label).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
 		}
 		if control != nil {
 			control()
@@ -147,7 +147,7 @@ func DropHint(text string) ui.Element {
 	})
 }
 
-var smallCenteredStyle = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center))
+var smallCenteredStyle = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center))
 
 // EmptyState is a centered empty-list placeholder with an inbox icon, title
 // and description.
@@ -209,7 +209,7 @@ func Badge[V ui.StringValue](text V) ui.Element {
 	return ui.Badge(text).Style(
 		s.Padding(1, 7), s.Radius(999), s.NoShrink(true),
 		s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText),
-		s.FontSize(11), s.FontWeight(s.Semibold),
+		s.FontSize(13), s.FontWeight(s.Semibold),
 	)
 }
 
