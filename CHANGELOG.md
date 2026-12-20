@@ -8,3 +8,4 @@
 - D-01/D-02: 浏览器扩展直推 sniff/parse_gif/monitor 与 download_best 对齐旧仓（目录/增强嗅探/yt-dlp 预检/迟到 X 封面）。
 - D-09: 动图解析结果通知（成功含数量摘要、失败/超时、未找到动图，点击回 gif 页）。
 - 旧 PyQt6（Inno Setup）升级迁移：沿用旧目录、确认后清理旧程序/旧卸载器/旧卸载登记，保留原 `tools`（含用户已更新组件）与 %APPDATA%/%LOCALAPPDATA% 数据，不运行旧卸载器；安装器预置 Chrome 宿主清单。
+- 字幕烧录改为内联 -vf 字幕滤镜，兼容 FFmpeg 9 移除的 -filter_script:v（决策 112）。

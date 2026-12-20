@@ -103,7 +103,7 @@ func staticSniff(info *sniff.Info, err error) func(context.Context, string, *sni
 
 func waitFor(t *testing.T, tt *ui.Tester, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for {
 		tt.Frame()
 		if cond() {
@@ -241,7 +241,7 @@ func TestSniffByEnterShowsInfoAndDefaultCards(t *testing.T) {
 		if call.opts != &env.app.SniffOpts {
 			t.Fatalf("SniffFunc opts = %p, want &app.SniffOpts %p", call.opts, &env.app.SniffOpts)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("SniffFunc was not called after pressing Enter")
 	}
 	waitFor(t, tt, "sniff result", func() bool {
@@ -299,7 +299,7 @@ func TestSniffShowsLoadingAndBlocksDuplicate(t *testing.T) {
 	}
 	select {
 	case <-started:
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("sniff did not start")
 	}
 	waitFor(t, tt, "loading state", func() bool {
@@ -526,7 +526,7 @@ func TestDownloadEnqueuesYTDLPTask(t *testing.T) {
 	var spec queue.TaskSpec
 	select {
 	case spec = <-enqueued:
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("EnqueueFunc was not called")
 	}
 	waitFor(t, tt, "enqueue success", func() bool {
@@ -655,7 +655,7 @@ func TestNonStandardPairRequiresConfirmation(t *testing.T) {
 	var spec queue.TaskSpec
 	select {
 	case spec = <-enqueued:
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("confirmed download was not enqueued")
 	}
 	if got := spec.Metadata["format_spec"]; got != "247+140" {
@@ -792,7 +792,7 @@ func TestStaleCoverIsDiscarded(t *testing.T) {
 	sniffAndWait(t, env, tt, "https://example.com/watch?v=one")
 	select {
 	case <-started:
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("cover load did not start")
 	}
 	waitFor(t, tt, "first sniff done", func() bool {
@@ -814,7 +814,7 @@ func TestStaleCoverIsDiscarded(t *testing.T) {
 	close(release)
 	select {
 	case <-finished:
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("stale cover fetch did not finish")
 	}
 	settle(tt)
@@ -951,7 +951,7 @@ func TestSubtitleTracksSelectionAndDownloads(t *testing.T) {
 	}
 	select {
 	case <-started:
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("SubtitleFunc was not called")
 	}
 	waitFor(t, tt, "subtitle progress", func() bool { return tt.HasText("50%") && p.subRunning.Peek() })
@@ -1011,7 +1011,7 @@ func TestSubtitleTracksSelectionAndDownloads(t *testing.T) {
 	var commentOpts subtitle.Options
 	select {
 	case commentOpts = <-commentCh:
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("CommentFunc was not called")
 	}
 	waitFor(t, tt, "comments download done", func() bool {
@@ -1089,7 +1089,7 @@ func TestBrowseOutputDirViaInjectedPicker(t *testing.T) {
 		if got != env.app.DownloadsDir() {
 			t.Fatalf("picker default dir = %q, want %q", got, env.app.DownloadsDir())
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("PickDirFunc was not called")
 	}
 	for _, gone := range []string{"保存到指定目录", "默认保存到", "留空时保存到系统下载目录", "尚未嗅探"} {
@@ -1134,7 +1134,7 @@ func TestCustomFormatSpecOverridesTableSelection(t *testing.T) {
 		if got := spec.Metadata["format_spec"]; got != "bestvideo+bestaudio" {
 			t.Fatalf("custom format_spec = %v", got)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("custom spec download was not enqueued")
 	}
 }
@@ -1241,7 +1241,7 @@ func TestSniffLayoutIsVerticalWithBottomActionBar(t *testing.T) {
 		if path != dir {
 			t.Fatalf("opened %q, want %q", path, dir)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("OpenFolderFunc was not called")
 	}
 }

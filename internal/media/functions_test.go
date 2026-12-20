@@ -59,9 +59,6 @@ func TestBurnSubtitlesCommandArgs(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			bin, reports := useHelper(t)
-			tmpDir := t.TempDir()
-			t.Setenv("TMP", tmpDir)
-			t.Setenv("TEMP", tmpDir)
 			output := filepath.Join(filepath.Dir(video), tc.name+" 输出.mkv")
 			onProc := 0
 			err := BurnSubtitles(BurnOptions{
@@ -79,29 +76,17 @@ func TestBurnSubtitlesCommandArgs(t *testing.T) {
 				t.Fatalf("helper invocations = %d, want 1", len(rs))
 			}
 			rec := rs[0]
-			if len(rec.Args) < 5 || rec.Args[0] != "-i" || rec.Args[1] != video || rec.Args[2] != "-filter_script:v" {
+			wantFilter := "subtitles=" + filepath.Base(subtitle)
+			if len(rec.Args) < 5 || rec.Args[0] != "-i" || rec.Args[1] != video || rec.Args[2] != "-vf" || rec.Args[3] != wantFilter {
 				t.Fatalf("unexpected argv prefix: %#v", rec.Args)
 			}
-			filterPath := rec.Args[3]
-			if !strings.HasSuffix(strings.ToLower(filterPath), ".ff") || !filepath.IsAbs(filterPath) {
-				t.Fatalf("filter script path = %q, want absolute .ff", filterPath)
-			}
-			wantArgs := append([]string{"-i", video, "-filter_script:v", filterPath}, tc.codec...)
+			wantArgs := append([]string{"-i", video, "-vf", wantFilter}, tc.codec...)
 			wantArgs = append(wantArgs, "-c:a", "copy", output)
 			if !reflect.DeepEqual(rec.Args, wantArgs) {
 				t.Fatalf("argv = %#v\nwant   %#v", rec.Args, wantArgs)
 			}
 			if !strings.EqualFold(filepath.Clean(rec.Dir), filepath.Clean(filepath.Dir(subtitle))) {
 				t.Fatalf("ffmpeg cwd = %q, want subtitle dir %q", rec.Dir, filepath.Dir(subtitle))
-			}
-			if want := "subtitles=" + filepath.Base(subtitle); rec.FilterContent != want {
-				t.Fatalf("filter script content = %q, want %q", rec.FilterContent, want)
-			}
-			if _, err := os.Stat(filterPath); !os.IsNotExist(err) {
-				t.Fatalf("filter script %s was not removed (err=%v)", filterPath, err)
-			}
-			if leftover := tempFilesWithSuffix(t, tmpDir, ".ff"); len(leftover) != 0 {
-				t.Fatalf("leftover .ff files: %v", leftover)
 			}
 		})
 	}
@@ -121,12 +106,6 @@ func TestBurnSubtitlesIntegration(t *testing.T) {
 	if err := os.WriteFile(sub, []byte(srt), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	tmpDir := filepath.Join(t.TempDir(), "滤镜 临时")
-	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("TMP", tmpDir)
-	t.Setenv("TEMP", tmpDir)
 	out := filepath.Join(dir, "烧录 输出.mkv")
 	var logs []string
 	procSeen := false
@@ -160,12 +139,7 @@ func TestBurnSubtitlesIntegration(t *testing.T) {
 	if err != nil || math.Abs(d-1.0) > 0.4 {
 		t.Fatalf("output duration = %v, %v; want about 1.0", d, err)
 	}
-	if leftover := tempFilesWithSuffix(t, tmpDir, ".ff"); len(leftover) != 0 {
-		t.Fatalf("leftover filter scripts: %v", leftover)
-	}
-
-	// Failure path: ffmpeg exits non-zero; error text must be wrapped and the
-	// temporary filter script must still be cleaned up.
+	// Failure path: ffmpeg exits non-zero; error text must be wrapped.
 	var failLogs []string
 	err = BurnSubtitles(BurnOptions{
 		Video: filepath.Join(dir, "不存在 视频.mp4"), Subtitle: sub, Output: filepath.Join(dir, "失败.mkv"),
@@ -176,9 +150,6 @@ func TestBurnSubtitlesIntegration(t *testing.T) {
 	}
 	if len(failLogs) == 0 {
 		t.Fatal("failing ffmpeg output was not forwarded to Log")
-	}
-	if leftover := tempFilesWithSuffix(t, tmpDir, ".ff"); len(leftover) != 0 {
-		t.Fatalf("leftover filter scripts after failure: %v", leftover)
 	}
 }
 

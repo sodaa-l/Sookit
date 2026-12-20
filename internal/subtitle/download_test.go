@@ -91,6 +91,12 @@ func makeTrack(language, source string, formats []string, bucket string) Track {
 
 func dirEntries(t *testing.T, dir string) []string {
 	t.Helper()
+	// DownloadSubtitles returns paths under EvalSymlinks(workspace). Resolve
+	// the directory here as well so comparisons also hold when TEMP is a
+	// junction/symlink path (as on GitHub-hosted Windows runners).
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)

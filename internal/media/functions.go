@@ -23,12 +23,11 @@ type BurnOptions struct {
 	Callbacks
 }
 
-// BurnSubtitles mirrors Functions.burn_subtitles exactly: the filter graph is
-// `subtitles=<subtitle basename>` written to a temporary .ff file and passed
-// through -filter_script:v, with the ffmpeg child's working directory set to
-// the subtitle's directory. That keeps drive-letter colons (E:) out of the
-// subtitles filter and is the Go equivalent of the Python os.chdir dance
-// without mutating the parent's working directory.
+// BurnSubtitles runs ffmpeg with an inline -vf subtitles filter and sets the
+// child's working directory to the subtitle directory. Passing only the
+// basename avoids drive-letter colons in the filter graph. FFmpeg 9 removed
+// -filter_script:v (8.1 already deprecated it), so -vf is used for
+// compatibility with both the bundled 8.1 build and current releases.
 func BurnSubtitles(opt BurnOptions) error {
 	ffmpeg := opt.FFmpeg
 	if ffmpeg == "" {
@@ -42,29 +41,12 @@ func BurnSubtitles(opt BurnOptions) error {
 	}
 	subDir := filepath.Dir(opt.Subtitle)
 	subName := filepath.Base(opt.Subtitle)
-	f, err := os.CreateTemp("", "*.ff")
-	if err != nil {
-		return fmt.Errorf("创建字幕滤镜脚本失败: %w", err)
-	}
-	filterPath := f.Name()
-	if abs, err := filepath.Abs(filterPath); err == nil {
-		filterPath = abs
-	}
-	defer os.Remove(filterPath)
-	if _, err := f.WriteString("subtitles=" + subName); err != nil {
-		f.Close()
-		return fmt.Errorf("写入字幕滤镜脚本失败: %w", err)
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("写入字幕滤镜脚本失败: %w", err)
-	}
-	args := []string{"-i", opt.Video, "-filter_script:v", filterPath}
+	args := []string{"-i", opt.Video, "-vf", "subtitles=" + subName}
 	args = append(args, vcodec...)
 	args = append(args, "-c:a", "copy", opt.Output)
 	return runFFmpegCommand(proc.Command{Path: ffmpeg, Args: args, Dir: subDir}, opt.Callbacks)
 }
 
-// ReplaceAudioOptions describes an audio replacement job.
 type ReplaceAudioOptions struct {
 	Video  string
 	Audio  string

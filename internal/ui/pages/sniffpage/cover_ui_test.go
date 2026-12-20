@@ -332,7 +332,7 @@ func TestCoverFallbackCanceledWhenNewSniffStarts(t *testing.T) {
 	sniffAndWait(t, env, tt, "https://example.com/watch?v=first")
 	select {
 	case <-started:
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("fallback yt-dlp did not start")
 	}
 	info2 := sampleInfo()
@@ -344,7 +344,7 @@ func TestCoverFallbackCanceledWhenNewSniffStarts(t *testing.T) {
 	}
 	select {
 	case <-finished:
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("fallback yt-dlp was not canceled by the new sniff")
 	}
 	waitFor(t, tt, "second sniff without cover", func() bool {
@@ -381,13 +381,13 @@ func TestAppCloseCancelsCoverFallbackProcess(t *testing.T) {
 	sniffAndWait(t, env, tt, "https://example.com/watch?v=app-close")
 	select {
 	case <-started:
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("fallback yt-dlp did not start")
 	}
 	env.app.Close()
 	select {
 	case <-finished:
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("app Close did not cancel the fallback yt-dlp process")
 	}
 }

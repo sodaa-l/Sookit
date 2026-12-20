@@ -18,13 +18,23 @@ func TestWritesAndSubscribes(t *testing.T) {
 	defer unsub()
 	l.Infof("hello %s", "world")
 	l.Error("multi\nline")
-	select {
-	case e := <-ch:
-		if e.Level != "INFO" || e.Msg != "hello world" {
-			t.Fatalf("entry = %+v", e)
+	// Subscriber callbacks run on their own goroutines, so entries may arrive
+	// in a different order than they were logged; Recent() and the file keep
+	// the original order.
+	seen := map[string]bool{}
+	timeout := time.After(2 * time.Second)
+	for len(seen) < 3 {
+		select {
+		case e := <-ch:
+			seen[e.Level+"|"+e.Msg] = true
+		case <-timeout:
+			t.Fatalf("subscriber entries = %v; want INFO hello world and both ERROR lines", seen)
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("no subscriber callback")
+	}
+	for _, want := range []string{"INFO|hello world", "ERROR|multi", "ERROR|line"} {
+		if !seen[want] {
+			t.Fatalf("subscriber entries = %v; missing %s", seen, want)
+		}
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for {
