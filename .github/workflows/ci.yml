@@ -102,7 +102,9 @@ jobs:
           $info = go version -m build/windows-amd64/Sookit.exe | Out-String
           $info
           if ($info -match 'plugins/automation|plugins/inspector|webview') { throw "Unexpected module in release binary" }
-          if ($info -match 'build\s+-tags|tags=e2e') { throw "Release binary must not be built with e2e tag" }
+          $tags = ""
+          if ($info -match '(?m)^\s*build\s+-tags=([^\r\n]+)') { $tags = $Matches[1] }
+          if ($tags -match '(^|,)e2e(,|$)') { throw "Release binary must not be built with e2e tag: $tags" }
           Write-Host "Release binary module check passed"
 
       - name: Upload Windows release artifact
