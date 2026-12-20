@@ -281,13 +281,34 @@ func (p *Page) onFormatToggle(id string) {
 	}
 	if sig.Peek() {
 		f, ok := p.formatByID(id)
-		if ok && (f.Type == sniff.TypeVideoAudio || f.Type == sniff.TypeAudioOnly || f.Type == sniff.TypeVideoOnly) {
-			for otherID, otherSig := range p.tableSignals {
-				if otherID == id || otherSig == nil || !otherSig.Peek() {
-					continue
+		if ok {
+			// Toggle happens on the checkbox before this hook runs: sig is now
+			// selected. A combined video+audio format is a complete download,
+			// while standalone video-only/audio-only streams are merge parts.
+			// They are alternative modes, so selecting either side deselects
+			// the other side. Standalone video+audio may still pair up, and
+			// same-kind alternatives stay mutually exclusive.
+			switch f.Type {
+			case sniff.TypeVideoAudio:
+				for otherID, otherSig := range p.tableSignals {
+					if otherID == id || otherSig == nil || !otherSig.Peek() {
+						continue
+					}
+					if other, ok := p.formatByID(otherID); ok {
+						switch other.Type {
+						case sniff.TypeVideoAudio, sniff.TypeVideoOnly, sniff.TypeAudioOnly:
+							otherSig.Set(false)
+						}
+					}
 				}
-				if other, ok := p.formatByID(otherID); ok && other.Type == f.Type {
-					otherSig.Set(false)
+			case sniff.TypeVideoOnly, sniff.TypeAudioOnly:
+				for otherID, otherSig := range p.tableSignals {
+					if otherID == id || otherSig == nil || !otherSig.Peek() {
+						continue
+					}
+					if other, ok := p.formatByID(otherID); ok && (other.Type == f.Type || other.Type == sniff.TypeVideoAudio) {
+						otherSig.Set(false)
+					}
 				}
 			}
 		}

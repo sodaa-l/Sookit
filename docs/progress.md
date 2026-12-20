@@ -135,6 +135,11 @@
 - 表头高度后续调整：tableHeaderHeight 40→40*3/4=30 DIP；table_ui_test 的 TestTableStickyHeaderZebraAndFill 增加 ID 表头右缘空白列像素扫描，断言表头染色带实际垂直高度 30 DIP（±1），表头底色/斑马行/固定表头滚动测试继续通过。
 - 新决策 docs/decisions/103-modern-format-table.md 并更新 DEVELOPMENT 索引；未构建发布包，版本仍 .13。
 
+## 交付后追加（2026-12-21 00:31，决策 104）
+
+- 用户要求表格中“视频+音频”组合流不能与单独的音频流或视频流同时选。更新 internal/ui/pages/sniffpage/actions.go onFormatToggle：选中 TypeVideoAudio 时取消所有已选 TypeVideoAudio/TypeVideoOnly/TypeAudioOnly；选中 TypeVideoOnly 或 TypeAudioOnly 时取消同类型其它项以及所有 TypeVideoAudio；单独视频流+单独音频流仍可同时选，TypeOther 不受影响；取消勾选只清自身；syncTableSel/predictedExt/下载逻辑/预设 buildTable 未改。
+- 更新 TestTableViewSelectionAndViewPreference：初始 [18] 组合→点 137→[137]（18取消）→点248→[248]→点140→[140,248] 允许单流对→点251→[251,248]→点18→[18]（251/248取消）→再点18取消为空→点137+140→[140,137]→点18→[18]；期间断言 Checked 与 summary 文本同步。嗅探页测试通过。新增 docs/decisions/104-table-combined-vs-standalone-selection.md，DEVELOPMENT 索引更新；未构建发布包，版本仍 .13。
+
 ## 最终交付
 
 - 便携目录：dist/Sookit-261220.13-windows-amd64/；zip：dist/Sookit-261220.13-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.13.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.13-amd64.exe）；元数据：dist/build-info.txt。

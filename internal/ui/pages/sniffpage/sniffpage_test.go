@@ -390,38 +390,79 @@ func TestTableViewSelectionAndViewPreference(t *testing.T) {
 	if !tt.HasText("已选: 18 · 预测合并扩展名: mp4") {
 		t.Fatalf("table summary missing preset; texts=%q", tt.Texts())
 	}
+	// A combined video+audio format is an alternative to standalone streams:
+	// selecting video-only 137 must deselect combined 18 (and nothing else).
 	if err := tt.Click("选择 137"); err != nil {
 		t.Fatalf("click format 137: %v", err)
 	}
-	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"18", "137"}) {
-		t.Fatalf("selection after 137 = %v, want [18 137]", got)
+	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"137"}) {
+		t.Fatalf("selection after selecting video-only 137 = %v, want [137] (combined 18 must be cleared)", got)
+	}
+	if !tt.Checked("选择 137") || tt.Checked("选择 18") {
+		t.Fatalf("checkbox state after selecting 137: 137=%v 18=%v, want true/false", tt.Checked("选择 137"), tt.Checked("选择 18"))
+	}
+	if !tt.HasText("已选: 137") {
+		t.Fatalf("summary missing standalone selection; texts=%q", tt.Texts())
 	}
 	if err := tt.Click("选择 248"); err != nil {
 		t.Fatalf("click format 248: %v", err)
 	}
-	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"18", "248"}) {
-		t.Fatalf("video-only should be exclusive: selection = %v, want [18 248]", got)
+	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"248"}) {
+		t.Fatalf("video-only should be exclusive: selection = %v, want [248]", got)
 	}
 	if err := tt.Click("选择 140"); err != nil {
 		t.Fatalf("click format 140: %v", err)
 	}
-	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"18", "140", "248"}) {
-		t.Fatalf("selection after 140 = %v, want [18 140 248]", got)
+	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"140", "248"}) {
+		t.Fatalf("selection after adding audio-only 140 = %v, want [140 248] (standalone video+audio pair stays allowed)", got)
 	}
-	if !tt.HasText("已选: 18 + 140 + 248") {
-		t.Fatalf("summary missing multi selection; texts=%q", tt.Texts())
+	if !tt.Checked("选择 140") || !tt.Checked("选择 248") || tt.Checked("选择 18") {
+		t.Fatalf("checkbox state after standalone pair: 140=%v 248=%v 18=%v", tt.Checked("选择 140"), tt.Checked("选择 248"), tt.Checked("选择 18"))
+	}
+	if !tt.HasText("已选: 140 + 248") {
+		t.Fatalf("summary missing standalone pair; texts=%q", tt.Texts())
 	}
 	if err := tt.Click("选择 251"); err != nil {
 		t.Fatalf("click format 251: %v", err)
 	}
-	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"18", "251", "248"}) {
-		t.Fatalf("audio-only should be exclusive: selection = %v, want [18 251 248]", got)
+	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"251", "248"}) {
+		t.Fatalf("audio-only should be exclusive: selection = %v, want [251 248]", got)
 	}
+	// Selecting combined 18 must clear both standalone streams.
 	if err := tt.Click("选择 18"); err != nil {
 		t.Fatalf("click format 18: %v", err)
 	}
-	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"251", "248"}) {
-		t.Fatalf("selection after unchecking 18 = %v, want [251 248]", got)
+	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"18"}) {
+		t.Fatalf("selection after selecting combined 18 = %v, want [18] (standalone 251/248 must be cleared)", got)
+	}
+	if !tt.Checked("选择 18") || tt.Checked("选择 251") || tt.Checked("选择 248") {
+		t.Fatalf("checkbox state after selecting combined 18: 18=%v 251=%v 248=%v", tt.Checked("选择 18"), tt.Checked("选择 251"), tt.Checked("选择 248"))
+	}
+	if !tt.HasText("已选: 18 · 预测合并扩展名: mp4") {
+		t.Fatalf("summary missing combined selection; texts=%q", tt.Texts())
+	}
+	// Unchecking combined 18 leaves nothing selected, then build a standalone
+	// pair again and let combined 18 replace it in one click.
+	if err := tt.Click("选择 18"); err != nil {
+		t.Fatalf("uncheck format 18: %v", err)
+	}
+	if got := p.tableSel.Peek(); len(got) != 0 {
+		t.Fatalf("selection after unchecking combined 18 = %v, want empty", got)
+	}
+	if err := tt.Click("选择 137"); err != nil {
+		t.Fatalf("click format 137 again: %v", err)
+	}
+	if err := tt.Click("选择 140"); err != nil {
+		t.Fatalf("click format 140 again: %v", err)
+	}
+	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"140", "137"}) {
+		t.Fatalf("standalone pair selection = %v, want [140 137]", got)
+	}
+	if err := tt.Click("选择 18"); err != nil {
+		t.Fatalf("click format 18 after standalone pair: %v", err)
+	}
+	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"18"}) {
+		t.Fatalf("combined 18 must replace standalone pair 140/137: selection = %v", got)
 	}
 	if err := tt.Click("默认视图"); err != nil {
 		t.Fatalf("click default view: %v", err)
