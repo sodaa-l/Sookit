@@ -137,6 +137,35 @@ func TestThemeAccent(t *testing.T) {
 	}
 }
 
+func TestSurfacePressedFollowsAccentHue(t *testing.T) {
+	t.Cleanup(func() { _ = ApplyAccent(DefaultAccent) })
+	if err := ApplyAccent(AccentMint); err != nil {
+		t.Fatal(err)
+	}
+	if got := LightTheme().SurfacePressed; got != s.Hex("#DCEDE8") {
+		t.Errorf("mint light SurfacePressed = %v, want #DCEDE8", got)
+	}
+	if got := DarkTheme().SurfacePressed; got != s.Hex("#1D3A35") {
+		t.Errorf("mint dark SurfacePressed = %v, want #1D3A35", got)
+	}
+	if err := ApplyAccent(AccentDodgeBlue); err != nil {
+		t.Fatal(err)
+	}
+	light, dark := LightTheme(), DarkTheme()
+	if light.SurfacePressed != s.Hex(dodgeBlueSurfacePressedLight) {
+		t.Errorf("Dodge Blue light SurfacePressed = %v, want %v", light.SurfacePressed, s.Hex(dodgeBlueSurfacePressedLight))
+	}
+	if dark.SurfacePressed != s.Hex(dodgeBlueSurfacePressedDark) {
+		t.Errorf("Dodge Blue dark SurfacePressed = %v, want %v", dark.SurfacePressed, s.Hex(dodgeBlueSurfacePressedDark))
+	}
+	if c := light.SurfacePressed; !(c.B > c.G && c.G > c.R) {
+		t.Errorf("Dodge Blue light SurfacePressed %v is not blue-tinted", c)
+	}
+	if c := dark.SurfacePressed; !(c.B > c.G && c.G > c.R) {
+		t.Errorf("Dodge Blue dark SurfacePressed %v is not blue-tinted", c)
+	}
+}
+
 func TestInstallThemeFollowsAccent(t *testing.T) {
 	t.Cleanup(func() { _ = ApplyAccent(DefaultAccent) })
 	if err := ApplyAccent(AccentMint); err != nil {

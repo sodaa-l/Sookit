@@ -105,6 +105,15 @@
 - 验证：新增 shell TestSidebarWhiteMainVibrancyAndFallback（Tester 1000×700，模拟 TitleBar 46/Right138）读取 Tester.Image() 空白像素断言：无材质时侧栏 (220,420)=rgba(255,255,255,255)、主区 (900,600) 与顶部条 (900,20)=rgba(243,243,243,255)；SetVibrancy(true) 侧栏仍 (255,255,255,255)，主区与顶部条均为 rgba(0,0,0,0)；SetVibrancy(false) 回退 #F3F3F3；SetDark(true) 深色无材质侧栏 rgba(24,30,33,255)、主区/顶部条 rgba(15,19,21,255)。既有 shell 拖动/滚动/安全区与 kit 测试通过。
 - 版本三处同步递增为 build.261220.13 / 261220.13；新增 docs/decisions/98-opaque-white-sidebar-vibrancy-main.md，更新 DEVELOPMENT（主题/标题栏架构、决策索引 97 标注被 98 调整表面规则、新增 98）、DELIVERY（架构段、验证表）、README、progress。全量 CGO_ENABLED=0 go test -count=1 ./...（24 包）、go vet ./...、go tool mygo vet ./... 全通过。Clean commit cd7aaab 由 scripts/build-release.ps1 -SkipTests 重建 .13：Sookit.exe 17,586,688B、host 3,655,680B、未签名 Sookit-Setup-261220.13.exe ≈6.85 MiB、便携目录 ≈21.1 MiB、zip ≈8.97 MiB（9,410,245B，105 条目，无 e2e/生成 manifest）；vcs.modified=false、vcs.revision=cd7aaabec8b17aab10ed3354f5f9d32391740710；精确 SHA-256 见 dist/build-info.txt。
 
+## 交付后追加（2026-12-20 23:42，决策 100）
+
+- 侧栏宽度最终按用户指定为 **200 DIP**（`sidebarWidth float32 = 200`，此前曾减 1/3 到约 166.67 后改 200；样式修正见决策 100）。按用户小改要求，这些宽度改动的中间轮次未运行测试或构建；最终按钮样式改造后已补跑测试。
+- 导航按钮（internal/ui/shell/shell.go sidebarItem）：保留内置 `ui.SidebarItem` 的树语义/键盘/Current 选择，传 nil 图标并用自绘 16×16 绝对定位图标（Left8/Top9，颜色恒 `Palette.Accent`，选中/焦点不再变白）；固定高度 34 DIP，Padding(0,8,0,32)，`TextColor(Palette.Text)` 固定普通色。追加 Style 覆盖内置 chosen（有焦点时为 Accent 底/AccentText）：选中背景统一 `SurfacePressed`，不再区分焦点；失焦时选中背景改用中性灰 `inactiveSidebarPressed`（浅 #DDDDE1 / 深 #3C3C41，MyGo 中性 pressed 灰）；窗口失焦时图标由 MyGo 的 InactiveAccent 自动变灰，文字保持普通色。
+- 悬停：清空内置 Hover 层（`s.Hover()`），用每项 `hovered` signal + `OnHover` 驱动背景绑定：选中项始终 SurfacePressed（悬停不变色），未选中项悬停渐变到 SurfaceHover；包级 `sidebarHoverTransition = ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120*time.Millisecond}, Colors: true})` 实现 120ms 颜色过渡。
+- 主题（internal/ui/kit/theme.go）：`SurfacePressed` 随强调色取色；Dodge Blue 下浅色改为 #D2ECFF（210,236,255）、深色改为 #123C59（18,60,89），薄荷绿保持 #DCEDE8/#1D3A35；新增 `dodgeBlueSurfacePressedLight/Dark` 常量与 TestSurfacePressedFollowsAccentHue。
+- 测试：新增 internal/ui/shell/sidebar_style_test.go 的 TestSidebarItemLookAndHoverTransition（1000×700 Tester 像素断言）：34 DIP 高；Alpha 选中且点击聚焦后 SurfacePressed 精确 rgba(220,237,232,255)，文字暗色像素/薄荷图标像素仍在；选中行悬停 200ms 不变色；Beta 未选中悬停 16ms 与 56ms 为中间色、150ms 后到 SurfaceHover rgba(239,246,244,255)；SetWindowActive(false) 选中背景变 rgba(221,221,225,255)，重新激活恢复；ApplyAccent(DodgeBlue) 后选中背景 rgba(210,236,255,255)、图标 #0098ff 像素仍在，失焦同样变中性灰。
+- 全量 `CGO_ENABLED=0 go test -count=1 ./...`（24 个包）、`CGO_ENABLED=0 go vet ./...`、`go tool mygo vet ./...` 通过。未构建发布包，dist 仍为之前的 .13；源码版本未递增（仍 .13）。新增 docs/decisions/100-sidebar-200-and-item-states.md，更新 DEVELOPMENT 的侧栏架构/索引；DELIVERY 保留 .13 历史实测不改。
+
 ## 最终交付
 
 - 便携目录：dist/Sookit-261220.13-windows-amd64/；zip：dist/Sookit-261220.13-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.13.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.13-amd64.exe）；元数据：dist/build-info.txt。

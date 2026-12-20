@@ -25,6 +25,12 @@ const (
 	AccentDodgeBlue = "#0098ff"
 	DefaultAccent   = AccentMint
 
+	// SurfacePressed follows the chosen accent's hue. Mint keeps the teal
+	// tints; Dodge Blue uses matching pale-blue/deep-blue pressed surfaces so
+	// a selected sidebar row does not look green under a blue accent.
+	dodgeBlueSurfacePressedLight = "#D2ECFF"
+	dodgeBlueSurfacePressedDark  = "#123C59"
+
 	// FontFamily is a system-first stack with CJK fallbacks. MyGo accepts a
 	// comma-separated family list and uses the later families before its own
 	// fallback for glyphs the first one lacks.
@@ -67,6 +73,7 @@ func themed(base *ui.Theme) *ui.Theme {
 	a := accentColor
 	accentMu.RUnlock()
 	t := base.WithAccent(a)
+	dodgeBlue := a == s.Hex(AccentDodgeBlue)
 	t.Font = FontFamily
 	t.FontSize = 14 // base control size; explicit secondary text floor is 13 DIP (MyGo macOS default is 13)
 	t.Radius = 9
@@ -75,6 +82,9 @@ func themed(base *ui.Theme) *ui.Theme {
 		t.Surface = s.Hex("#181E21")
 		t.SurfaceHover = s.Hex("#212A2D")
 		t.SurfacePressed = s.Hex("#1D3A35")
+		if dodgeBlue {
+			t.SurfacePressed = s.Hex(dodgeBlueSurfacePressedDark)
+		}
 		t.Border = s.Hex("#2B373B")
 		t.Text = s.Hex("#ECF3F1")
 		t.TextMuted = s.Hex("#93A6A1")
@@ -85,6 +95,9 @@ func themed(base *ui.Theme) *ui.Theme {
 		t.Surface = s.Hex("#FFFFFF")
 		t.SurfaceHover = s.Hex("#EFF6F4")
 		t.SurfacePressed = s.Hex("#DCEDE8")
+		if dodgeBlue {
+			t.SurfacePressed = s.Hex(dodgeBlueSurfacePressedLight)
+		}
 		t.Border = s.Hex("#DCE7E3")
 		t.Text = s.Hex("#14221F")
 		t.TextMuted = s.Hex("#617571")

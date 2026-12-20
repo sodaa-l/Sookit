@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
@@ -228,6 +229,20 @@ const (
 	sidebarBrandRight  float32 = 14
 )
 
+// sidebarHoverTransition is the requested 120 ms colour fade for sidebar rows.
+// It matches mygo-music's hoverColor120: colors only, no geometry motion.
+var sidebarHoverTransition = ui.Animate(&ui.Transition{
+	Animation: ui.Animation{Duration: 120 * time.Millisecond},
+	Colors:    true,
+})
+
+// inactiveSidebarPressed is the neutral pressed gray used for a selected row
+// while the window is not drawn active. MyGo fades Accent to InactiveAccent
+// for controls in that state, but SurfacePressed is not dimmed by the theme;
+// using the neutral light/dark pressed grays keeps the selected row grayed
+// out like those controls without making its icon invisible on the fill.
+var inactiveSidebarPressed = s.LightDark(s.Hex("#DDDDE1"), s.Hex("#3C3C41"))
+
 // mainBackdropFallback is the opaque page colour when the window cannot
 // show Vibrancy: the requested neutral #F3F3F3 in light appearance. Dark
 // appearance keeps the palette's deep background so light text stays legible.
@@ -347,14 +362,57 @@ func (h *Host) hasPinned() bool {
 }
 
 func (h *Host) sidebarItem(p Page) {
-	item := ui.SidebarItem(p.ID, p.Icon, p.Title).Key("nav-" + p.ID)
-	if p.ID == "queue" {
-		item.Children(func() {
+	// Keep ui.SidebarItem for tree semantics, keyboard navigation and its
+	// shared Current-signal selection. Its built-in chosen styles depend on
+	// whether the Sidebar itself has keyboard focus (solid Accent + AccentText
+	// when focused), which is not the Sookit sidebar look. The later styles
+	// below override that chosen state so every selected row is consistently
+	// SurfacePressed with ordinary text. The built-in icon is omitted and
+	// drawn by us: its chosen+focused color would switch to AccentText, while
+	// Sookit wants the icon to stay Accent in every state.
+	item := ui.SidebarItem(p.ID, nil, p.Title).Key("nav-" + p.ID).Label(p.Title)
+	selected := ui.NewMemo(func() bool { return h.Current.Get() == p.ID })
+	hovered := ui.NewSignal(false)
+	windowActive := ui.Current().WindowActive()
+	item.OnHover(func(in bool) { hovered.Set(in) })
+	item.Style(
+		s.Height(34),
+		// Same content position as the old 8 left padding + 16 icon + 8 gap;
+		// the icon overlay sits in the leading inset and is out of flow.
+		s.Padding(0, 8, 0, 32),
+		s.TextColor(s.Palette.Text),
+		// Clear the built-in hover layer: a state style always merges over the
+		// base attributes, so a constant Hover(SurfaceHover) would also tint an
+		// already-selected row. OnHover lets one binding choose SurfacePressed
+		// while selected and SurfaceHover only for unselected hovering rows.
+		s.Hover(),
+		s.Background(func() s.Color {
+			if selected.Get() {
+				if windowActive.Get() {
+					return s.Palette.SurfacePressed
+				}
+				return inactiveSidebarPressed
+			}
+			if hovered.Get() {
+				return s.Palette.SurfaceHover
+			}
+			return s.Transparent
+		}),
+		sidebarHoverTransition,
+	)
+	item.Children(func() {
+		if p.Icon != nil {
+			ui.Icon(p.Icon).Key("nav-icon-"+p.ID).Style(
+				s.Position(s.Absolute), s.Left(8), s.Top(9),
+				s.Width(16), s.Height(16), s.TextColor(s.Palette.Accent),
+			)
+		}
+		if p.ID == "queue" {
 			ui.Show(func() bool { return h.BadgeSignal.Get() != "" }, func() {
 				kit.Badge(h.BadgeSignal).Key("nav-queue-badge")
 			})
-		})
-	}
+		}
+	})
 }
 
 func (h *Host) mainPane() {
