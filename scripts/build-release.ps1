@@ -113,6 +113,7 @@ foreach ($f in $FilesToCopy) {
     if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination (Join-Path $Portable $f) -Force }
 }
 Copy-Item -LiteralPath (Join-Path $BuildDir "browser-extension") -Destination (Join-Path $Portable "browser-extension") -Recurse -Force
+if (Test-Path -LiteralPath (Join-Path $Root "packaging/com.sookit.browser.json")) { Copy-Item -LiteralPath (Join-Path $Root "packaging/com.sookit.browser.json") -Destination (Join-Path $Portable "com.sookit.browser.json") -Force }
 Copy-Item -LiteralPath (Join-Path $Root "LICENSE") -Destination (Join-Path $Portable "LICENSE") -Force
 Copy-Item -LiteralPath (Join-Path $Root "README.md") -Destination (Join-Path $Portable "README.md") -Force
 Copy-Item -LiteralPath (Join-Path $Root "THIRD_PARTY_NOTICES") -Destination (Join-Path $Portable "THIRD_PARTY_NOTICES") -Recurse -Force

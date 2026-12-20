@@ -29,7 +29,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1
 - `build/windows-amd64/Sookit.exe`、`sookit-native-host.exe`（浏览器 Native Messaging 宿主）、`browser-extension/` 和 `.mygo-files`
 - MyGo 生成的签名更新归档/清单（`-upload` 时上传；不再构建或发布 MyGo 自带 NSIS 安装器）
 - `dist/Sookit-<YYMMDD.rev>-windows-amd64/` 便携目录与 zip（含 docs/DEVELOPMENT.md 与 docs/decisions/）
-- `dist/Sookit-Setup-<YYMMDD.rev>.exe` 与 `.sha256`：由 `scripts/build-installer.ps1` 编译的自维护 NSIS 安装器（未签名；默认 Program Files，自定义组件页，可选 FFmpeg/ffprobe 与 yt-dlp/Deno，卸载时可选删 %APPDATA% 或 %LOCALAPPDATA% 的 Sookit 数据，默认保留）。组件不进仓库：FFmpeg 8.1.1 固定哈希，yt-dlp/Deno 每次取 GitHub latest release 并用该 release 的 SHA-256 摘要校验。
+- `dist/Sookit-Setup-<YYMMDD.rev>.exe` 与 `.sha256`：由 `scripts/build-installer.ps1` 编译的自维护 NSIS 安装器（未签名；默认 Program Files，自定义组件页，可选 FFmpeg/ffprobe 与 yt-dlp/Deno，卸载时可选删 %APPDATA% 或 %LOCALAPPDATA% 的 Sookit 数据，默认保留）。组件不进仓库：FFmpeg 8.1.1 固定哈希，yt-dlp/Deno 每次取 GitHub latest release 并用该 release 的 SHA-256 摘要校验。 检测到旧 PyQt6/Inno Setup 安装时沿用旧目录，保留 `tools`（用户已更新的组件也不覆盖）及用户数据，清理旧 PyQt6 文件、旧卸载器和旧卸载登记，不运行旧卸载器。
 
 
 ### 线上发布（需先获得明确授权）

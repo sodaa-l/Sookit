@@ -46,7 +46,7 @@ Require-File (Join-Path $BuildDir "browser-extension/manifest.json") "browser ex
 
 if (-not $SkipFetch) {
     & (Join-Path $PSScriptRoot "fetch-installer-components.ps1") -PayloadDir $PayloadDir
-    if ($LASTEXITCODE -ne 0) { throw "fetch-installer-components.ps1 failed" }
+    if (-not $?) { throw "fetch-installer-components.ps1 failed" }
 }
 Require-File (Join-Path $PayloadDir "ffmpeg/ffmpeg.exe") "FFmpeg payload"
 Require-File (Join-Path $PayloadDir "ffmpeg/ffprobe.exe") "FFprobe payload"
@@ -61,6 +61,8 @@ foreach ($f in $appFiles) {
     if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination (Join-Path $StageDir $f) -Force }
 }
 Copy-Item -LiteralPath (Join-Path $BuildDir "browser-extension") -Destination (Join-Path $StageDir "browser-extension") -Recurse -Force
+Require-File (Join-Path $Root "packaging/com.sookit.browser.json") "Chrome host manifest template"
+Copy-Item -LiteralPath (Join-Path $Root "packaging/com.sookit.browser.json") -Destination (Join-Path $StageDir "com.sookit.browser.json") -Force
 foreach ($f in @("LICENSE", "README.md", "THIRD_PARTY_NOTICES")) {
     $src = Join-Path $Root $f
     if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination (Join-Path $StageDir $f) -Recurse -Force }

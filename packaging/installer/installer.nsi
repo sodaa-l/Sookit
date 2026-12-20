@@ -27,6 +27,8 @@ SetCompressorDictSize 64
 !include "LogicLib.nsh"
 !include "Sections.nsh"
 
+!define INNO_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\{F3A8B7C2-5E4D-4A2B-9C1E-8B7D6A5F4E3D}_is1"
+
 Name "Sookit ${VERSION}"
 OutFile "${OUTFILE}"
 InstallDir "$PROGRAMFILES64\Sookit"
@@ -43,6 +45,7 @@ Icon "${ICON}"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "${ROOT}\LICENSE"
 Page custom ComponentsPage ComponentsPageLeave
+!define MUI_PAGE_CUSTOMFUNCTION_PRE DirectoryPagePre
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE ValidateInstallDir
 !insertmacro MUI_PAGE_DIRECTORY
 !define MUI_PAGE_CUSTOMFUNCTION_PRE PreInstall
@@ -72,6 +75,8 @@ Var gUnAppDataBox
 Var gUnLocalDataBox
 Var gUnDeleteAppData
 Var gUnDeleteLocalData
+Var gInnoMigration
+Var gInnoPath
 
 ; Section indexes follow the order of the Section declarations below.
 !define SEC_FFMPEG_INDEX 1
@@ -208,20 +213,110 @@ Function ValidateInstallDir
   Call NormalizeInstallDir
 FunctionEnd
 
+Function DirectoryPagePre
+  ; An existing Inno install is migrated in place (its path came from the old
+  ; uninstall entry); hiding the directory page prevents choosing another path
+  ; while the old directory would still need cleanup.
+  ${If} $gInnoMigration == 1
+    Abort
+  ${EndIf}
+FunctionEnd
+
+Function DetectInnoInstall
+  StrCpy $gInnoMigration 0
+  StrCpy $gInnoPath ""
+  ; Old PyQt6 installer is Inno Setup, installed per-machine with
+  ; ArchitecturesInstallIn64BitMode. SetRegView 64 is set in .onInit.
+  ReadRegStr $R2 HKLM "${INNO_UNINSTALL_KEY}" "InstallLocation"
+  ${If} $R2 == ""
+    ReadRegStr $R2 HKLM "${INNO_UNINSTALL_KEY}" "Inno Setup: App Path"
+  ${EndIf}
+  ${If} $R2 == ""
+    ReadRegStr $R2 HKCU "${INNO_UNINSTALL_KEY}" "InstallLocation"
+  ${EndIf}
+  ${If} $R2 == ""
+    ReadRegStr $R2 HKCU "${INNO_UNINSTALL_KEY}" "Inno Setup: App Path"
+  ${EndIf}
+  ${If} $R2 == ""
+    Return
+  ${EndIf}
+  ; Strip a trailing backslash so $INSTDIR matches the old path exactly.
+  StrCpy $R3 $R2 1 -1
+  ${If} $R3 == "\"
+    StrCpy $R2 $R2 -1
+  ${EndIf}
+  StrCpy $gInnoPath $R2
+  StrCpy $gInnoMigration 1
+FunctionEnd
+
+; Migrates an old PyQt6/Inno Setup installation in place:
+;  - keeps the old tools directory (user-updated yt-dlp/Deno, FFmpeg, aria2c),
+;  - keeps %APPDATA%\Sookit and %LOCALAPPDATA%\Sookit untouched,
+;  - removes old program files, old shortcuts, old Inno uninstaller/key.
+; We never execute the old uninstaller: its UninstallDelete removes both user
+; data directories by default.
+Function MigrateFromOldInno
+  ${If} $gInnoMigration != 1
+    Return
+  ${EndIf}
+  StrCpy $R4 0
+  ${If} ${FileExists} "$INSTDIR\tools\*"
+    RMDir /r "$INSTDIR.migrating-tools"
+    ClearErrors
+    Rename "$INSTDIR\tools" "$INSTDIR.migrating-tools"
+    IfErrors mig_tools_save_failed
+    StrCpy $R4 1
+  ${EndIf}
+  Delete "$DESKTOP\Sookit.lnk"
+  Delete "$SMPROGRAMS\Sookit\Sookit.lnk"
+  Delete "$SMPROGRAMS\Sookit\卸载 Sookit.lnk"
+  RMDir "$SMPROGRAMS\Sookit"
+  RMDir /r "$INSTDIR"
+  CreateDirectory "$INSTDIR"
+  ${If} $R4 == 1
+    ClearErrors
+    Rename "$INSTDIR.migrating-tools" "$INSTDIR\tools"
+    IfErrors mig_tools_restore_failed
+  ${EndIf}
+  DeleteRegKey HKLM "${INNO_UNINSTALL_KEY}"
+  DeleteRegKey HKCU "${INNO_UNINSTALL_KEY}"
+  Return
+
+mig_tools_save_failed:
+  MessageBox MB_ICONSTOP|MB_OK "无法保留旧版 tools 目录（文件可能被占用）：$INSTDIR\tools。安装已停止，未删除文件。请关闭占用该目录的程序后重试。"
+  Abort
+
+mig_tools_restore_failed:
+  MessageBox MB_ICONSTOP|MB_OK "已将旧版 tools 暂存到 $INSTDIR.migrating-tools，但恢复失败。请先不要删除该目录；关闭占用文件后重新运行安装器，或手动移回 tools 后再试。"
+  Abort
+FunctionEnd
+
 Function .onInit
+  SetRegView 64
   StrCpy $gCompPreset 0
   StrCpy $gCompFFmpeg 1
   StrCpy $gCompYTDLP 1
   StrCpy $gCompDesktop 0
   StrCpy $gCompStartMenu 1
-  Call NormalizeInstallDir
-  IfSilent init_skip_migration
+  Call DetectInnoInstall
+  ${If} $gInnoMigration == 1
+    ; Upgrade the legacy installer in place; do not honor a different /D here.
+    StrCpy $INSTDIR $gInnoPath
+    IfSilent init_inno_prompt_done
+    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "检测到旧版 PyQt6 Sookit（Inno Setup 安装）：$gInnoPath。继续安装将沿用该目录：保留其中 tools 子目录（已有的 FFmpeg、yt-dlp、Deno、aria2c 等）以及 %APPDATA%\Sookit 和 %LOCALAPPDATA%\Sookit 的用户数据；替换其余程序文件并移除旧 Inno 卸载器和旧卸载登记。不会运行旧卸载器。点击确定继续，点击取消退出安装。" IDOK init_inno_prompt_done
+    Abort
+init_inno_prompt_done:
+  ${Else}
+    Call NormalizeInstallDir
+  ${EndIf}
+
+  IfSilent init_skip_mygo_peruser
   ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\com.sookit.desktop" "InstallLocation"
   ${If} $0 != ""
-    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "检测到旧的当前用户安装（$0）。本安装器不会自动卸载或删除旧版数据；请先卸载旧版 Sookit，再继续安装到 Program Files。点击确定继续，点击取消退出安装。" IDOK init_skip_migration
+    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "检测到旧的当前用户安装（$0）。本安装器不会自动卸载或删除旧版数据；请先卸载旧版 Sookit，再继续安装到 Program Files。点击确定继续，点击取消退出安装。" IDOK init_skip_mygo_peruser
     Abort
   ${EndIf}
-init_skip_migration:
+init_skip_mygo_peruser:
   SectionSetFlags ${SEC_FFMPEG_INDEX} ${SF_SELECTED}
   SectionSetFlags ${SEC_YTDLP_INDEX} ${SF_SELECTED}
   SectionSetFlags ${SEC_DESKTOP_INDEX} 0
@@ -241,6 +336,7 @@ FunctionEnd
 Section "Sookit 核心程序（必需）" SecCore
   SectionIn RO
   SetShellVarContext current
+  Call MigrateFromOldInno
   SetOutPath "$INSTDIR"
   File /r "${STAGE}\*"
   File "${STAGE}\.mygo-files"
@@ -315,6 +411,7 @@ Function un.DataPageLeave
 FunctionEnd
 
 Function un.onInit
+  SetRegView 64
   StrCpy $gUnDeleteAppData 0
   StrCpy $gUnDeleteLocalData 0
   IfSilent un_no_prompt

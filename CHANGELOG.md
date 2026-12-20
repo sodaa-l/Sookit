@@ -7,3 +7,4 @@
 - 工具检查：恢复 yt-dlp/Deno（内置）与 PATH yt-dlp 的后台检查：启动约 2 秒首查，成功 4 小时 ±15% 抖动，失败 5 分钟起指数退避封顶 1 小时；新版本通知遵守现有 toast 开关与焦点门控。
 - D-01/D-02: 浏览器扩展直推 sniff/parse_gif/monitor 与 download_best 对齐旧仓（目录/增强嗅探/yt-dlp 预检/迟到 X 封面）。
 - D-09: 动图解析结果通知（成功含数量摘要、失败/超时、未找到动图，点击回 gif 页）。
+- 旧 PyQt6（Inno Setup）升级迁移：沿用旧目录、确认后清理旧程序/旧卸载器/旧卸载登记，保留原 `tools`（含用户已更新组件）与 %APPDATA%/%LOCALAPPDATA% 数据，不运行旧卸载器；安装器预置 Chrome 宿主清单。

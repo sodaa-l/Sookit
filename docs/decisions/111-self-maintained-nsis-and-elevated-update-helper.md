@@ -34,12 +34,25 @@ MyGo 的 `Updater.Enabled()` 要求更新源/公钥已链接、非开发构建�
 - CI：go tool mygo build -skip-installer；choco install nsis -y --no-progress；再 scripts/build-installer.ps1 -OutputDir dist；upload artifact 加 dist/Sookit-Setup-*.exe 与 .sha256，移除 build/windows-amd64/sookit-setup-*.exe。CI 权限仍是 contents: read。
 - release.yml：tag build.* 或 workflow_dispatch 仍先创建 draft Release；windows job 安装 NSIS，带 Secret/GH_TOKEN 执行 `go tool mygo build -skip-installer -upload`，再 scripts/build-installer.ps1 -Version $version -OutputDir dist，最后 gh release upload 规范 Sookit-Setup-$version.exe 和 sha256。仍需用户明确允许后才能 push/打 tag/触发 workflow；draft Release 的 Publish 也是用户手动授权步骤。
 
+### 旧 PyQt6 / Inno Setup 迁移（m01267 补充）
+
+- 旧版 Inno 的卸载键是 HKLM/HKCU `Software\Microsoft\Windows\CurrentVersion\Uninstall\{F3A8B7C2-5E4D-4A2B-9C1E-8B7D6A5F4E3D}_is1`（旧 installer.iss 的 AppId；不是 MyGo 的 com.sookit.desktop）。旧版目录一般是 `%PROGRAMFILES64%\Sookit`，也可能被用户改到其他目录。
+- 安装器 .onInit 先 SetRegView 64（un.onInit 同样），DetectInnoInstall 依次读取旧 Inno 卸载键的 InstallLocation / Inno Setup: App Path（HKLM 再 HKCU）。发现旧安装后 gInnoMigration=1，沿用旧目录；目录页 PRE（DirectoryPagePre）直接跳过，/D 也不会把迁移改到别处，保证原地升级。非迁移安装仍走 NormalizeInstallDir（末级 Sookit）。
+- 非静默时弹出确认，明确告知：沿用旧目录、保留 tools 与用户数据、替换其余程序文件、移除旧 Inno 卸载器/登记、不运行旧卸载器。取消则 Abort；静默安装不弹框直接按迁移流程。检测到旧 MyGo per-user 的 HKCU com.sookit.desktop 时仍沿用 110 的“请先卸载旧版 Go 安装”提示，不自动删旧数据。
+- Core 节安装新文件前调用 MigrateFromOldInno：
+  1. 若旧目录存在 `tools\*`，先 Rename 到同卷兄弟目录 `$INSTDIR.migrating-tools`；rename 失败则中止且不删除文件（不拿用户 tools 冒险）。
+  2. 删除旧桌面/开始菜单快捷方式、`RMDir /r $INSTDIR` 清掉旧 PyQt6 程序与旧 unins000.*、重建 $INSTDIR，再把暂存的 tools Rename 回 `$INSTDIR\tools`；恢复失败则保留暂存目录并提示，不静默继续。
+  3. DeleteRegKey HKLM/HKCU 的旧 Inno 卸载键（在 SetRegView 64 下）；不再执行旧卸载器（其 UninstallDelete 默认会删 %APPDATA%/LOCALAPPDATA 用户数据）。
+  4. 不触碰 %APPDATA%\Sookit（配置、任务、更新状态）与 %LOCALAPPDATA%\Sookit（封面/日志/缓存）；旧 tools 及其里用户更新的 yt-dlp、Deno、FFmpeg、aria2c 等全部原样保留。后续可选组件节若发现 `tools\ffmpeg\ffmpeg.exe` / `tools\yt-dlp\yt-dlp.exe` 已存在，跳过覆盖，不降级。
+- 新增仓库内 `packaging/com.sookit.browser.json`（旧 Inno 也安装的同名清单；path 为相对 sookit-native-host.exe，Go 版诊断会相对清单目录解析），build-installer 的干净 stage 现在包含它。旧 Inno 写的 HKLM Chrome NativeMessagingHosts 指向 `$INSTDIR\com.sookit.browser.json`，迁移后同路径有效，浏览器宿主不会因清理旧目录而丢清单；全新 Program Files 安装也有可用的本地清单（设置页安装引导再写 HKCU 注册）。build-release 的便携目录也复制该清单。
+- 迁移只在旧 Inno 兼容性层面由 NSIS 完成，未执行旧卸载器、不删用户数据；已用占位组件编译验证新脚本通过（makensis 3.13）以及脚本语法解析；真实旧版 Inno 安装 → 迁移 → 保留 tools → 旧卸载项消失的端到端仍需在 Windows VM 人工验证（没有真实旧版注册表环境，不伪造）。
+
 ## 验证与边界
 
 - 已运行（2026-12-21 本轮实现后）：CGO_ENABLED=0 go test -count=1 ./... 全部 24 包 ok；go vet ./...、go tool mygo vet ./...、go build ./... 通过；gofmt / git diff --check 通过。
 - 新测试：internal/update/selfupdate_status_test.go（状态文件往返、取消标记、清理）；selfupdate_helper_windows_test.go（helper 参数）；settingspage 新 selfupdate_test（手动检查→下载进度→取消→重试→成功 Relaunch；忽略版本；自动检查通知去重/取消；旧 TestAboutSelfUpdateFlow 更新）。
-- 已实际下载 latest 组件并通过摘要校验：yt-dlp 2026.12.12（hash 4ecf...）、Deno v2.9.9（hash efdeb...）、FFmpeg 8.1.1（hash 6f58...）；build-installer.ps1 先后以占位 payload 和真实组件 + 重建后的 Sookit.exe 成功编译安装器（最终约 108.6 MB，SHA-256 f75dbbcc...）。另用隔离数据目录直接运行 --sookit-update-helper，确认提权入口可达 MyGo Updater.Check（本机当前发布源最高 build.* 仍是旧发布、没有 MyGo 清单而返回 404 并写 failed 状态；未安装/改系统）。真机安装/UAC/卸载与真实 Release 更新端到端尚未验证。
-- 未做/风险：无 Authenticode 证书，UAC/SmartScreen 仍显示未知发布者；每次更新一次 UAC；真实 Program Files 安装、UAC helper 端到端、旧 HKCU 迁移提示和卸载复选框需人工在真机验证；MyGo 核心的签名更新 + helper 在 App.Run 前的 App.SetVersion/Enabled 行为已按源码核实，但尚未用真实发布更新做完整端到端。
+- 已实际下载 latest 组件并通过摘要校验：yt-dlp 2026.12.12（hash 4ecf...）、Deno v2.9.9（hash efdeb...）、FFmpeg 8.1.1（hash 6f58...）；build-installer.ps1 先后以占位 payload 和真实组件 + 重建后的 Sookit.exe 成功编译安装器（最终约 108.6 MB，包含旧 Inno 迁移版重编后的 SHA-256 为 a350c93a...）。另用隔离数据目录直接运行 --sookit-update-helper，确认提权入口可达 MyGo Updater.Check（本机当前发布源最高 build.* 仍是旧发布、没有 MyGo 清单而返回 404 并写 failed 状态；未安装/改系统）。真机安装/UAC/卸载与真实 Release 更新端到端尚未验证。
+- 未做/风险：无 Authenticode 证书，UAC/SmartScreen 仍显示未知发布者；每次更新一次 UAC；真实 Program Files 安装、UAC helper 端到端、旧 HKCU 迁移提示、旧 Inno 就地迁移/tools 保留/旧卸载项清理和卸载复选框需人工在真机验证；MyGo 核心的签名更新 + helper 在 App.Run 前的 App.SetVersion/Enabled 行为已按源码核实，但尚未用真实发布更新做完整端到端。
 - 不 push/tag/release；版本三处保持 build.261220.13 / 261220.13 / build.261220.13，未升版；旧仓 D:/VideoToolBox 只读；不碰真实用户数据。
 
 ## 相关文件
