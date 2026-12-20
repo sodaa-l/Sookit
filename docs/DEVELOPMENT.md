@@ -42,7 +42,7 @@ automation_e2e.go       仅 //go:build e2e：导入 MyGo plugins/automation 供�
 | `internal/update` | `IsNewer/IsSemver/IsDateVersion/AssetVersion/SetupAssetName`、发布检查、安装器下载+SHA-256、yt-dlp/Deno 更新 |
 | `internal/ui/kit` | 主题 token、原始图标、Card/Section/Alert/Field/Button 等 MyGo 原生控件封装 |
 | `internal/ui/shell` | `Host`/`Page`、待挂载投递队列 `pendingPost`、自绘标题栏、侧栏、页面保活与 Badge |
-| `internal/ui/pages/*` | `sniffpage`、`monitorpage`、`gifpage`、`toolspages`（burn/replace/extract）、`queuepage`、`settingspage`；稳定自动化 Key 与可注入依赖 |
+| `internal/ui/pages/*` | `sniffpage`、`monitorpage`、`gifpage`、`toolspages`（burn/replace/extract）、`queuepage`、`settingspage`；稳定自动化 Key 与可注入依赖。gifpage 选择区为原仓平铺缩略图+右上角圆形勾；queuepage 已完成页为原仓自适应缩略图网格+Popover 命令条，缩略图来源链见决策 95；嗅探页封面字节随下载任务写入 `metadata.cover_data` |
 | `browser-extension/` | 旧版 Chrome MV3 扩展（原样复制，含 popup/background/native 通信） |
 | `scripts/build-release.ps1` / `mygo.json` | 纯 Go 构建、MyGo NSIS、dist 便携目录/zip/安装器/哈希；见决策 82 |
 | `docs/decisions/` | 每条决策一文件：01–73 迁移旧行为参考，74 起新仓决策；索引在本文末尾 |
@@ -87,7 +87,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 ## 数据兼容、任务与错误处理（迁移自旧「metadata / 配置」约定）
 
 - **配置与用户数据**：JSON 原子写、读写锁；读取时保留未知键（包括旧 `QFluentWidgets` 段与数字 `UseNumber`）；普通配置损坏回退默认值，但**浏览器扩展开关损坏必须 fail-closed**（返回错误，不误开闸）。完成记录 `completed_tasks.json` 保持旧数组形状 `{task_id,task_type,title,output_path,metadata}`，`active_workspaces.json` 为路径数组。迁移测试不触碰真实数据目录。
-- **任务元数据**：`TaskSpec`/`TaskSnapshot` 的正式字段有 `TaskID/TaskType/Title/Status/OutputPath/OutputDir/Workspace/OutputFiles/Metadata/CoverURL/Channel/Duration`；`Metadata` 为新任务保留扩展字典（如 `out_dir/url/format_spec/cover_url/channel/duration/browser_action`），读取旧完成记录时兼容旧键（如 `filename/out/cover_data/input_video` 等，以 `internal/queue` 兼容实现和 `internal/ui/pages/queuepage` 为准）。不要从 worker goroutine 直接改队列/页面状态，统一经队列事件或 UI 投递。
+- **任务元数据**：`TaskSpec`/`TaskSnapshot` 的正式字段有 `TaskID/TaskType/Title/Status/OutputPath/OutputDir/Workspace/OutputFiles/Metadata/CoverURL/Channel/Duration`；`Metadata` 为新任务保留扩展字典（如 `out_dir/url/format_spec/cover_url/channel/duration/browser_action/cover_data/input_img/input_video`）。嗅探页封面加载成功后把同一轮原始图片字节放入 `cover_data`；完成记录缩略图在 `queuepage.ensureThumb` 按旧仓顺序加载（covers 缓存 → cover_data → input_img → input_video 抽帧回写缓存 → cover_url 下载；迟到封面可重试），解码/回写 UI 只在 UI 线程 `c.Post`。桌面 `app.Hooks.OpenFile` 以默认程序打开完成文件，`OpenFolder` 用于定位或文件夹任务。读取旧完成记录时兼容旧键（如 `filename/out/cover_data/input_video` 等，以 `internal/queue` 兼容实现和 `internal/ui/pages/queuepage` 为准）。不要从 worker goroutine 直接改队列/页面状态，统一经队列事件或 UI 投递。
 - **更新版本比较**见下节；**自更新策略**见决策 79（无签名密钥只检查并打开发布页，不静默安装；未接原生签名更新器，不伪造密钥）。
 - **UAC/提权**：`internal/update` 遇到不可写返回 `ErrNeedsElevation` 等明确错误，不静默跳过失败；人工后续见 MANUAL_FOLLOWUPS。
 - **错误与提示**：失败必须回传可理解的用户错误（含退出码/诊断尾部，但别截断到无信息）；提示文案用中文；页面级失败只通知所属任务/页面，不向无关页面广播（旧 InfoBar 按发起页过滤原则；MyGo 通知/Alert 在 `desktop.go`/`kit` 实现）。
@@ -109,13 +109,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 
 ## 版本号规范（旧 PyQt6 规则，决策 85）
 
-格式 `YYMMDD.N`：日期 + 当天递增序号（当天首个版本 N=1），例如 `261220.9`。**三处同步**：
+格式 `YYMMDD.N`：日期 + 当天递增序号（当天首个版本 N=1），例如 `261220.10`。**三处同步**：
 
 | 位置 | 形式 | 当前值 |
 |---|---|---|
-| `main.go` `appVersion`（窗口标题/设置页/托盘） | 带 `build.` 前缀：`build.YYMMDD.N` | `build.261220.9` |
-| `mygo.json` `version`（MyGo 打包/安装器元数据） | 不带前缀：`YYMMDD.N` | `261220.9` |
-| `internal/update/version.go` `DefaultCurrentVersion`（空 Current 的更新检查缺省） | 带 `build.` 前缀 | `build.261220.9` |
+| `main.go` `appVersion`（窗口标题/设置页/托盘） | 带 `build.` 前缀：`build.YYMMDD.N` | `build.261220.10` |
+| `mygo.json` `version`（MyGo 打包/安装器元数据） | 不带前缀：`YYMMDD.N` | `261220.10` |
+| `internal/update/version.go` `DefaultCurrentVersion`（空 Current 的更新检查缺省） | 带 `build.` 前缀 | `build.261220.10` |
 
 - 根包 `version_test.go` 强制校验三处同步、日期合法性、语义化/日期解析及更新资产名；`scripts/build-release.ps1` 构建前再次校验。升版时三处一起改并运行测试，禁止只改一处。
 - **Release tag**：必须带前缀 `build.YYMMDD.N`（与 `APP_VERSION` 一致）；纯数字 `YYMMDD.N` 会被旧比较规则视为语义化。
@@ -163,6 +163,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 | 90 | 默认视图原仓风格圆形对勾 | 移除「已选」文字徽标；卡片右侧 18 DIP 固定圆（未选中空心描边，选中强调色实心+白色勾），选中标题强调色；无障碍标签已选/未选中供测试，几何仍稳定 | [90-legacy-style-option-check.md](decisions/90-legacy-style-option-check.md) |
 | 89 | 嗅探默认视图卡片点击几何稳定 | 选中不再改边框宽度（固定 1px，只换强调色/浅底/徽标），标题行固定 22 DIP；回归测试逐项断言点击同排/跨组/重复点击后 6 张卡片 X/Y/W/H 与基线完全一致 | [89-stabilize-option-card-geometry.md](decisions/89-stabilize-option-card-geometry.md) |
 | 88 | 全站最小字号下限 13 DIP | 57 处 11/12 DIP 显式字号提高到 13 DIP，原 13+ 保留层级；主题基准固定 14 DIP；默认视图长规格最多两行换行+Tooltip；`TestFontFloor13DIP` 扫描源码与主题；逐页截图验证 | [88-minimum-font-size-13dip.md](decisions/88-minimum-font-size-13dip.md) |
+| 94 | 动图页选择区回归原仓 | 去掉独立卡片底色/描边/「✓ 已选」/meta 与计数徽标；240 DIP 固定宽平铺网格，228×135 圆角 8 封面 + 15 DIP 标题，选中仅显示右上角 22×22 主题色圆形对勾且标题变强调色；悬停半透明遮罩；操作行 96 DIP 全选 + 180 DIP 带图标主按钮；选择/全选作用域/计数/入队逻辑不变 | [94-gif-page-legacy-selection-ui.md](decisions/94-gif-page-legacy-selection-ui.md) |
+| 95 | 已完成页原仓缩略图网格、命令条与缩略图来源链 | 已完成列表改为 RepeatAutoFill(250–500) 自适应网格；卡片仅封面(16:9、MinHeight140、Contain、圆角8)+两行粗体标题+频道/时长单行 meta；封面点击 Popover 命令条（打开文件/文件夹/删除文件）；删除支持默认仅删记录与勾选同时删本地文件（批任务无确认），新增 Hooks.OpenFile；缩略图按 covers 缓存→cover_data→input_img→input_video 抽帧并回写缓存→cover_url 下载，迟到封面重试；嗅探成功封面写入 metadata.cover_data；与旧记录兼容 | [95-completed-page-legacy-thumbnail-grid.md](decisions/95-completed-page-legacy-thumbnail-grid.md) |
 | 旧 01–73 | 旧版行为决策（迁移参考） | 详见适用性矩阵；行为参考不等于当前实现已逐项对齐，具体以代码/交付说明为准 | [README.md](decisions/README.md) |
 
 ## 迁移说明

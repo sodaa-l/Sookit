@@ -2,6 +2,7 @@ package queuepage
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,7 +41,7 @@ func newHarness(t *testing.T) *harness {
 	return newHarnessAt(t, t.TempDir())
 }
 
-func newHarnessAt(t *testing.T, dir string) *harness {
+func newHarnessAt(t *testing.T, dir string, setup ...func(*Page)) *harness {
 	t.Helper()
 	m := queue.NewManager(queue.Options{
 		MaxConcurrent:        2,
@@ -51,6 +52,9 @@ func newHarnessAt(t *testing.T, dir string) *harness {
 	})
 	a := &app.App{Queue: m, Cfg: config.New(dir), Log: applog.Nop()}
 	p := New(a)
+	for _, fn := range setup {
+		fn(p)
+	}
 	h := &harness{t: t, dir: dir, m: m, app: a, p: p}
 	t.Cleanup(func() { _ = m.Close() })
 	tt := ui.NewTester(func() { p.View() }, 881, 640)
@@ -109,6 +113,13 @@ func (h *harness) click(label string) {
 	if err := h.tt.Click(label); err != nil {
 		h.t.Fatalf("click %q: %v; texts=%q", label, err, h.tt.Texts())
 	}
+}
+
+func absF32(v float32) float32 {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 func (h *harness) checkClean() {
@@ -291,8 +302,13 @@ func TestFailedTaskShowsErrorAndRemove(t *testing.T) {
 func TestCompletedTaskPersistRemoveKeepsFile(t *testing.T) {
 	h := newHarness(t)
 	var opened string
+	var openedFile string
 	h.app.Hooks.OpenFolder = func(path string) error {
 		opened = path
+		return nil
+	}
+	h.app.Hooks.OpenFile = func(path string) error {
+		openedFile = path
 		return nil
 	}
 	outDir := filepath.Join(h.dir, "dl")
@@ -322,10 +338,16 @@ func TestCompletedTaskPersistRemoveKeepsFile(t *testing.T) {
 
 	h.click("已完成")
 	h.waitText("完成任务")
-	h.waitText(outFile)
-	for _, want := range []string{"类型", "ffmpeg", "输出路径", "打开文件夹", "移除记录"} {
-		if !h.tt.HasText(want) {
+	// The polished legacy tile shows only the cover, title and metadata;
+	// type labels, paths, status badges and footer buttons are gone.
+	for _, want := range []string{"任务操作 完成任务", "完成任务"} {
+		if !h.tt.HasExactText(want) {
 			t.Errorf("completed card missing %q; texts=%q", want, h.tt.Texts())
+		}
+	}
+	for _, gone := range []string{outFile, "类型", "ffmpeg", "输出路径", "移除记录", "打开文件夹", "已完成任务"} {
+		if h.tt.HasExactText(gone) {
+			t.Errorf("completed card should not show %q; texts=%q", gone, h.tt.Texts())
 		}
 	}
 
@@ -342,12 +364,46 @@ func TestCompletedTaskPersistRemoveKeepsFile(t *testing.T) {
 		t.Errorf("unexpected completed_tasks.json: %s", data)
 	}
 
+	// Clicking the cover opens the legacy command bar.
+	h.click("任务操作 完成任务")
+	h.waitText("打开文件")
+	h.waitText("打开文件夹")
+	h.waitText("删除文件")
+	h.click("打开文件")
+	if openedFile != outFile {
+		t.Errorf("OpenFile got %q, want %q", openedFile, outFile)
+	}
+	h.waitFor("command bar closed after open file", func() bool { return !h.tt.HasText("删除文件") })
+
+	h.click("任务操作 完成任务")
 	h.click("打开文件夹")
 	if opened != outDir {
 		t.Errorf("OpenFolder got %q, want %q", opened, outDir)
 	}
+	h.waitFor("command bar closed after open folder", func() bool { return !h.tt.HasText("删除文件") })
 
-	h.click("移除记录")
+	// Delete file asks first; "同时删除本地文件" starts unchecked, and 取消
+	// keeps both the record and the file.
+	h.click("任务操作 完成任务")
+	h.click("删除文件")
+	h.waitText("确定要删除吗？")
+	if h.tt.Checked("同时删除本地文件") {
+		t.Errorf("同时删除本地文件 must start unchecked")
+	}
+	h.click("取消")
+	h.waitFor("delete confirmation dismissed", func() bool { return !h.tt.HasText("确定要删除吗？") })
+	if len(h.m.Completed()) != 1 {
+		t.Fatalf("取消 removed the completed record: %v", h.m.Completed())
+	}
+	if _, err := os.Stat(outFile); err != nil {
+		t.Errorf("取消 removed the output file: %v", err)
+	}
+
+	// Confirming with the checkbox still unchecked removes only the record.
+	h.click("任务操作 完成任务")
+	h.click("删除文件")
+	h.waitText("确定要删除吗？")
+	h.click("确定删除")
 	h.waitNoText("完成任务")
 	h.waitText("暂无已完成的任务")
 	if len(h.m.Completed()) != 0 {
@@ -376,7 +432,7 @@ func TestLoadedFixtureEnteredShowsNewestFirst(t *testing.T) {
     "task_type": "ytdlp",
     "title": "较早完成",
     "output_path": %q,
-    "metadata": {"out_dir": %q, "channel": "频道A"}
+    "metadata": {"out_dir": %q, "channel": "频道A", "duration": 217}
   },
   {
     "task_id": "22222222",
@@ -417,8 +473,25 @@ func TestLoadedFixtureEnteredShowsNewestFirst(t *testing.T) {
 	if newest < 0 || oldest < 0 || newest > oldest {
 		t.Errorf("completed cards should be newest first: newest=%d oldest=%d texts=%q", newest, oldest, texts)
 	}
-	if !h.tt.HasText(filepath.Join(dl, "new.gif")) {
-		t.Errorf("output path of loaded record not shown")
+	if h.tt.HasText(filepath.Join(dl, "new.gif")) || h.tt.HasText(filepath.Join(dl, "old.mp4")) {
+		t.Errorf("completed thumbnail tiles must not show output paths; texts=%q", h.tt.Texts())
+	}
+	for _, gone := range []string{"类型", "输出路径", "移除记录", "ytdlp", "ffmpeg"} {
+		if h.tt.HasExactText(gone) {
+			t.Errorf("completed thumbnail tile must not show %q", gone)
+		}
+	}
+	// Metadata line: legacy 4-space gap and HH:MM:SS duration.
+	if !h.tt.HasExactText("频道: 频道A    时长: 00:03:37") {
+		t.Errorf("legacy metadata line missing; texts=%q", h.tt.Texts())
+	}
+	newestCover, ok1 := h.tt.Find("任务操作 最新完成")
+	oldestCover, ok2 := h.tt.Find("任务操作 较早完成")
+	if !ok1 || !ok2 {
+		t.Fatalf("completed cover anchors missing: newest=%v oldest=%v", ok1, ok2)
+	}
+	if newestCover.X >= oldestCover.X || absF32(newestCover.Y-oldestCover.Y) > 1 {
+		t.Errorf("newest record should be the leftmost tile on the first row: newest=%+v oldest=%+v", newestCover, oldestCover)
 	}
 
 	// Refresh republishes the current snapshot without losing the view.
@@ -475,6 +548,9 @@ func TestCompletedThumbnails(t *testing.T) {
 	h.waitFor("corrupt cover marked failed", func() bool {
 		return h.p.thumbState["bbbbbbbb"] == "failed"
 	})
+	if _, ok := h.tt.Find("任务操作 有封面任务"); !ok {
+		t.Errorf("completed tile lost its clickable cover anchor")
+	}
 	h.tt.Advance(20 * time.Millisecond)
 	if _, ok := h.tt.Find("任务封面 坏封面任务"); ok {
 		t.Errorf("undecodable cover must not be shown")
@@ -485,6 +561,415 @@ func TestCompletedThumbnails(t *testing.T) {
 	// The other two cards are still intact after the failed decode.
 	if !h.tt.HasText("坏封面任务") || !h.tt.HasText("无封面任务") {
 		t.Errorf("cards disappeared after a bad cover")
+	}
+	h.checkClean()
+}
+
+// TestCompletedThumbnailSourcesAndLateCover covers the legacy cover loading
+// fallback chain on completed tiles (cache -> input_img -> input_video frame
+// extraction/cache -> cover_url download) and the late cover_url retry.
+func TestCompletedThumbnailSourcesAndLateCover(t *testing.T) {
+	dir := t.TempDir()
+	dl := filepath.Join(dir, "dl")
+	covers := filepath.Join(dir, "covers")
+	if err := os.MkdirAll(dl, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(covers, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 16, 9))
+	for y := 0; y < 9; y++ {
+		for x := 0; x < 16; x++ {
+			img.SetRGBA(x, y, color.RGBA{R: 180, G: 70, B: 40, A: 255})
+		}
+	}
+	var jpg bytes.Buffer
+	if err := jpeg.Encode(&jpg, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	coverBytes := jpg.Bytes()
+	if err := os.WriteFile(filepath.Join(covers, "eeeeee01.jpg"), coverBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inputImg := filepath.Join(dl, "input-img.jpg")
+	if err := os.WriteFile(inputImg, coverBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inputVideo := filepath.Join(dl, "input-video.mp4")
+	if err := os.WriteFile(inputVideo, []byte("placeholder video for frame hook"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	records := []map[string]any{
+		{"task_id": "eeeeee01", "task_type": "ytdlp", "title": "缓存封面", "output_path": filepath.Join(dl, "1.mp4"), "metadata": map[string]any{"out_dir": dl, "cover_url": "https://example.invalid/cached.jpg"}},
+		{"task_id": "eeeeee02", "task_type": "ffmpeg", "title": "输入图片", "output_path": filepath.Join(dl, "2.mkv"), "metadata": map[string]any{"out_dir": dl, "input_img": inputImg}},
+		{"task_id": "eeeeee03", "task_type": "ffmpeg", "title": "视频抽帧", "output_path": filepath.Join(dl, "3.mkv"), "metadata": map[string]any{"out_dir": dl, "input_video": inputVideo}},
+		{"task_id": "eeeeee04", "task_type": "gif", "title": "远程封面", "output_path": filepath.Join(dl, "4.gif"), "metadata": map[string]any{"out_dir": dl, "cover_url": "https://example.invalid/download.jpg"}},
+		{"task_id": "eeeeee05", "task_type": "ytdlp", "title": "无封面记录", "output_path": filepath.Join(dl, "5.mp4"), "metadata": map[string]any{"out_dir": dl}},
+	}
+	body, err := json.Marshal(records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "completed_tasks.json"), body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var extractCalls, downloadCalls []string
+	h := newHarnessAt(t, dir, func(p *Page) {
+		p.extractFrameFn = func(videoPath string) ([]byte, error) {
+			mu.Lock()
+			extractCalls = append(extractCalls, videoPath)
+			mu.Unlock()
+			return append([]byte(nil), coverBytes...), nil
+		}
+		p.downloadCoverFn = func(ctx context.Context, rawURL string) ([]byte, error) {
+			mu.Lock()
+			downloadCalls = append(downloadCalls, rawURL)
+			mu.Unlock()
+			return append([]byte(nil), coverBytes...), nil
+		}
+	})
+	h.p.Entered()
+	for _, title := range []string{"缓存封面", "输入图片", "视频抽帧", "远程封面"} {
+		h.waitFor("cover shown for "+title, func() bool {
+			_, ok := h.tt.Find("任务封面 " + title)
+			return ok
+		})
+	}
+	h.waitFor("source-less tile marked failed", func() bool {
+		// Runs after the four source tiles above; ensure ordering for sources.
+		return h.p.thumbState["eeeeee05"] == "failed"
+	})
+	if _, ok := h.tt.Find("任务封面 无封面记录"); ok {
+		t.Errorf("source-less completed tile must show the legacy glyph placeholder, not an image")
+	}
+	if r, ok := h.tt.Find("任务操作 无封面记录"); !ok || r.W < 238 || r.H < 140 {
+		t.Errorf("placeholder tile cover box missing or wrong size: %+v ok=%v", r, ok)
+	}
+	mu.Lock()
+	gotExtract := append([]string(nil), extractCalls...)
+	gotDownload := append([]string(nil), downloadCalls...)
+	mu.Unlock()
+	if len(gotExtract) != 1 || gotExtract[0] != inputVideo {
+		t.Errorf("input_video frame extraction calls=%v, want exactly [%s]", gotExtract, inputVideo)
+	}
+	if len(gotDownload) != 1 || gotDownload[0] != "https://example.invalid/download.jpg" {
+		t.Errorf("cover_url download calls=%v, want only the URL without a local source", gotDownload)
+	}
+	// Only an extracted frame is written back to the covers cache.
+	if b, err := os.ReadFile(filepath.Join(covers, "eeeeee03.jpg")); err != nil || !bytes.Equal(b, coverBytes) {
+		t.Errorf("extracted frame was not cached to covers/<task_id>.jpg: err=%v bytes=%d", err, len(b))
+	}
+	for _, id := range []string{"eeeeee02", "eeeeee04"} {
+		if _, err := os.Stat(filepath.Join(covers, id+".jpg")); !os.IsNotExist(err) {
+			t.Errorf("non-frame source %s should not create a cover cache file; stat err=%v", id, err)
+		}
+	}
+
+	// A cover_url arriving after the tile failed revives it via download.
+	if !h.m.UpdateCoverURL("eeeeee05", "https://example.invalid/late.jpg") {
+		t.Fatalf("UpdateCoverURL did not apply to completed record")
+	}
+	h.waitFor("late cover_url loads tile", func() bool {
+		_, ok := h.tt.Find("任务封面 无封面记录")
+		return ok
+	})
+	mu.Lock()
+	gotDownload = append([]string(nil), downloadCalls...)
+	mu.Unlock()
+	if len(gotDownload) != 2 || gotDownload[1] != "https://example.invalid/late.jpg" {
+		t.Errorf("late cover_url was not downloaded: calls=%v", gotDownload)
+	}
+	h.checkClean()
+}
+
+// TestCompletedGridMatchesLegacyLook locks the completed tab to the legacy
+// CompletedThumbnailCard grid: flat cover + bold title + channel/duration
+// caption, responsive 250..500 DIP columns with 16 DIP horizontal and 24 DIP
+// vertical gaps, and covers at max(140, width * 9 / 16).
+func TestCompletedGridMatchesLegacyLook(t *testing.T) {
+	dir := t.TempDir()
+	dl := filepath.Join(dir, "dl")
+	if err := os.MkdirAll(dl, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	records := []map[string]any{
+		{"task_id": "00000001", "task_type": "ytdlp", "title": "完成 1", "output_path": filepath.Join(dl, "1.mp4"), "metadata": map[string]any{"out_dir": dl, "channel": "频道一", "duration": 45}},
+		{"task_id": "00000002", "task_type": "gif", "title": "完成 2", "output_path": filepath.Join(dl, "2.gif"), "metadata": map[string]any{"out_dir": dl, "duration": 3723}},
+		{"task_id": "00000003", "task_type": "ffmpeg", "title": "完成 3", "output_path": filepath.Join(dl, "3.m4a"), "metadata": map[string]any{"out_dir": dl, "channel": "频道三", "duration": 65}},
+		{"task_id": "00000004", "task_type": "ytdlp", "title": "完成 4", "output_path": filepath.Join(dl, "4.mp4"), "metadata": map[string]any{"out_dir": dl}},
+		{"task_id": "00000005", "task_type": "ytdlp", "title": "完成 5", "output_path": filepath.Join(dl, "5.mp4"), "metadata": map[string]any{"out_dir": dl, "channel": "频道五", "duration": 217}},
+	}
+	body, err := json.Marshal(records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "completed_tasks.json"), body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessAt(t, dir)
+	h.tt.Resize(881, 900)
+	h.p.Entered()
+	h.waitText("完成 5")
+	h.tt.Advance(20 * time.Millisecond)
+
+	// Legacy meta: "频道: xxx    时长: HH:MM:SS", optional parts omitted.
+	for _, want := range []string{
+		"频道: 频道五    时长: 00:03:37",
+		"频道: 频道三    时长: 00:01:05",
+		"时长: 01:02:03",
+		"频道: 频道一    时长: 00:00:45",
+	} {
+		if !h.tt.HasExactText(want) {
+			t.Errorf("missing legacy metadata %q; texts=%q", want, h.tt.Texts())
+		}
+	}
+	for _, gone := range []string{"类型", "输出路径", "移除记录", "打开文件夹", "已完成任务", "ytdlp", "ffmpeg", filepath.Join(dl, "5.mp4")} {
+		if h.tt.HasExactText(gone) {
+			t.Errorf("completed grid should not show %q; texts=%q", gone, h.tt.Texts())
+		}
+	}
+	coverOf := func(title string) ui.Rect {
+		t.Helper()
+		r, ok := h.tt.Find("任务操作 " + title)
+		if !ok {
+			t.Fatalf("cover anchor for %q not found; texts=%q", title, h.tt.Texts())
+		}
+		return r
+	}
+	titleOf := func(title string) ui.Rect {
+		t.Helper()
+		r, ok := h.tt.Find(title)
+		if !ok {
+			t.Fatalf("title %q not found", title)
+		}
+		return r
+	}
+	checkCoverBox := func(title string, r ui.Rect) {
+		t.Helper()
+		if r.W < 238 || r.W > 488 {
+			t.Errorf("%s cover width=%.2f, want card 250..500 minus 12 DIP padding", title, r.W)
+		}
+		wantH := r.W * 9 / 16
+		if wantH < 140 {
+			wantH = 140
+		}
+		if absF32(r.H-wantH) > 1.25 {
+			t.Errorf("%s cover height=%.2f, want max(140, width*9/16)=%.2f", title, r.H, wantH)
+		}
+		titleRect := titleOf(title)
+		if absF32(titleRect.X-r.X) > 1 {
+			t.Errorf("%s title X=%.2f, want aligned with cover X=%.2f", title, titleRect.X, r.X)
+		}
+		if titleRect.Y < r.Y+r.H {
+			t.Errorf("%s title Y=%.2f overlaps cover bottom %.2f", title, titleRect.Y, r.Y+r.H)
+		}
+		if h.tt.HasExactText("已完成 " + title) {
+			t.Errorf("unexpected status badge on %s", title)
+		}
+	}
+
+	// At 881 wide the grid fits 3 columns: newest 5,4,3 on row one; 2,1 on row two.
+	c5, c4, c3 := coverOf("完成 5"), coverOf("完成 4"), coverOf("完成 3")
+	c2, c1 := coverOf("完成 2"), coverOf("完成 1")
+	for title, r := range map[string]ui.Rect{"完成 5": c5, "完成 4": c4, "完成 3": c3, "完成 2": c2, "完成 1": c1} {
+		checkCoverBox(title, r)
+	}
+	if absF32(c5.Y-c4.Y) > 1 || absF32(c4.Y-c3.Y) > 1 {
+		t.Errorf("first three newest tiles should share a row: %+v %+v %+v", c5, c4, c3)
+	}
+	// 16 DIP between grid tracks plus the tile's 6 DIP padding on each side.
+	if absF32(c4.X-(c5.X+c5.W+28)) > 1 || absF32(c3.X-(c4.X+c4.W+28)) > 1 {
+		t.Errorf("cover-to-cover column gap must be 28 DIP (16 tile gap + 2x6 padding): c5=%+v c4=%+v c3=%+v", c5, c4, c3)
+	}
+	if absF32(c4.W-c5.W) > 0.5 || absF32(c3.W-c5.W) > 0.5 {
+		t.Errorf("same-row tiles should have equal adaptive width: %+v %+v %+v", c5, c4, c3)
+	}
+	if absF32(c2.X-c5.X) > 1 || absF32(c1.X-c2.X-28-c2.W) > 1 {
+		t.Errorf("second row should wrap to the first column: c5=%+v c2=%+v c1=%+v", c5, c2, c1)
+	}
+	if c2.Y <= c5.Y+c5.H+24 {
+		t.Errorf("row gap should include the 24 DIP vertical spacing: c5=%+v c2=%+v", c5, c2)
+	}
+	if absF32(c1.Y-c2.Y) > 1 {
+		t.Errorf("cards 2 and 1 should share the second row: %+v %+v", c2, c1)
+	}
+	meta5, ok := h.tt.Find("频道: 频道五    时长: 00:03:37")
+	if !ok {
+		t.Fatalf("meta for 完成 5 not found")
+	}
+	t5 := titleOf("完成 5")
+	if meta5.Y < t5.Y+t5.H || absF32(meta5.X-c5.X) > 1 {
+		t.Errorf("meta should sit under the title at the tile's left edge: title=%+v meta=%+v cover=%+v", t5, meta5, c5)
+	}
+
+	// Narrow window: two columns, wider covers and aspect-driven height > 140.
+	h.tt.Resize(720, 900)
+	h.tt.Frame()
+	h.tt.Advance(20 * time.Millisecond)
+	n5, n4, n3 := coverOf("完成 5"), coverOf("完成 4"), coverOf("完成 3")
+	for title, r := range map[string]ui.Rect{"完成 5": n5, "完成 4": n4, "完成 3": n3} {
+		checkCoverBox(title, r)
+	}
+	if absF32(n5.Y-n4.Y) > 1 || absF32(n4.X-(n5.X+n5.W+28)) > 1 {
+		t.Errorf("720 wide should show two columns: %+v %+v", n5, n4)
+	}
+	if absF32(n3.X-n5.X) > 1 || n3.Y <= n5.Y+n5.H {
+		t.Errorf("third newest tile should wrap to row two at 720 wide: %+v %+v", n5, n3)
+	}
+	if n5.W <= c5.W || n5.H <= 140 {
+		t.Errorf("narrow columns should widen with aspect-driven height: before=%+v narrow=%+v", c5, n5)
+	}
+
+	// Wide window: five columns, all five tiles on one row.
+	h.tt.Resize(1440, 900)
+	h.tt.Frame()
+	h.tt.Advance(20 * time.Millisecond)
+	w5, w4, w3, w2, w1 := coverOf("完成 5"), coverOf("完成 4"), coverOf("完成 3"), coverOf("完成 2"), coverOf("完成 1")
+	for title, r := range map[string]ui.Rect{"完成 5": w5, "完成 4": w4, "完成 3": w3, "完成 2": w2, "完成 1": w1} {
+		checkCoverBox(title, r)
+	}
+	for _, r := range []ui.Rect{w4, w3, w2, w1} {
+		if absF32(r.Y-w5.Y) > 1 {
+			t.Errorf("1440 wide should show all five tiles on one row: %+v ... %+v", w5, r)
+		}
+	}
+	if absF32(w4.X-(w5.X+w5.W+28)) > 1 || w1.X+w1.W > 1440 {
+		t.Errorf("1440 wide columns/gap wrong: %+v %+v %+v %+v %+v", w5, w4, w3, w2, w1)
+	}
+	h.checkClean()
+}
+
+// TestCompletedDeleteCanDeleteDiskFileAndCoverCache exercises the legacy
+// confirmation checkbox: checked confirmation removes the output file, the
+// completed record and the cached cover.
+func TestCompletedDeleteCanDeleteDiskFileAndCoverCache(t *testing.T) {
+	h := newHarness(t)
+	outDir := filepath.Join(h.dir, "dl")
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(h.dir, "covers"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outFile := filepath.Join(outDir, "可删除.mp4")
+	snap, err := h.m.AddTask(queue.TaskSpec{
+		TaskType:  queue.TaskTypeYTDLP,
+		Title:     "可删除视频",
+		OutputDir: outDir,
+		Executor: func(ctx *queue.TaskContext) error {
+			if err := os.WriteFile(outFile, []byte("video-data"), 0o644); err != nil {
+				return err
+			}
+			ctx.SetOutputs([]string{outFile})
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.waitStatus(snap.TaskID, queue.TaskStatusCompleted)
+
+	img := image.NewRGBA(image.Rect(0, 0, 16, 9))
+	for y := 0; y < 9; y++ {
+		for x := 0; x < 16; x++ {
+			img.SetRGBA(x, y, color.RGBA{R: 20, G: 140, B: 120, A: 255})
+		}
+	}
+	var jpg bytes.Buffer
+	if err := jpeg.Encode(&jpg, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	coverPath := filepath.Join(h.dir, "covers", snap.TaskID+".jpg")
+	if err := os.WriteFile(coverPath, jpg.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	h.click("已完成")
+	h.waitText("可删除视频")
+	h.waitFor("cover decoded into tile", func() bool {
+		_, ok := h.tt.Find("任务封面 可删除视频")
+		return ok
+	})
+	h.click("任务操作 可删除视频")
+	h.click("删除文件")
+	h.waitText("确定要删除吗？")
+	if h.tt.Checked("同时删除本地文件") {
+		t.Fatalf("同时删除本地文件 must start unchecked")
+	}
+	h.click("同时删除本地文件")
+	h.waitFor("checkbox checked", func() bool { return h.tt.Checked("同时删除本地文件") })
+	h.click("确定删除")
+	h.waitNoText("可删除视频")
+	h.waitText("暂无已完成的任务")
+	if len(h.m.Completed()) != 0 {
+		t.Errorf("completed record still present: %v", h.m.Completed())
+	}
+	if _, err := os.Stat(outFile); !os.IsNotExist(err) {
+		t.Errorf("checked confirmation should delete the output file; stat err=%v", err)
+	}
+	if _, err := os.Stat(coverPath); !os.IsNotExist(err) {
+		t.Errorf("deleting the record should remove the cached cover; stat err=%v", err)
+	}
+	h.tt.Advance(20 * time.Millisecond)
+	if _, ok := h.tt.Find("任务封面 可删除视频"); ok {
+		t.Errorf("deleted tile cover still shown")
+	}
+	if _, ok := h.p.thumbState[snap.TaskID]; ok {
+		t.Errorf("in-memory thumbnail state not cleared")
+	}
+	h.checkClean()
+}
+
+// TestCompletedDeleteBatchCleansRecordOnly: a batch result (directory path)
+// is cleaned immediately with no confirmation and no disk deletion; only its
+// record and cached cover disappear.
+func TestCompletedDeleteBatchCleansRecordOnly(t *testing.T) {
+	dir := t.TempDir()
+	dl := filepath.Join(dir, "dl")
+	if err := os.MkdirAll(filepath.Join(dir, "covers"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dl, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	keep := filepath.Join(dl, "batch-result.gif")
+	if err := os.WriteFile(keep, []byte("GIF89a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	coverPath := filepath.Join(dir, "covers", "dddddddd.jpg")
+	if err := os.WriteFile(coverPath, []byte("not decoded here"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fixture := fmt.Sprintf("[{\"task_id\":\"dddddddd\",\"task_type\":\"gif\",\"title\":\"批量动图\",\"output_path\":%q,\"metadata\":{\"out_dir\":%q}}]", dl, dl)
+	if err := os.WriteFile(filepath.Join(dir, "completed_tasks.json"), []byte(fixture), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessAt(t, dir)
+	h.p.Entered()
+	h.waitText("批量动图")
+	h.click("任务操作 批量动图")
+	h.waitText("打开文件夹")
+	h.waitText("删除文件")
+	if h.tt.HasExactText("打开文件") {
+		t.Errorf("batch command bar must not offer 打开文件")
+	}
+	h.click("删除文件")
+	h.waitFor("batch record removed without dialog", func() bool {
+		return !h.tt.HasText("批量动图") && len(h.m.Completed()) == 0
+	})
+	if h.tt.HasExactText("确定要删除吗？") {
+		t.Errorf("batch deletion must not ask for confirmation")
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Errorf("batch deletion must not delete files inside the directory: %v", err)
+	}
+	if _, err := os.Stat(dl); err != nil {
+		t.Errorf("batch deletion removed the output directory: %v", err)
+	}
+	if _, err := os.Stat(coverPath); !os.IsNotExist(err) {
+		t.Errorf("batch deletion should remove cached cover; stat err=%v", err)
 	}
 	h.checkClean()
 }

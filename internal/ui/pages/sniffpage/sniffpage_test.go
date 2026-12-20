@@ -367,6 +367,10 @@ func TestTableViewSelectionAndViewPreference(t *testing.T) {
 	tt := env.mount(t)
 	sniffAndWait(t, env, tt, testVideoURL)
 	waitFor(t, tt, "sniff result", func() bool { return tt.HasText("测试视频") })
+	waitFor(t, tt, "cover loaded for task reuse", func() bool { return env.page.cover.Get() != nil })
+	if got := env.page.coverData; !bytes.Equal(got, env.png) {
+		t.Fatalf("page coverData = %d bytes, want loaded cover bytes (%d)", len(got), len(env.png))
+	}
 	if err := tt.Click("表格视图"); err != nil {
 		t.Fatalf("click table view: %v", err)
 	}
@@ -506,6 +510,9 @@ func TestDownloadEnqueuesYTDLPTask(t *testing.T) {
 	}
 	if md["cover_url"] != thumbs[0].URL {
 		t.Fatalf("metadata cover_url = %v, want %q", md["cover_url"], thumbs[0].URL)
+	}
+	if got, ok := md["cover_data"].([]byte); !ok || !bytes.Equal(got, env.png) {
+		t.Fatalf("metadata cover_data = %T %d bytes, want the current sniff cover bytes (%d)", md["cover_data"], len(got), len(env.png))
 	}
 	if got := count.Load(); got != 1 {
 		t.Fatalf("enqueue count = %d, want 1", got)

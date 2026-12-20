@@ -1,6 +1,6 @@
 # Sookit MyGo 重构交付说明（DELIVERY）
 
-> 版本：`build.261220.9`（应用内显示/APP_VERSION；打包元数据 `261220.9`；沿用旧版 `build.YYMMDD.rev` 规则，见决策 85）｜平台：Windows 10/11 x64｜框架：MyGo v1.0.0-beta.14 Native｜Go 1.27.5｜CGO_ENABLED=0
+> 版本：`build.261220.10`（应用内显示/APP_VERSION；打包元数据 `261220.10`；沿用旧版 `build.YYMMDD.rev` 规则，见决策 85）｜平台：Windows 10/11 x64｜框架：MyGo v1.0.0-beta.14 Native｜Go 1.27.5｜CGO_ENABLED=0
 > 本文件在最终验证后更新；实际二进制哈希与模块清单见发行包内 `build-info.txt`。
 
 ## 1. 交付物位置
@@ -9,9 +9,9 @@
 |---|---|
 | 源代码仓库 | `D:/project/sookit-mygo`，分支 `feat/mygo-native-rewrite`（本地提交，未 push） |
 | 旧仓库（严格只读，未改） | `D:/VideoToolBox` |
-| 便携目录（最终） | `D:/project/sookit-mygo/dist/Sookit-261220.9-windows-amd64/` |
-| 便携 zip | `D:/project/sookit-mygo/dist/Sookit-261220.9-windows-amd64.zip` |
-| 未签名安装器（开发/本地验证，不随仓库追踪） | 规范资产名 `dist/Sookit-Setup-261220.9.exe`（旧更新契约）；MyGo 原始输出 `build/windows-amd64/sookit-setup-261220.9-amd64.exe` |
+| 便携目录（最终） | `D:/project/sookit-mygo/dist/Sookit-261220.10-windows-amd64/` |
+| 便携 zip | `D:/project/sookit-mygo/dist/Sookit-261220.10-windows-amd64.zip` |
+| 未签名安装器（开发/本地验证，不随仓库追踪） | 规范资产名 `dist/Sookit-Setup-261220.10.exe`（旧更新契约）；MyGo 原始输出 `build/windows-amd64/sookit-setup-261220.10-amd64.exe` |
 | 构建元数据 | `dist/build-info.txt`（Go 版本、嵌入模块、SHA-256） |
 | 发布脚本 | `scripts/build-release.ps1`（可选 `-SkipTests`/`-SkipInstaller`） |
 | CI | `.github/workflows/ci.yml`（windows-latest：版本规则三处同步校验、CGO=0 测试、vet、mygo vet、依赖标记、许可/文档文件、纯 Go Release 构建、产物校验） |
@@ -33,13 +33,13 @@
 | 视频嗅探：输入/Enter/超时取消、封面回退、标题/格式、默认多列卡片与表格视图、互斥单选、扩展名预测、非标准组合确认、自定义格式 | 完成（internal/sniff + sniffpage） | 真实 yt-dlp 对本地直链嗅探 E2E；“已嗅探 · 1 个格式/标题 test/表格格式行”；YouTube 公网被本机反爬阻断，底层用单元/夹具测试覆盖；默认视图 5 档画质（2160P/1440P/1080P/720P/480P）末行固定列轨道测试：五卡同宽 262.0 DIP，720P/480P 对齐首行第 1/2 列，决策 93 |
 | 封面显示与旧仓版最终兜底：随窗口等比伸缩、有封面后外框=实际图片区域且无边框、圆角只裁图片、常规失败后缓存→落盘→yt-dlp | 完成（sniffpage/cover_fallback*.go） | 几何/像素断言：1131 宽占位 211.2×124.8、载入 16:9 后外框=图片 211.2×118.8、无边框、四角裁剪，1440 增至 268.9×151.3；旧仓三级链 + 同 URL 只试一次 + 新嗅探/App.Close 取消子进程树；默认落盘下载用 httptest 验证 UA/字节；真实公网 yt-dlp 防盗链链路受反爬限制未跑 |
 | 嗅探字幕：轨道/自动字幕/评论、语言/格式选择、进度、严格清单下载 | 完成（internal/subtitle + sniffpage） | 单测 86.9% 覆盖；真实公网字幕下载受反爬限制未跑 |
-| 嗅探下载：精确格式入队、真实 download.DownloadVideo、配置并发/aria2c、元数据/封面、防重入 | 完成 | 真实链路：嗅探 → 表格选 mp4 → 填入输出目录 → 任务入队 → 本地 `test.mp4` 43,151B → completed_tasks 记录 |
+| 嗅探下载：精确格式入队、真实 download.DownloadVideo、配置并发/aria2c、元数据/封面、防重入 | 完成 | 真实链路：嗅探 → 表格选 mp4 → 填入输出目录 → 任务入队 → 本地 `test.mp4` 43,151B → completed_tasks 记录；嗅探已加载的封面原始字节写入 `metadata.cover_data`（兜底成功同样复用），供已完成页离线显示 |
 | 直播/首映自动监控：YouTube 视频/频道/@handle、30/60s 轮询、is_upcoming 倒计时+立即开始、was_live/live 自动入队 bestvideo+bestaudio/best、防重复、状态/进度/移除取消、设置热更新、连续 3 次失败 | 完成（internal/sniff + monitorpage） | 17 项 UI 测试（注入时钟/检查函数）；未对真实公网直播跑整链路；差异：无旧封面加载/完成后自动封面下载，队列失败不自动重启轮询，未接浏览器直推 |
-| X 动图/视频解析：条目分类、选择、质量五档/自定义参数、封面、转 GIF 任务（不建 workspace） | 完成（internal/gifconv + gifpage） | 真实 gifconv 标准质量转换 2.886s → 1,299,179B、640×360/25fps/100 帧；核心 25 测试覆盖预设、预算、宽度/色数升级、取消杀进程、路径含中文/空格；UI 17 项测试注入 Fetch/Convert；未联网真实 X 解析 |
+| X 动图/视频解析：条目分类、选择、质量五档/自定义参数、封面、转 GIF 任务（不建 workspace） | 完成（internal/gifconv + gifpage） | 真实 gifconv 标准质量转换 2.886s → 1,299,179B、640×360/25fps/100 帧；核心 25 测试覆盖预设、预算、宽度/色数升级、取消杀进程、路径含中文/空格；UI 行为测试注入 Fetch/Convert；未联网真实 X 解析。选择区按旧仓重做（决策94）：240 DIP 平铺封面 228×135、无底板/描边/文字徽标/meta，选中显示封面右上角 22×22 圆形对勾并标题变色，三列网格/操作行 180 与 96 DIP 按钮几何断言通过 |
 | 字幕烧录：软编 libx265 slow crf18 / NVENC、`{base}_sub.mkv`、输出目录默认同视频、进度/取消/入队 | 完成（internal/media + toolspages） | 真实 E2E 两次：Lead srt+mp4 → `test_sub.mkv` 49,804B hevc/aac；QA → `qa_sub.mkv` 77,083B hevc/aac 640×360；NVENC 未在 NVIDIA GPU 上实测 |
 | 音频覆盖：直接 copy / 转 FLAC 48k s32 再封装、输出 `{base}_newaudio.mkv` | 完成（internal/media + toolspages） | QA 真实直接覆盖：`qa_newaudio.mkv` 287,033B，h264+pcm_s16le（3s 音频 -shortest → 3s/73 帧与旧参数一致）；FLAC 模式单测/ffmpeg 参数覆盖，真实 UI E2E 仅默认直接覆盖 |
 | 音频提取：`-vn -c:a copy` → `{base}.m4a` | 完成（internal/media + toolspages） | QA 真实：`qa.m4a` 36,560B，aac 48kHz 单声道 4s |
-| 任务队列：默认 3 并发、等待/运行/暂停/恢复/取消/完成/失败、移除记录、进度/速度/ETA/大小、进度解析（yt-dlp/HLS/aria2c/ffmpeg）、完成记录、workspace 隐藏临时目录、成功移出重名 _N/失败清理、启动只清登记项 | 完成（internal/queue + queuepage） | 队列测试用真实 PowerShell→ping 验证进程树、暂停恢复、取消；UI 测试异步取消；旧 completed_tasks.json/active_workspaces.json 形状兼容；PowerShell/自带 CLI 解析表驱动测试 |
+| 任务队列：默认 3 并发、等待/运行/暂停/恢复/取消/完成/失败、移除记录、进度/速度/ETA/大小、进度解析（yt-dlp/HLS/aria2c/ffmpeg）、完成记录、workspace 隐藏临时目录、成功移出重名 _N/失败清理、启动只清登记项 | 完成（internal/queue + queuepage） | 队列测试用真实 PowerShell→ping 验证进程树、暂停恢复、取消；UI 测试异步取消；旧 completed_tasks.json/active_workspaces.json 形状兼容；PowerShell/自带 CLI 解析表驱动测试。已完成页按旧仓重做（决策95）：自适应缩略图网格（卡片只留封面/两行标题/频道+时长 meta，占位灰底 VIDEO/MUSIC 图标），点击封面 Popover 命令条（打开文件/打开文件夹/删除文件），普通任务删除确认且默认不删本地文件，勾选后删输出文件；批任务/目录记录清理不删目录；缩略图链 covers 缓存→cover_data→input_img→input_video 抽帧回写缓存→cover_url 下载，迟到封面重试；UI 几何/删除/来源/迟到封面包测试通过 |
 | 关闭行为：隐藏到托盘/直接退出（有活跃任务先确认）；托盘菜单显示/退出；单实例；–silent | 完成（root desktop/main） | 实测 Release 隐藏启动、第二实例 0s 返回 0；关闭确认现在覆盖 RUNNING+WAITING；task_complete_action 1 可取消定时器；动作 2 结束后弹关机确认并 `shutdown /s /t 20`（未实际执行关机测试）；托盘左键在 MyGo 显示菜单而非双击切换（差异已记） |
 | 系统通知：任务完成/失败/浏览器下载开始/浏览器封面下载完成（开关+仅窗口非焦点） | 完成 | 设置开关默认开；MyGo 原生通知无自定义按钮（点击打开队列/文件夹），与旧 Fluent 通知样式不同；测试未在真机通知中心逐个点验 |
 | 设置：开机自启(HKCU Run, --silent)、关闭行为、任务完成动作、通知、浏览器扩展总闸/诊断/修复/安装引导、yt-dlp/Deno 版本与更新、下载分片/aria2c 连接与缺失保留、外观主题/强调色、检查 Sookit 更新 | 完成（settingspage + config/proc/autostart/update/browser） | 27 项 UI 测试（-count=3 稳定）；开机自启只在 scratch 注册表键测试；真实 UI 只读验证+截图；检查更新为无签名降级（只提示/打开 Release）；yt-dlp/Deno 下载工具已实现但未在 E2E 真下载；UAC 提权仅返回 ErrNeedsElevation 并提示 |
@@ -52,6 +52,7 @@
 - **纯 Go 分层**：领域包不依赖 UI；`internal/proc` 统一隐藏窗口、合并输出、进程组、`taskkill /T /F` 树终止、NtSuspend/NtResume 暂停（仅主 PID，旧限制一致）；核心不引 SQLite（沿用 JSON 配置/状态），零 cgo、零 ui.WebView、无 Bun/Python 运行时。
 - **MyGo Native UI**：应用壳 `internal/ui/shell` + 设计套件 `internal/ui/kit`（MyGo 真实控件，自定义调色板/字体/圆角/微阴影，亮暗两套）；8 页在启动时挂载并隐藏保活，切换不丢状态；每页移除了日志面板（日志仅内部/队列诊断），使用稳定 Key 驱动 `ui.NewTester` 无头测试与 `mygo-automation` E2E。
 - **一体化自定义标题栏（用户反馈）**：`WindowOptions.TitleBarStyle=TitleBarHidden`、`TitleBarHeight=44`、`BackgroundColor=light-dark(#F1F5F4,#0F1315)`；`shell.titleBar` 自绘 44px 顶栏（原始 Sookit 图标 24px + Sookit + 音视频工具箱 + 版本），`DragWindow` 支持拖动/双击最大化，`c.TitleBar()` 动态读取系统按钮占位并在右侧留白；侧栏品牌区合并进顶栏。`mygo.Theme.SetSource` 启动读持久化 ThemeMode，设置页切换时通过 `app.Hooks.SetThemeSource` 同步，原生最小化/最大化/关闭按钮与托盘菜单跟随应用内深浅主题。
+- **原仓风格 UI 回归（决策 94/95）**：动图选择区去掉现代卡片底板/描边/文字徽标/额外计数徽标/meta，改为 240 DIP 固定宽无边框平铺网格（228×135 圆角封面 + 15 DIP 标题），选中只显示封面内右上角 22×22 主题色圆形对勾（悬停半透明遮罩），操作行计数左置、96 DIP 全选 + 180 DIP 带下载图标主按钮；整卡点击与选择/全选作用域不变。已完成页由纵向列表卡改为旧仓 CompletedThumbnailCard 风格自适应缩略图网格（RepeatAutoFill 250–500，卡片仅 16:9 封面/2 行粗体标题/频道·时长单行 meta）；封面点击弹 MyGo Popover 命令条，新增 `app.Hooks.OpenFile`（rundll32 以默认程序打开）与 `OpenFolder`；删除按旧流程支持仅删记录（默认）或勾选「同时删除本地文件」，并清理 covers 缓存与 UI 缩略图状态。真实缩略图来源链在后台 goroutine 顺序尝试缓存→`cover_data`→`input_img`→`input_video` 抽帧（成功后回写缓存）→`cover_url` HTTP 下载，迟到封面 URL 可重试；嗅探页常规/兜底成功封面均保存原始字节并随入队写 `metadata.cover_data`。完成卡片解码/发布仍只在 UI 线程，View cleanup 取消后台 context。
 - **线程与生命周期**：所有外部进程/磁盘/网络在 goroutine；UI 回写走 `ui.Context.Post` / `Host.Post`；挂载前来自后台的 Host.Post 进入 pendingPost 队列，首次 bind 时经 Context.Post 投递（绝不在调用者内联）；浏览器 activate 异步回 UI 线程，download_cover 立即返回并后台下载，bgCtx 关闭时取消。退出：UI 线程只置 quitting、取消自动定时器并记日志，后台 goroutine 顺序执行 closeBrowserBridge（Close 等短 handler 结束；bgCtx 取消封面任务）→ Queue.CancelAll(true)（杀进程树/清 workspace）→ App.Quit；App.Quit 完成后 OnQuit/App.Close 在主线程关闭队列与日志；App.AddCleanup 按逆序执行页面清理，嗅探页 Stop 取消嗅探与旧仓版封面兜底的 yt-dlp（context 取消触发进程树终止），新嗅探也会取消上一轮兜底并丢弃过期结果。Running/Waiting/Paused 任务触发关闭确认，FAILED 卡片不触发；动作 2 关机确认返回后复检设置/任务/ quitting 并使用 SystemRoot\System32\shutdown.exe。
 - **健壮化（审计修复）**：配置读取锁内快照、JSON 尾随内容判损坏 fail-closed；设置工具探测统一 20s 超时+25s 恢复刷新；YouTube HTML 回退带 ctx/4MiB 上限/状态检查；GIF 帧分析进程支持 ctx 取消并杀树（最多 5s 等退出）；自动退出 2s 定时器可取消并复检设置/队列；队列工作区仅清理绝对路径+合法 ULID，封面 task_id 限制单文件名；队列取消移出 UI 线程；applog Close 后不再重开文件；队列封面使用 App.CoverDir 与写入目录一致。详见 docs/audit-fixes.md 与 docs/audit-report-round2.md。
 - **更新策略**：旧 Inno/updater.exe 协议不沿用；新版本检查保留，无签名密钥时不下载安装自更新，仅提示并打开 Release 页面；组件下载（yt-dlp/Deno，含 zip-slip/sha 校验）继续可用。
@@ -60,13 +61,14 @@
 
 | 验证 | 结果 |
 |---|---|
-| 纯 Go 全量测试 `CGO_ENABLED=0 go test -count=1 ./...` | 通过（所有包 ok；本轮新增 `cover_fallback_test.go`、`cover_ui_test.go`、`internal/app/cleanup_test.go` 覆盖旧仓三级兜底、默认落盘下载 httptest、魔数格式、响应式几何/像素裁剪/边框、同 URL 只试一次与取消清理；一次并发重负载下 proc 取消超时断言偶发失败，单独及全量复跑均通过） |
+| 纯 Go 全量测试 `CGO_ENABLED=0 go test -count=1 ./...` | 通过（.10 最终源码全量所有包 ok，含 root/app/applog/autostart/browser/config/download/gifconv/media/paths/proc/queue/sniff/subtitle/kit/六个页面/shell/update，共 24 个测试包，无 cgo；历史新增 `cover_fallback_test.go`、`cover_ui_test.go`、`internal/app/cleanup_test.go` 覆盖旧仓三级兜底、默认落盘下载 httptest、魔数格式、响应式几何/像素裁剪/边框、同 URL 只试一次与取消清理；重负载下 proc/download 取消超时断言曾偶发一次，单独及多次全量复跑通过） |
 | `go vet ./...`、`go tool mygo vet ./...` | 通过（无输出） |
 | 隐藏自动化 E2E（Lead） | 真实 yt-dlp 本地 HTTP 直链嗅探 → 表格选择 → 下载 mp4 43,151B；真实字幕烧录 → mkv 49,804B；均落盘 completed_tasks |
 | QA 独立 E2E（docs/qa-e2e-report.md） | 8 项通过/0 失败：隐藏启动+8 导航、字幕烧录、音频覆盖、音频提取、队列只读、设置只读、gifconv 真实转换、清理；3 条 ffmpeg 记录与产物齐全；未验证 5 项列于报告 |
-| Release 打包（.9） | 干净提交 `3ba1737` 重建（`go tool mygo build` 28.9s，含 NSIS 3.13）；vcs.modified=false；产出 Sookit.exe 17,373,696B、host 3,655,680B、extension、图标、NSIS 安装器与 dist 便携目录/zip；SHA-256 见 `dist/build-info.txt` |
+| Release 打包（.10） | 由 scripts/build-release.ps1 -SkipTests 在干净提交重建（含 NSIS 3.13，脚本先运行版本三处同步校验并重建 host）；vcs.modified=false；产出 Sookit.exe、host、extension、图标、NSIS 安装器与 dist 便携目录/zip；精确字节/SHA-256 见 `dist/build-info.txt` 与第 6 节 |
 | Release 烟测 | 最终 dist 便携目录内隐藏启动成功；自动写 `com.sookit.browser.json`（指向同目录 host；烟测后已移除，zip 不含）；log 监听命名管道；IPC status/activate(1ms)/status/download_best/parse_gif 回执符合预期；对已 activate 的窗口发送 WM_CLOSE 后 8 秒内优雅退出（日志“退出请求：取消全部任务 / Sookit 退出”，进程 exit 0）；单实例第二实例 0s 退出；go version -m 仅纯 Go 模块，无 automation/WebView/WebView2/updater 标记 |
 | 逐页视觉自检（用户要求） | Lead 逐页截图并查看：嗅探/直播监控/动图/字幕烧录/音频覆盖/音频提取/队列（空态+完成卡片）/设置；去日志、统一页头、圆角卡片、徽标/分段/开关等；另截深色+道奇蓝主题；标题栏融合后截亮/暗两套确认。截图位于 .tmp/shot-*.png（不随 Release 分发） |
+| 本轮 UI 回归（决策 94/95，.10） | 动图页新增 `TestGifSelectionMatchesLegacyCardLook`（881×900 五张卡：封面 228×135、徽标 22×22 精确位置、三列间距、按钮 180/96、点击切换徽标且矩形不变）；队列页新增 `TestCompletedGridMatchesLegacyLook`（720/881/1440 三档宽度 2/3/5 列、封面比例与最小高、meta 空格格式）、`TestCompletedDeleteCanDeleteDiskFileAndCoverCache`、`TestCompletedDeleteBatchCleansRecordOnly`、`TestCompletedThumbnailSourcesAndLateCover`（五级来源、仅抽帧回写缓存、迟到 URL 重试），并更新旧完成/删除/缩略图测试；嗅探 `TestDownloadEnqueuesYTDLPTask` 断言 `coverData` 与 `metadata.cover_data` 字节一致；三个页面包全绿 |
 | 独立审计 | Round 1：高 2/中 12/低 8；Round 2 复核确认原高/中已修，但发现 2 项残余中危（R2-1 挂载前 Host.Post 内联；R2-2 退出取消清理仍在 UI 线程）与若干低危；已全部修复 R2-1/R2-2 及 R2-3/4/7（pendingPost 队列+bind 投递、退出清理后台化、关机复检、pendingTaskCount 排除 FAILED、标题栏 b.Left）；新增 post_mount/pending_tasks 等回归测试；Round 3 聚焦复核结论：高危 0 / 中危 0，无新发现（docs/audit-report-round3.md）；残余低危（系统直接退出路径主线程 Queue.Close、动作 2 极窄 TOCTOU、pendingPost 非严格 FIFO、桌面生命周期无真机自动化为人工烟测）已记录。详见 docs/audit-fixes.md |
 
 ## 6. 实测体积与运行时（当前 Windows amd64）
@@ -76,9 +78,9 @@
 | Sookit.exe（Release，无 e2e） | 16.57 MiB（17,373,696 bytes；精确哈希见发行包 build-info.txt） |
 | sookit-native-host.exe（stripped） | ≈3.5 MiB（约 3.66 MB） |
 | browser-extension/ | 108 KiB（原样） |
-| Sookit-Setup-261220.9.exe（dist 规范名；raw: sookit-setup-261220.9-amd64.exe） | ≈6.80 MiB（未签名；内嵌构建时间戳使字节数随构建略变，精确字节/哈希见 build-info.txt） |
-| 便携目录 Sookit-261220.9-windows-amd64/ | ≈20.85 MiB（含许可/文档/图标） |
-| 便携 zip Sookit-261220.9-windows-amd64.zip | ≈8.89 MiB |
+| Sookit-Setup-261220.10.exe（dist 规范名；raw: sookit-setup-261220.10-amd64.exe） | ≈6.80 MiB（未签名；内嵌构建时间戳使字节数随构建略变，精确字节/哈希见 build-info.txt） |
+| 便携目录 Sookit-261220.10-windows-amd64/ | ≈20.85 MiB（含许可/文档/图标） |
+| 便携 zip Sookit-261220.10-windows-amd64.zip | ≈8.89 MiB |
 | 构建信息/SHA-256 | dist/build-info.txt |
 | 运行时依赖 | Go 标准库 + MyGo（纯 Go）；无 Node/Bun/Python/.NET/WebView2 必需；外部 FFmpeg/yt-dlp 等按功能调用 |
 
@@ -93,9 +95,10 @@
 7. **gifconv 算法细节**：Go 中位切/MAE 为近似 Pillow 的实现，起始色数/MAE 边界可能略异；预设与预算/升级/取消/原子替换均已真实验证；BEST/CUSTOM 直接编码。
 8. **无 -race 检测**：环境无 gcc/cgo，不能运行 Go race detector；通过锁语义审查与并发读写功能测试（config/queue 等）缓解。
 9. **仅 Windows 桌面**：Windows 专有注册表/命名管道/进程树/tray；非 Windows 不在此次范围。安装器为 MyGo NSIS 未签名开发版，未在该机器实际安装（避免修改系统）；推荐便携目录。若安装到只读目录，首启写 manifest 可能失败，需管理员或改用可写目录/手动注册（MANUAL_FOLLOWUPS）。
-10. **上游 beta.14**：Window.SetWindowButtonsTheme 已具备；隐藏标题栏的系统按钮由 MyGo 子窗口绘制（自动化截图仅捕获客户区，按钮在屏幕实际可见）。版本已按旧规则对齐（决策 85）：应用内/窗口/标签 `build.261220.9`，mygo.json `261220.9`，internal/update 默认 `build.261220.9`；Release tag 使用 `build.YYMMDD.rev`，发布资产名 `Sookit-Setup-YYMMDD.rev.exe`。
+10. **上游 beta.14**：Window.SetWindowButtonsTheme 已具备；隐藏标题栏的系统按钮由 MyGo 子窗口绘制（自动化截图仅捕获客户区，按钮在屏幕实际可见）。版本已按旧规则对齐（决策 85）：应用内/窗口/标签 `build.261220.10`，mygo.json `261220.10`，internal/update 默认 `build.261220.10`；Release tag 使用 `build.YYMMDD.rev`，发布资产名 `Sookit-Setup-YYMMDD.rev.exe`。
 11. **低风险未完全处理项**：暂停仅挂起主 PID（旧版一致）；封面兜底已支持新嗅探/App.Close 取消并杀 yt-dlp 进程树，但常规缩略图 HTTP 请求使用独立 goroutine + 15s 超时且仅按代次丢弃结果，App.Close 不等其结束；sniffpage 无卸载生命周期（页面常驻）；更新安装器未来如需自动安装必须内置哈希/签名与名称清洗（当前未接自动安装）；部分低风险已修：taskkill 绝对路径、applog Close 后不重开、关闭确认含等待任务、输出路径防覆盖输入、主题色/打开链接校验。详见 docs/audit-fixes.md 与 Round 2。
 12. **封面兜底格式边界**：可解码能力以 MyGo `ui.DecodeBitmap`（PNG/JPEG/GIF）为准；旧 Qt `QImage` 额外支持的 WEBP 等在 Go 版会按魔数报 `yt-dlp 产物无法解码（WEBP）` 并保持占位，不做静默降级。旧仓兜底链路的真实公网 yt-dlp 防盗链分支未在反爬环境实测，已由注入测试与默认落盘 httptest 覆盖。
+13. **已完成缩略图加载边界（决策 95）**：真实视频抽帧复用 `media.ExtractVideoFrame`（按旧仓取 30% 时长位置、30 秒硬超时）；页面关闭后只取消页面 context 并丢弃迟到回写，正在运行的 ffmpeg 抽帧不由页面 context 中断（最多 30 秒自行结束）。远程 `cover_url` 在内存中下载（10 秒超时，UA Mozilla/5.0），不写缓存；仅 input_video 抽帧成功结果写回 `covers/<task_id>.jpg`。初始可解码性筛选按 PNG/JPEG/GIF（与 ui.DecodeBitmap 一致），WebP/AVIF 等远程封面会回落灰底 VIDEO/MUSIC 占位。删除本地文件仅针对解析到存在的普通文件；批任务/目录记录只清理记录和封面缓存，不递归删除目录。旧已完成记录如仅有 `out`/`output` 键也按旧解析顺序定位文件。
 
 ## 8. 质量门禁结论
 

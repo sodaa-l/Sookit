@@ -119,6 +119,10 @@ type Page struct {
 	coverChoice  *ui.Signal[string]
 	coverSaving  *ui.Signal[bool]
 	coverThumbs  []sniff.Thumbnail
+	// coverData keeps the raw bytes of the currently displayed cover (regular
+	// load or final fallback) so a download enqueued from this sniff can carry
+	// metadata["cover_data"] to the completed-task thumbnail cache.
+	coverData []byte
 
 	outDir     *ui.Signal[string]
 	browsing   *ui.Signal[bool]

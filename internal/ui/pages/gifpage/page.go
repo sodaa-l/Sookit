@@ -44,6 +44,9 @@ const (
 
 	cardWidth   = 240.0
 	coverHeight = 135.0
+	coverCorner = 8.0
+	checkSize   = 22.0
+	checkInset  = 10.0
 )
 
 // qualityOptions are the labels of the quality Select, in display order.
@@ -125,7 +128,6 @@ type Page struct {
 	cards       *ui.Signal[[]*gifCard]
 	selHint     *ui.Signal[string]
 	toggleLabel *ui.Signal[string]
-	doneCount   *ui.Signal[string]
 	canDownload *ui.Signal[bool]
 	hasCards    *ui.Signal[bool]
 	alertText   *ui.Signal[string]
@@ -185,7 +187,6 @@ func New(a *app.App) *Page {
 	p.cards = ui.NewSignalFunc([]*gifCard(nil), nil)
 	p.selHint = ui.NewSignal("")
 	p.toggleLabel = ui.NewSignal("全选动图")
-	p.doneCount = ui.NewSignal("")
 	p.canDownload = ui.NewSignal(false)
 	p.hasCards = ui.NewSignal(false)
 	p.alertText = ui.NewSignal("")
@@ -321,24 +322,25 @@ func (p *Page) actionsView() {
 	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 		ui.Text(p.selHint).
 			Key("gif-selection-hint").
-			Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-		ui.Show(func() bool { return p.hasCards.Get() }, func() {
-			ui.Badge(p.doneCount).Key("gif-done-count").Style(
-				s.Padding(2, 9), s.Radius(999), s.NoShrink(true),
-				s.Background(s.Palette.Accent.Alpha(0.12)), s.TextColor(s.Palette.Accent),
-				s.FontSize(13), s.FontWeight(s.Semibold),
-			)
-		})
+			Style(s.FontSize(15), s.TextColor(s.Palette.Text), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
 		ui.Button(p.toggleLabel).
 			Key("gif-select-toggle").
 			Disabled(func() bool { return !p.hasCards.Get() }).
 			OnClick(p.toggleAll).
 			Style(s.Width(96), s.NoShrink(true))
-		ui.PrimaryButton("下载并转 GIF").
+		ui.PrimaryButton("").
 			Key("gif-download").
+			Label("下载并转 GIF").
 			Disabled(func() bool { return p.submitting.Get() || !p.canDownload.Get() }).
 			OnClick(p.startDownload).
-			Style(s.Width(150), s.NoShrink(true))
+			Style(s.Width(180), s.NoShrink(true), s.Gap(8)).Children(func() {
+			ui.Icon(kit.Get("download")).Style(
+				s.Width(16), s.Height(16), s.NoShrink(true), s.TextColor(s.Palette.AccentText),
+			)
+			ui.Text("下载并转 GIF").Style(
+				s.FontSize(14), s.FontWeight(s.Medium), s.NoWrap(true), s.TextColor(s.Palette.AccentText),
+			)
+		})
 	})
 }
 
@@ -360,9 +362,15 @@ func (p *Page) contentView() {
 		}, func() {
 			ui.ScrollView().Style(
 				s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
-				s.Padding(2, 4, 8), s.Overflow(s.Scroll),
+				s.Padding(0), s.Overflow(s.Scroll),
 			).Key("gif-cards").Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Wrap(true), s.Align(s.Start)).Children(func() {
+				// Legacy AdaptiveFlowLayout with min = max = 240 and 16 DIP
+				// gutters: fixed-width thumbnail cards flow left to right.
+				ui.Box().Style(
+					s.Width(s.Fill), s.Padding(4),
+					s.Columns(s.RepeatAutoFill(s.Fixed(cardWidth))),
+					s.GapX(16), s.GapY(16), s.AlignContent(s.Start),
+				).Children(func() {
 					ui.For(p.cards, func(c *gifCard) int { return c.item.Index }, p.cardView)
 				})
 			})
@@ -397,20 +405,17 @@ func (p *Page) emptyView() {
 }
 
 func (p *Page) cardView(c *gifCard) {
+	// Mirrors the legacy GifItemCard: a flat, borderless 240 DIP tile with
+	// only the rounded 16:9-ish cover and a plain caption underneath. Selection
+	// is shown by the accent circular check badge on the cover (no tinted
+	// card, border, "已选" caption or duration meta line).
 	ui.Column().Style(
-		s.Width(cardWidth), s.NoShrink(true), s.Padding(8), s.Gap(7), s.Radius(10),
-		s.BorderWidth(2),
-		s.Dynamic(func() s.Attr {
-			if c.checked.Get() {
-				return s.Of(s.Background(s.Palette.Accent.Alpha(0.10)), s.BorderColor(s.Palette.Accent))
-			}
-			return s.Of(s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border))
-		}),
+		s.Width(cardWidth), s.NoShrink(true), s.Padding(6), s.Gap(6),
 	).Key(fmt.Sprintf("gif-card-%d", c.item.Index)).OnClick(func() { p.toggleCard(c) }).Children(func() {
 		ui.Box().Style(
-			s.Width(s.Fill), s.Height(coverHeight), s.Radius(6), s.Overflow(s.Clip),
+			s.Width(s.Fill), s.Height(coverHeight), s.Radius(coverCorner), s.Overflow(s.Clip),
 			s.Background(s.Palette.Background), s.Align(s.Center), s.Justify(s.Center),
-		).Children(func() {
+		).Key(fmt.Sprintf("gif-cover-%d", c.item.Index)).Label("动图封面 " + c.title()).Children(func() {
 			ui.Show(func() bool { return c.cover.Get() != nil }, func() {
 				ui.Image(c.cover).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
 			}, func() {
@@ -419,21 +424,40 @@ func (p *Page) cardView(c *gifCard) {
 					s.Padding(0, 8), s.SingleLine(true),
 				)
 			})
-		})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Text(c.title()).Style(
-				s.FontSize(13), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0), s.SingleLine(true),
+			// Legacy hover feedback: the cover dims slightly under the pointer
+			// without tinting selected cards.
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+				s.Radius(coverCorner), s.Background(s.Transparent),
+				s.Hover(s.Background(s.RGBA(0, 0, 0, 0.157))),
 			)
-			ui.Text(func() string {
+			// Selected marker: theme-colored circle, upper-right, 10 DIP inset.
+			// Check and hairline ring follow AccentText so the contrast holds in
+			// both light and dark themes.
+			ui.Show(func() bool { return c.checked.Get() }, func() {
+				ui.Box().Style(
+					s.Position(s.Absolute), s.Top(checkInset), s.Right(checkInset),
+					s.Width(checkSize), s.Height(checkSize), s.Radius(999), s.NoShrink(true),
+					s.Background(s.Palette.Accent),
+					s.BorderWidth(1), s.BorderColor(s.Palette.AccentText.Alpha(0.55)),
+					s.Align(s.Center), s.Justify(s.Center),
+				).Key(fmt.Sprintf("gif-card-check-%d", c.item.Index)).
+					Label("已选: " + c.title()).Children(func() {
+					ui.Icon(kit.Get("check")).Style(
+						s.Width(14), s.Height(14), s.TextColor(s.Palette.AccentText), s.NoShrink(true),
+					)
+				})
+			})
+		})
+		ui.Text(c.title()).Style(
+			s.FontSize(15), s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"),
+			s.Dynamic(func() s.Attr {
 				if c.checked.Get() {
-					return "✓ 已选"
+					return s.TextColor(s.Palette.Accent)
 				}
-				return ""
-			}).Key(fmt.Sprintf("gif-card-state-%d", c.item.Index)).Style(
-				s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent), s.NoShrink(true),
-			)
-		})
-		ui.Text(c.meta()).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+				return s.TextColor(s.Palette.Text)
+			}),
+		)
 	})
 }
 

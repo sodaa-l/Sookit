@@ -186,6 +186,7 @@ func (p *Page) maybeStartCoverFallback(gen uint64) {
 			}
 			p.cover.Set(bmp)
 			p.coverFailed.Set(false)
+			p.coverData = append([]byte(nil), res.Data...)
 			p.appendLog("封面兜底成功: " + res.Message)
 		})
 	}()

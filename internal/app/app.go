@@ -22,8 +22,10 @@ import (
 // installs them before the window view runs; tests may leave them nil.
 type Hooks struct {
 	// Notify shows a system notification (already gated by user settings).
-	Notify     func(title, body string, onClick func())
-	OpenURL    func(url string) error
+	Notify  func(title, body string, onClick func())
+	OpenURL func(url string) error
+	// OpenFile opens an existing local file with its associated desktop app.
+	OpenFile   func(path string) error
 	OpenFolder func(path string) error
 	ShowWindow func()
 	Quit       func()

@@ -453,7 +453,6 @@ func (p *Page) refreshSelection() {
 		p.canDownload.Set(false)
 		p.toggleLabel.Set("全选动图")
 		p.selHint.Set("")
-		p.doneCount.Set("")
 		return
 	}
 	nGif, nVideo, selected := 0, 0, 0
@@ -497,7 +496,6 @@ func (p *Page) refreshSelection() {
 		head = fmt.Sprintf("共 %d 个视频", nVideo)
 	}
 	p.selHint.Set(fmt.Sprintf("%s · 已选 %d 个", head, selected))
-	p.doneCount.Set(fmt.Sprintf("已选 %d / %d", selected, n))
 }
 
 func (p *Page) toggleCard(c *gifCard) {

@@ -105,6 +105,7 @@ func (p *Page) startSniff() {
 	p.resetTracks()
 	p.contentTab.Set(0)
 	p.cover.Set(nil)
+	p.coverData = nil
 	p.coverLoading.Set(false)
 	p.coverFailed.Set(false)
 	p.lastKey, p.lastTaskID = "", ""
@@ -555,6 +556,9 @@ func (p *Page) enqueueDownload(spec string) {
 		"format_spec": spec,
 		"out_dir":     outDir,
 	}
+	if len(p.coverData) > 0 {
+		metadata["cover_data"] = append([]byte(nil), p.coverData...)
+	}
 	task := queue.TaskSpec{
 		TaskType:  queue.TaskTypeYTDLP,
 		Title:     title,
@@ -814,6 +818,7 @@ func (p *Page) startCoverLoad(gen uint64, thumbs []sniff.Thumbnail) {
 				return
 			}
 			p.coverFailed.Set(false)
+			p.coverData = append([]byte(nil), data...)
 			p.cover.Set(bmp)
 		})
 	}()

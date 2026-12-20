@@ -70,9 +70,19 @@
 - 用户截图反馈「我想让720P 和 480P 的卡片与 2160P 一样宽」：默认视图此前 ≥5 项按 3+2 排列，末行两张卡用 Flex Grow 均分整行导致明显宽于首行三卡。现已改为每组所有行共用固定列轨道：`optionRow.Cols` 记录轨道数，`optionRowView` 用单行 CSS Grid（`Columns(Repeat(cols, Fr(1)))`, Gap 8）只放真实卡片，空轨道自然留白。5 档画质实测全部卡宽 262.0 DIP，720P/480P 分别对齐首行第 1/2 列，480P 不进入第 3 列，选中 720P 后卡片矩形保持完全一致。
 - 新增 `TestDefaultViewPartialLastRowKeepsColumnWidth`，扩展 `TestBuildOptionRowsAdaptiveColumns` 的 `Cols` 断言；嗅探页全量测试通过；决策 87 的末行均分规则由决策 93 取代（其余 ≤3 整行、4 项 2×2 不变）。版本同步递增为 `build.261220.9` / `261220.9`，Release 重新打包。
 
+
+## 交付后追加（2026-12-20 19:20，决策 94/95）
+
+- 用户提供旧仓两张截图，要求「动图页的动图选择以及“已完成”页的UI请模仿原仓重做」。
+- 动图页选择区（决策 94）：去掉卡片底板/描边/「✓ 已选」/meta 与操作行额外计数徽标，改为旧仓 240 DIP 固定宽平铺网格；228×135 圆角 8 封面、15 DIP 标题，选中只显示封面右上角 22×22 主题色圆形对勾与标题强调色，悬停半透明遮罩；操作行左侧计数文案，右侧 96 DIP 全选与 180 DIP 带下载图标主按钮。选择语义（动图默认勾选、视频默认不选、全选作用域、纯视频回退）不变。新增 TestGifSelectionMatchesLegacyCardLook 断言按钮/封面/徽标几何、三列间距、换行及切换选中矩形不变；更新解析测试去除旧文字徽标断言。
+- 已完成页（决策 95）：由纵向大列表卡改为原仓 CompletedThumbnailCard 风格无边框自适应网格（RepeatAutoFill 250–500，max 5 列），每张只保留 16:9 封面（MinHeight 140、Contain、圆角 8）、16 DIP 粗体两行标题、13 DIP 频道/时长单行 meta（严格四空格拼接）；无图时亮/暗灰底 VIDEO/MUSIC 图标，封面悬停叠旧仓半透明层；点击封面弹 MyGo Popover 命令条：打开文件（新增 App.Hooks.OpenFile → rundll32 默认程序）、打开文件夹、删除文件。删除：普通任务弹旧仓确认框「确定要删除吗？」，复选「同时删除本地文件」默认不勾选，取消无副作用；勾选确定后删除输出文件并清理记录/封面缓存，不勾选仅移除记录；批任务/目录记录无确认且只删记录与缓存，不动目录。
+- 缩略图真实来源链：queuepage.ensureThumb 后台顺序尝试 covers/<task_id>.jpg 缓存 → metadata.cover_data → input_img → input_video 经 media.ExtractVideoFrame 抽帧并回写 covers 缓存（仅此来源写回）→ CoverURL HTTP 下载（UA Mozilla/5.0、10s、32MiB 上限）；迟到 cover_url 对新 URL 重试；所有来源失败才显示占位。解码与发布仍在 UI 线程 c.Post，View cleanup 取消后台 context，删除记录清 thumb 状态并阻止迟到回写。嗅探页常规/兜底成功保存 coverData，入队写入 metadata.cover_data；动图原有 cover_data 保留，工具页既有 input_video 可直接抽帧。
+- 新增/更新队列测试：TestCompletedGridMatchesLegacyLook（720/881/1440 宽 2/3/5 列、封面比例/最小高/元信息）、TestCompletedDeleteCanDeleteDiskFileAndCoverCache、TestCompletedDeleteBatchCleansRecordOnly、TestCompletedThumbnailSourcesAndLateCover（四来源与迟到封面、仅抽帧写缓存）、更新旧完成/删除/缩略图/加载测试；嗅探 TestDownloadEnqueuesYTDLPTask 断言封面字节传递。三页面包与最终全量 CGO_ENABLED=0 go test -count=1 ./...（24 包）、go vet ./...、go tool mygo vet ./... 全通过。
+- 版本三处同步递增为 build.261220.10 / 261220.10；DEVELOPMENT（模块、数据契约、决策索引 94/95）、README、DELIVERY、MANUAL_FOLLOWUPS、progress 已同步；同日由 scripts/build-release.ps1 -SkipTests 从干净提交重建 .10 Release。
+
 ## 最终交付
 
-- 便携目录：dist/Sookit-261220.9-windows-amd64/；zip：dist/Sookit-261220.9-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.9.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.9-amd64.exe）；元数据：dist/build-info.txt。
+- 便携目录：dist/Sookit-261220.10-windows-amd64/；zip：dist/Sookit-261220.10-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.10.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.10-amd64.exe）；元数据：dist/build-info.txt。
 - 分支 feat/mygo-native-rewrite 本地提交；无 remote、未 push、未对外发布。旧仓未改，真实用户数据未触碰（全部测试使用 .tmp 隔离目录）。
 
 ## 已知限制/人工后续

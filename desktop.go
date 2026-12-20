@@ -60,6 +60,7 @@ func (d *desktop) run() {
 	d.a.Hooks = app.Hooks{
 		Notify:     d.notify,
 		OpenURL:    d.openURL,
+		OpenFile:   d.openFile,
 		OpenFolder: d.openFolder,
 		ShowWindow: d.showMain,
 		Quit:       d.quitApp,
@@ -339,6 +340,38 @@ func (d *desktop) openFolder(path string) error {
 		}
 		if ex.Code > 1 { // explorer.exe returns 1 for a successful open
 			d.a.Log.Warnf("[open] 打开文件夹失败: %s (退出码 %d)", p, ex.Code)
+		}
+	}()
+	return nil
+}
+
+// openFile opens an existing local file with its default desktop application,
+// matching the legacy completed-task command bar's "打开文件" action. The
+// shell hand-off runs on its own goroutine and never blocks the UI thread.
+func (d *desktop) openFile(path string) error {
+	p := strings.TrimSpace(path)
+	if p == "" {
+		return fmt.Errorf("路径为空")
+	}
+	info, err := os.Stat(p)
+	if err != nil {
+		return fmt.Errorf("文件不存在: %w", err)
+	}
+	if info.IsDir() {
+		return d.openFolder(p)
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return fmt.Errorf("解析文件路径失败: %w", err)
+	}
+	rundll := "rundll32.exe"
+	if root := os.Getenv("SystemRoot"); root != "" {
+		rundll = filepath.Join(root, "System32", "rundll32.exe")
+	}
+	go func() {
+		ex := proc.Run(proc.Command{Path: rundll, Args: []string{"url.dll,FileProtocolHandler", abs}}, nil)
+		if !ex.OK() {
+			d.a.Log.Warnf("[open] 打开文件失败: %s (%v)", abs, ex.Err)
 		}
 	}()
 	return nil

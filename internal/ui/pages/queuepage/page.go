@@ -4,17 +4,27 @@
 package queuepage
 
 import (
+	"bytes"
+	"context"
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"sookit/internal/app"
+	"sookit/internal/media"
 	"sookit/internal/queue"
 	"sookit/internal/ui/kit"
 )
@@ -42,7 +52,19 @@ type Page struct {
 
 	// thumbState is only touched on the UI thread (Effect and c.Post
 	// callbacks): "" (not tried), "loading", "loaded" or "failed".
-	thumbState map[string]string
+	thumbState      map[string]string
+	thumbURL        map[string]string
+	bgCtx           context.Context
+	bgCancel        context.CancelFunc
+	extractFrameFn  func(videoPath string) ([]byte, error)
+	downloadCoverFn func(ctx context.Context, rawURL string) ([]byte, error)
+
+	// Completed-card interactions (UI thread only): per-card command-bar
+	// popover signals and the legacy delete confirmation dialog.
+	menu         map[string]*ui.Signal[bool]
+	deleteOpen   *ui.Signal[bool]
+	deleteDisk   *ui.Signal[bool]
+	deleteTaskID string
 }
 
 // New makes the queue page and subscribes to queue events. The subscription
@@ -55,6 +77,10 @@ func New(a *app.App) *Page {
 		snap:       ui.NewSignalFunc(queue.QueueSnapshot{}, nil),
 		thumbSig:   ui.NewSignalFunc(map[string]*ui.Bitmap{}, nil),
 		thumbState: map[string]string{},
+		thumbURL:   map[string]string{},
+		menu:       map[string]*ui.Signal[bool]{},
+		deleteOpen: ui.NewSignal(false),
+		deleteDisk: ui.NewSignal(false),
 	}
 	if a != nil && a.Queue != nil {
 		p.mu.Lock()
@@ -158,14 +184,17 @@ func (p *Page) Entered() {
 // it; signals drive every later update.
 func (p *Page) View() {
 	c := ui.Current()
+	ctx, cancel := context.WithCancel(context.Background())
 	p.mu.Lock()
 	p.attached = c
 	p.detached = false
 	p.pending = false
 	p.subscribeLocked()
 	p.mu.Unlock()
+	p.bgCtx, p.bgCancel = ctx, cancel
 
 	ui.OnCleanup(func() {
+		cancel()
 		p.mu.Lock()
 		if p.attached == c {
 			p.attached = nil
@@ -186,6 +215,7 @@ func (p *Page) View() {
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Key("queue-scroll").Children(func() {
 			ui.Show(func() bool { return p.tab.Get() == tabActive }, p.activePane, p.completedPane)
 		})
+		p.deleteDialog()
 	})
 
 	// Thumbnail loads are triggered by snapshot changes; decoding and signal
@@ -193,7 +223,7 @@ func (p *Page) View() {
 	ui.Effect(func() {
 		snap := p.snap.Get()
 		for _, task := range snap.Completed {
-			p.ensureThumb(c, task.TaskID)
+			p.ensureThumb(c, task)
 		}
 	})
 
@@ -280,7 +310,14 @@ func (p *Page) completedPane() {
 	ui.Show(func() bool { return len(p.snap.Get().Completed) == 0 }, func() {
 		emptyState("暂无已完成的任务", "完成的任务记录会保存在这里。")
 	}, func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
+		// Legacy completed page: a responsive thumbnail grid, newest first,
+		// columns at least 250 DIP wide (up to 500), 16 DIP apart horizontally
+		// and 24 DIP apart vertically, with 8 DIP outer margins.
+		ui.Box().Style(
+			s.Width(s.Fill), s.Padding(8),
+			s.Columns(s.RepeatAutoFill(s.Fr(1).Min(250).Max(500))),
+			s.GapX(16), s.GapY(24), s.AlignContent(s.Start),
+		).Key("queue-completed-grid").Children(func() {
 			ui.For(func() []queue.TaskSnapshot {
 				completed := p.snap.Get().Completed
 				out := make([]queue.TaskSnapshot, 0, len(completed))
@@ -418,42 +455,311 @@ func (p *Page) activeCard(t queue.TaskSnapshot) {
 }
 
 func (p *Page) completedCard(t queue.TaskSnapshot) {
-	dir := completedDir(t)
-	ui.Column().Style(cardStyle).Key("task-card-" + t.TaskID).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(16), s.Align(s.Start)).Children(func() {
-			ui.Show(func() bool { return p.thumbnail(t.TaskID) != nil }, func() {
-				ui.Image(func() ui.ImageSource { return p.thumbnail(t.TaskID) }).
-					Fit(ui.Cover).
+	// Mirrors the legacy CompletedThumbnailCard: a flat tile with no surface,
+	// border, shadow, status badge, type row, path strip or footer buttons.
+	// Visuals are just the rounded cover, a bold two-line title, and the
+	// single-line channel/duration metadata. Clicking the cover opens the
+	// legacy command bar (open file / open folder / delete file).
+	id := t.TaskID
+	menu := p.menuSignal(id)
+	var anchor ui.Element
+	ui.Column().Style(s.Width(s.Fill), s.Padding(6), s.Gap(6)).Key("task-card-" + id).Children(func() {
+		anchor = ui.Box().
+			Key("task-cover-"+id).
+			Label("任务操作 "+t.Title).
+			OnClick(func() { menu.Set(!menu.Peek()) }).
+			Style(
+				s.Width(s.Fill), s.AspectRatio(16.0/9.0), s.MinHeight(140),
+				s.Radius(8), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center),
+			).Children(func() {
+			ui.Show(func() bool { return p.thumbnail(id) != nil }, func() {
+				ui.Image(func() ui.ImageSource { return p.thumbnail(id) }).
+					Fit(ui.Contain).
 					Label("任务封面 "+t.Title).
-					Key("task-cover-"+t.TaskID).
-					Style(s.Width(168), s.Height(94), s.NoShrink(true), s.Radius(10), s.Background(s.Palette.Background))
-			})
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(8)).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
-					ui.Text(t.Title).Style(s.FontSize(16), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0), s.BreakAll(true))
-					statusBadge(t)
+					Key("task-cover-img-"+id).
+					Style(s.Width(s.Fill), s.Height(s.Fill))
+			}, func() {
+				// Legacy placeholder: #DDD (light) / #999 (dark) with a centered
+				// video or music glyph while there is no decodable cover.
+				ui.Box().Style(
+					s.Width(s.Fill), s.Height(s.Fill), s.Radius(8),
+					s.Align(s.Center), s.Justify(s.Center),
+					s.Dynamic(func() s.Attr {
+						if c := ui.Current(); c != nil && c.Theme() != nil && c.Theme().Dark {
+							return s.Background(s.Hex("#999999"))
+						}
+						return s.Background(s.Hex("#DDDDDD"))
+					}),
+				).Key("task-cover-placeholder-" + id).Children(func() {
+					ui.Icon(kit.Get(completedPlaceholderIcon(t))).Style(
+						s.Width(42), s.Height(42), s.TextColor(s.Palette.TextMuted),
+					)
 				})
-				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-					ui.Icon(kit.Get(typeIcon(t.TaskType))).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-					ui.Text("类型").Style(labelStyle)
-					ui.Text(typeLabel(t.TaskType)).Style(metaStyle)
-				})
-				if t.OutputPath != "" {
-					pathStrip("file", "输出路径", t.OutputPath)
-				} else if t.OutputDir != "" {
-					pathStrip("folder", "输出目录", t.OutputDir)
-				}
 			})
+			// Legacy CoverAreaWidget hover: a faint black veil over the cover.
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+				s.Radius(8), s.Background(s.Transparent),
+				s.Hover(s.Background(s.RGBA(0, 0, 0, 0.314))),
+			)
 		})
-		ui.Divider().Style(s.Background(s.Palette.Border.Alpha(0.6)))
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			if dir != "" {
-				p.actionButton("打开文件夹", "folder", "task-open-"+t.TaskID, btnStyleNeutral, func() { p.a.OpenFolder(dir) })
+		ui.Text(t.Title).Style(
+			s.Width(s.Fill), s.FontSize(16), s.FontWeight(s.Bold), s.LineHeight(1.3),
+			s.MaxLines(2), s.Ellipsis("…"), s.TextColor(s.Palette.Text),
+		).Tooltip(t.Title)
+		if meta := completedMeta(t); meta != "" {
+			ui.Text(meta).Style(
+				s.Width(s.Fill), s.FontSize(13), s.TextColor(s.Palette.TextMuted),
+				s.SingleLine(true), s.Ellipsis("…"),
+			).Tooltip(meta)
+		}
+		ui.Popover(anchor, menu, func(panel ui.Element) {
+			p.completedMenu(panel, t, menu)
+		}, ui.Placement{Side: ui.SideBottom, Align: s.Center, Offset: 6})
+	})
+}
+
+// completedMeta is the legacy CompletedThumbnailCard metadata line:
+// "频道: <channel>    时长: HH:MM:SS", containing only the fields present.
+func completedMeta(t queue.TaskSnapshot) string {
+	parts := make([]string, 0, 2)
+	if ch := strings.TrimSpace(t.Channel); ch != "" {
+		parts = append(parts, "频道: "+ch)
+	}
+	if t.Duration > 0 {
+		total := int(t.Duration)
+		if total < 0 {
+			total = 0
+		}
+		parts = append(parts, fmt.Sprintf("时长: %02d:%02d:%02d", total/3600, (total%3600)/60, total%60))
+	}
+	return strings.Join(parts, "    ")
+}
+
+// completedPlaceholderIcon follows the legacy CoverAreaWidget fallback: a
+// video coming from an input video or a yt-dlp download shows VIDEO; other
+// outputs (e.g. extracted audio) show MUSIC.
+func completedPlaceholderIcon(t queue.TaskSnapshot) string {
+	if metadataString(t.Metadata, "input_video") != "" || t.TaskType == queue.TaskTypeYTDLP {
+		return "video"
+	}
+	return "music"
+}
+
+func (p *Page) menuSignal(id string) *ui.Signal[bool] {
+	if sig := p.menu[id]; sig != nil {
+		return sig
+	}
+	sig := ui.NewSignal(false)
+	p.menu[id] = sig
+	return sig
+}
+
+// completedTaskPath mirrors the legacy _get_output_path: prefer the task's
+// output path while it exists; otherwise use the first existing metadata
+// fallback out / output / out_dir; finally return the original output path.
+func completedTaskPath(t queue.TaskSnapshot) string {
+	path := strings.TrimSpace(t.OutputPath)
+	if path != "" {
+		if _, err := os.Stat(path); err == nil {
+			return path
+		}
+	}
+	for _, key := range []string{"out", "output", "out_dir"} {
+		if v := metadataString(t.Metadata, key); v != "" {
+			if _, err := os.Stat(v); err == nil {
+				return v
 			}
-			ui.Spacer()
-			p.actionButton("移除记录", "delete", "task-remove-"+t.TaskID, btnStyleDanger, func() { p.a.Queue.RemoveCompleted(t.TaskID) })
+		}
+	}
+	return path
+}
+
+func pathIsDirectory(path string) bool {
+	if path == "" {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func (p *Page) completedByID(id string) (queue.TaskSnapshot, bool) {
+	snap := p.snap.Peek()
+	for _, t := range snap.Completed {
+		if t.TaskID == id {
+			return t, true
+		}
+	}
+	return queue.TaskSnapshot{}, false
+}
+
+// completedMenu draws the legacy Flyout command bar inside a MyGo popover.
+func (p *Page) completedMenu(panel ui.Element, t queue.TaskSnapshot, menu *ui.Signal[bool]) {
+	panel.Label("任务操作")
+	panel.Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.Padding(4), s.Radius(10))
+	path := completedTaskPath(t)
+	batch := path == "" || pathIsDirectory(path)
+	if !batch {
+		p.menuAction("打开文件", "play", "task-menu-open-file-"+t.TaskID, false, func() {
+			menu.Set(false)
+			p.openCompletedFile(path)
+		})
+	}
+	p.menuAction("打开文件夹", "folder", "task-menu-open-folder-"+t.TaskID, false, func() {
+		menu.Set(false)
+		p.openCompletedFolder(path)
+	})
+	ui.Box().Style(s.Width(1), s.Height(20), s.Margin(0, 4), s.NoShrink(true), s.Background(s.Palette.Border))
+	p.menuAction("删除文件", "delete", "task-menu-delete-"+t.TaskID, true, func() {
+		p.deleteCompletedFromMenu(t, menu, path, batch)
+	})
+}
+
+func (p *Page) menuAction(label, iconName, key string, danger bool, fn func()) {
+	st := s.Of(
+		s.Padding(6, 10), s.Radius(8), s.Gap(6), s.NoShrink(true),
+		s.FontSize(13), s.FontWeight(s.Medium), s.NoWrap(true),
+		s.Background(s.Transparent), s.BorderWidth(0),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed)),
+	)
+	if danger {
+		st = s.Of(st, s.TextColor(s.Palette.Danger), s.Hover(s.Background(s.Palette.Danger.Alpha(0.10))))
+	}
+	ui.Button("").Key(key).Label(label).OnClick(fn).Style(st).Children(func() {
+		if icon := kit.Get(iconName); icon != nil {
+			ui.Icon(icon).Style(s.Width(15), s.Height(15), s.NoShrink(true))
+		}
+		ui.Text(label).Style(s.FontSize(13), s.FontWeight(s.Medium), s.NoWrap(true))
+	})
+}
+
+func (p *Page) openCompletedFile(path string) {
+	if path == "" || p.a == nil {
+		return
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return
+	}
+	if hook := p.a.Hooks.OpenFile; hook != nil {
+		if err := hook(path); err != nil && p.a.Log != nil {
+			p.a.Log.Warnf("[queue] 打开文件失败: %v", err)
+		}
+	}
+}
+
+func (p *Page) openCompletedFolder(path string) {
+	if path == "" || p.a == nil {
+		return
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return
+	}
+	dir := path
+	if !info.IsDir() {
+		dir = filepath.Dir(path)
+	}
+	if hook := p.a.Hooks.OpenFolder; hook != nil {
+		if err := hook(dir); err != nil && p.a.Log != nil {
+			p.a.Log.Warnf("[queue] 打开文件夹失败: %v", err)
+		}
+	}
+}
+
+// deleteCompletedFromMenu follows the legacy workflow: a batch result (empty
+// path or a directory) is only a record and is cleaned immediately; a regular
+// result asks for confirmation with an unchecked "also delete local file"
+// checkbox.
+func (p *Page) deleteCompletedFromMenu(t queue.TaskSnapshot, menu *ui.Signal[bool], path string, batch bool) {
+	menu.Set(false)
+	if batch {
+		p.removeCompleted(t.TaskID)
+		return
+	}
+	p.deleteTaskID = t.TaskID
+	p.deleteDisk.Set(false)
+	p.deleteOpen.Set(true)
+}
+
+func (p *Page) deleteDialog() {
+	ui.Dialog(p.deleteOpen, func(panel ui.Element) {
+		panel.Label("确定要删除吗？")
+		panel.Style(s.Width(340), s.MaxWidth(s.Fill), s.Padding(20), s.Gap(12), s.Radius(14))
+		ui.Text("确定要删除吗？").Style(s.FontSize(18), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+		ui.Checkbox(p.deleteDisk, "同时删除本地文件").Key("queue-delete-disk")
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Justify(s.Center), s.Padding(8, 0, 0, 0)).Children(func() {
+			ui.Button("取消").Key("queue-delete-cancel").OnClick(func() {
+				p.deleteOpen.Set(false)
+			}).Style(s.Width(110))
+			ui.PrimaryButton("确定删除").Key("queue-delete-confirm").OnClick(p.confirmDeleteCompleted).Style(s.Width(110))
 		})
 	})
+}
+
+func (p *Page) confirmDeleteCompleted() {
+	id := p.deleteTaskID
+	p.deleteTaskID = ""
+	disk := p.deleteDisk.Peek()
+	p.deleteOpen.Set(false)
+	if id == "" {
+		return
+	}
+	t, ok := p.completedByID(id)
+	if !ok {
+		return
+	}
+	if disk {
+		path := completedTaskPath(t)
+		if path != "" {
+			if info, err := os.Stat(path); err == nil && !info.IsDir() {
+				if err := os.Remove(path); err != nil && p.a != nil && p.a.Log != nil {
+					p.a.Log.Warnf("[queue] 删除本地文件失败: %s: %v", path, err)
+				}
+			}
+		}
+	}
+	p.removeCompleted(id)
+}
+
+// removeCompleted removes the record (persisted by the manager), its cached
+// cover (<task_id>.jpg) and any in-memory thumbnail, like the legacy
+// _cleanup_completed_task. An output file is never touched here; only the
+// explicit "同时删除本地文件" confirmation deletes it.
+func (p *Page) removeCompleted(id string) {
+	if id == "" || p.a == nil || p.a.Queue == nil {
+		return
+	}
+	if p.menu[id] != nil {
+		p.menu[id].Set(false)
+	}
+	delete(p.menu, id)
+	if !p.a.Queue.RemoveCompleted(id) {
+		return
+	}
+	if cache := p.coverPath(id); cache != "" {
+		if err := os.Remove(cache); err != nil && !os.IsNotExist(err) && p.a.Log != nil {
+			p.a.Log.Warnf("[queue] 清理封面缓存失败: %s: %v", cache, err)
+		}
+	}
+	p.forgetThumb(id)
+}
+
+func (p *Page) forgetThumb(id string) {
+	delete(p.thumbState, id)
+	delete(p.thumbURL, id)
+	cur := p.thumbSig.Peek()
+	if _, ok := cur[id]; !ok {
+		return
+	}
+	next := make(map[string]*ui.Bitmap, len(cur))
+	for k, v := range cur {
+		if k != id {
+			next[k] = v
+		}
+	}
+	p.thumbSig.Set(next)
 }
 
 // actionButton draws a button with a leading icon and its label as visible
@@ -648,40 +954,163 @@ func (p *Page) thumbnail(id string) *ui.Bitmap {
 	return p.thumbSig.Get()[id]
 }
 
-// ensureThumb starts a background read of <data dir>/covers/<id>.jpg. The
-// bytes are decoded and published from a c.Post callback on the UI thread;
-// missing files or undecodable images are simply not shown.
-func (p *Page) ensureThumb(c *ui.Context, id string) {
-	if id == "" || p.thumbState[id] != "" {
+const completedCoverTimeout = 10 * time.Second
+
+// decodableCover reports whether bytes are a non-empty PNG, JPEG or GIF that
+// ui.DecodeBitmap can decode. It runs off the UI thread to choose the first
+// usable source; the final decode still happens on the UI thread.
+func decodableCover(data []byte) bool {
+	if len(data) == 0 {
+		return false
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	return err == nil && cfg.Width > 0 && cfg.Height > 0
+}
+
+// downloadCompletedCover fetches a completed task's cover URL directly into
+// memory (legacy CoverAreaWidget: User-Agent Mozilla/5.0, 10 second timeout).
+func downloadCompletedCover(ctx context.Context, rawURL string) ([]byte, error) {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return nil, fmt.Errorf("封面地址为空")
+	}
+	ctx, cancel := context.WithTimeout(ctx, completedCoverTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0")
+	resp, err := (&http.Client{}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 {
+		return nil, fmt.Errorf("封面数据为空")
+	}
+	return data, nil
+}
+
+// ensureThumb loads a completed tile's thumbnail in the background using the
+// legacy CoverAreaWidget source order:
+//
+//  1. covers/<task_id>.jpg
+//  2. metadata.cover_data
+//  3. metadata.input_img
+//  4. metadata.input_video (one frame, cached back to covers/<task_id>.jpg)
+//  5. a late cover_url download
+//
+// When every source fails the tile shows the legacy gray VIDEO/MUSIC glyph;
+// a later snapshot carrying a new cover_url retries the download. Bytes are
+// decoded and published only from a c.Post callback on the UI thread.
+func (p *Page) ensureThumb(c *ui.Context, t queue.TaskSnapshot) {
+	id := t.TaskID
+	if id == "" {
 		return
 	}
-	path := p.coverPath(id)
-	if path == "" {
+	if p.thumbState == nil {
+		p.thumbState = map[string]string{}
+	}
+	if p.thumbURL == nil {
+		p.thumbURL = map[string]string{}
+	}
+	coverURL := strings.TrimSpace(t.CoverURL)
+	switch p.thumbState[id] {
+	case "loading", "loaded":
 		return
+	case "failed":
+		// Only a newly arrived cover_url can revive a failed tile (legacy
+		// set_cover_url when there is still no pixmap).
+		if coverURL == "" || p.thumbURL[id] == coverURL {
+			return
+		}
+	}
+	if coverURL != "" {
+		p.thumbURL[id] = coverURL
 	}
 	p.thumbState[id] = "loading"
+	cachePath := p.coverPath(id)
+	meta := t.Metadata
+	extract := p.extractFrameFn
+	if extract == nil {
+		extract = media.ExtractVideoFrame
+	}
+	download := p.downloadCoverFn
+	if download == nil {
+		download = downloadCompletedCover
+	}
+	baseCtx := p.bgCtx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
 	go func() {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			c.Post(func() {
-				p.mu.Lock()
-				live := p.attached == c && !p.detached
-				p.mu.Unlock()
-				if !live {
-					return
+		var data []byte
+		saveCache := false
+
+		// 1. Cached cover file.
+		if cachePath != "" {
+			if b, err := os.ReadFile(cachePath); err == nil && decodableCover(b) {
+				data = b
+			}
+		}
+		// 2. Inline cover_data.
+		if data == nil {
+			if b, ok := meta["cover_data"].([]byte); ok && decodableCover(b) {
+				data = append([]byte(nil), b...)
+			}
+		}
+		// 3. input_img file.
+		if data == nil {
+			if imgPath := metadataString(meta, "input_img"); imgPath != "" {
+				if b, err := os.ReadFile(imgPath); err == nil && decodableCover(b) {
+					data = b
 				}
-				// Not present (yet): allow a later Refresh/snapshot to retry.
-				if p.thumbState[id] == "loading" {
-					delete(p.thumbState, id)
+			}
+		}
+		// 4. Extract one frame from input_video (ffmpeg middle frame).
+		if data == nil && baseCtx.Err() == nil {
+			if video := metadataString(meta, "input_video"); video != "" {
+				if info, err := os.Stat(video); err == nil && !info.IsDir() {
+					if b, err := extract(video); err == nil && decodableCover(b) {
+						data = b
+						saveCache = true
+					}
 				}
-			})
+			}
+		}
+		// 5. Download a late cover_url.
+		if data == nil && coverURL != "" && baseCtx.Err() == nil {
+			if b, err := download(baseCtx, coverURL); err == nil && decodableCover(b) {
+				data = b
+			}
+		}
+		if baseCtx.Err() != nil {
 			return
+		}
+		if saveCache && data != nil && cachePath != "" {
+			if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err == nil {
+				if err := os.WriteFile(cachePath, data, 0o644); err != nil && p.a != nil && p.a.Log != nil {
+					p.a.Log.Warnf("[queue] 缓存抽帧封面失败: %s: %v", cachePath, err)
+				}
+			}
 		}
 		c.Post(func() {
 			p.mu.Lock()
 			live := p.attached == c && !p.detached
 			p.mu.Unlock()
 			if !live || p.thumbState[id] != "loading" {
+				return
+			}
+			if len(data) == 0 {
+				p.thumbState[id] = "failed"
 				return
 			}
 			bmp, derr := ui.DecodeBitmap(data)

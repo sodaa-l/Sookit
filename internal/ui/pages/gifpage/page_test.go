@@ -323,6 +323,22 @@ func (h *harness) checkClean() {
 	}
 }
 
+func (h *harness) hasExact(text string) bool {
+	for _, got := range h.tt.Texts() {
+		if got == text {
+			return true
+		}
+	}
+	return false
+}
+
+func abs32(v float32) float32 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
 func statesEqual(got []bool, want ...bool) bool {
 	if len(got) != len(want) {
 		return false
@@ -415,11 +431,163 @@ func TestParseSuccessDefaultsAndCovers(t *testing.T) {
 		t.Errorf("cover downloads=%v, want 2 URLs (empty cover_url skipped)", got)
 	}
 	h.tt.Frame()
-	if !h.tt.HasText("✓ 已选") {
-		t.Errorf("selected cards should show their state text")
+	for _, c := range cards {
+		_, hasBadge := h.tt.Find("已选: " + c.title())
+		if hasBadge != c.checked.Peek() {
+			t.Errorf("card %q selection badge shown=%v, want %v", c.title(), hasBadge, c.checked.Peek())
+		}
+	}
+	for _, gone := range []string{"✓ 已选", "已选 2 / 3"} {
+		if h.hasExact(gone) {
+			t.Errorf("legacy card look must not show %q; texts=%q", gone, h.tt.Texts())
+		}
 	}
 	if !h.tt.HasText("解析成功 · 共 2 个动图、1 个视频") {
 		t.Errorf("missing parse success status; texts=%q", h.tt.Texts())
+	}
+	h.checkClean()
+}
+
+// TestGifSelectionMatchesLegacyCardLook locks the layout copied from the
+// legacy GifItemCard/GifPage: fixed 240 DIP flat tiles (no tinted surface or
+// selection border), a 228x135 rounded cover, title underneath, and only the
+// accent circular check badge in the cover's top-right corner (10 DIP inset).
+// The action row is the caption on the left and 96 / 180 DIP buttons on the
+// right, with a leading download glyph on the primary button.
+func TestGifSelectionMatchesLegacyCardLook(t *testing.T) {
+	h := newHarness(t)
+	items := make([]sniff.GifItem, 0, 5)
+	for i := 1; i <= 5; i++ {
+		items = append(items, sniff.GifItem{
+			Index: i, Kind: "gif", URL: fmt.Sprintf("https://video.twimg.com/%d.mp4", i),
+			CoverURL: fmt.Sprintf("https://pbs.twimg.com/%d.jpg", i),
+		})
+	}
+	h.setFetch(func(ctx context.Context, url string) (*sniff.GifItems, error) {
+		return &sniff.GifItems{Title: "五连动图", Items: items}, nil
+	})
+	h.tt.Resize(881, 900)
+	h.typeInto("动图链接输入", testURL)
+	h.click("解析")
+	h.waitFor("five cards", func() bool { return len(h.p.cards.Peek()) == 5 })
+	h.waitFor("covers decoded", func() bool {
+		for _, c := range h.p.cards.Peek() {
+			if c.cover.Peek() == nil {
+				return false
+			}
+		}
+		return true
+	})
+	h.tt.Frame()
+	h.tt.Advance(20 * time.Millisecond)
+
+	hint, ok := h.tt.Find("共 5 个动图 · 已选 5 个")
+	if !ok {
+		t.Fatalf("selection hint not shown; texts=%q", h.tt.Texts())
+	}
+	toggle, ok := h.tt.Find("全不选")
+	if !ok {
+		t.Fatalf("toggle button not found")
+	}
+	download, ok := h.tt.Find("下载并转 GIF")
+	if !ok {
+		t.Fatalf("download button not found")
+	}
+	if abs32(download.W-180) > 0.75 {
+		t.Errorf("download button width=%.2f, want 180", download.W)
+	}
+	if toggle.W < 95 || toggle.W > 97 {
+		t.Errorf("toggle button width=%.2f, want 96", toggle.W)
+	}
+	if hint.X >= toggle.X || hint.Y+hint.H <= toggle.Y || hint.Y >= toggle.Y+toggle.H {
+		t.Errorf("hint should sit left of the buttons on the same row: hint=%+v toggle=%+v", hint, toggle)
+	}
+	if abs32((toggle.Y+toggle.H/2)-(download.Y+download.H/2)) > 1.5 {
+		t.Errorf("buttons not vertically centered together: toggle=%+v download=%+v", toggle, download)
+	}
+	if download.X+download.W > 881 {
+		t.Errorf("download button overflows window: %+v", download)
+	}
+	for _, gone := range []string{"✓ 已选", "已选 5 / 5"} {
+		if h.hasExact(gone) {
+			t.Errorf("unexpected legacy-style extra text %q; texts=%q", gone, h.tt.Texts())
+		}
+	}
+	for _, got := range h.tt.Texts() {
+		if strings.HasPrefix(got, "视频 ·") || strings.HasPrefix(got, "GIF ·") {
+			t.Errorf("card meta line should match the legacy card (no duration meta): %q", got)
+		}
+	}
+
+	var firstX, prevX, prevY, prevW, prevH float32
+	for i, c := range h.p.cards.Peek() {
+		title := c.title()
+		cover, ok := h.tt.Find("动图封面 " + title)
+		if !ok {
+			t.Fatalf("cover %q not found", title)
+		}
+		badge, ok := h.tt.Find("已选: " + title)
+		if !ok {
+			t.Fatalf("selected badge %q not found", title)
+		}
+		label, ok := h.tt.Find(title)
+		if !ok {
+			t.Fatalf("title %q not found", title)
+		}
+		if abs32(cover.W-228) > 0.75 || abs32(cover.H-135) > 0.75 {
+			t.Errorf("%s cover=%.2fx%.2f, want 228x135", title, cover.W, cover.H)
+		}
+		if abs32(badge.W-22) > 0.5 || abs32(badge.H-22) > 0.5 {
+			t.Errorf("%s badge=%.2fx%.2f, want 22x22", title, badge.W, badge.H)
+		}
+		wantBadgeX := cover.X + cover.W - 10 - 22
+		wantBadgeY := cover.Y + 10
+		if abs32(badge.X-wantBadgeX) > 1 || abs32(badge.Y-wantBadgeY) > 1 {
+			t.Errorf("%s badge at (%.1f,%.1f), want (%.1f,%.1f) inside cover %+v", title, badge.X, badge.Y, wantBadgeX, wantBadgeY, cover)
+		}
+		if abs32(label.X-cover.X) > 1.5 || label.Y < cover.Y+cover.H {
+			t.Errorf("%s title at (%.1f,%.1f), want below cover at its left edge (%+.1f,%+.1f)", title, label.X, label.Y, cover.X, cover.Y+cover.H)
+		}
+		if i == 0 {
+			firstX, prevX, prevY, prevW, prevH = cover.X, cover.X, cover.Y, cover.W, cover.H
+			if cover.X >= 54 {
+				t.Errorf("first card X=%.6f, want 30 (page + grid + card insets)", cover.X)
+			}
+			continue
+		}
+		dx := cover.X - prevX
+		if abs32(cover.Y-prevY) < 1 {
+			if abs32(dx-256) > 1 {
+				t.Errorf("%s same-row column pitch=%.2f, want 240 card + 16 gap = 256", title, dx)
+			}
+		} else {
+			if abs32(cover.X-firstX) > 1 {
+				t.Errorf("%s new row starts at X=%.2f, want %.2f", title, cover.X, firstX)
+			}
+			if cover.Y < prevY+prevH+16 {
+				t.Errorf("%s new row Y=%.2f too close to previous row bottom %.2f", title, cover.Y, prevY+prevH)
+			}
+		}
+		prevX, prevY, prevW, prevH = cover.X, cover.Y, cover.W, cover.H
+	}
+	_ = prevW
+
+	// Toggling a card swaps only its marker and accent title; geometry holds.
+	h.click("动图 1")
+	if h.p.cards.Peek()[0].checked.Peek() {
+		t.Fatalf("clicking card did not deselect it")
+	}
+	if _, still := h.tt.Find("已选: 动图 1"); still {
+		t.Errorf("deselected card still shows check badge")
+	}
+	if !h.tt.HasText("共 5 个动图 · 已选 4 个") {
+		t.Errorf("count not updated; texts=%q", h.tt.Texts())
+	}
+	before, _ := h.tt.Find("动图封面 动图 1")
+	h.click("动图 1")
+	after, _ := h.tt.Find("动图封面 动图 1")
+	if before != after {
+		t.Errorf("card geometry moved on selection change: %+v -> %+v", before, after)
 	}
 	h.checkClean()
 }
