@@ -207,7 +207,6 @@ func (p *Page) View() {
 	ui.Column().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0),
 		s.PaddingTop(kit.PageTop(14)), s.PaddingX(20), s.PaddingBottom(14), s.Gap(10),
-		s.Background(s.Palette.Background),
 	).Children(func() {
 		p.headerView()
 		p.paramsView()
