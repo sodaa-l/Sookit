@@ -263,7 +263,27 @@ func (p *Page) startParse() {
 	if p.parsing.Peek() {
 		return
 	}
-	raw := strings.TrimSpace(p.url.Peek())
+	p.beginParse(strings.TrimSpace(p.url.Peek()))
+}
+
+// ParseFromBrowser handles a browser-extension "parse_gif" request on the UI
+// goroutine. Like the legacy parse_from_browser it accepts an X status URL,
+// fills the URL field and starts parsing; an in-flight parse is superseded
+// (generation bump + cancel), not rejected as busy.
+func (p *Page) ParseFromBrowser(rawURL string) (string, error) {
+	raw := strings.TrimSpace(rawURL)
+	if raw == "" {
+		return "", errors.New("请输入链接")
+	}
+	if !xStatusRe.MatchString(raw) {
+		return "", errors.New("请输入 X/Twitter 状态链接（含 /status/<id>）")
+	}
+	p.url.Set(raw)
+	p.beginParse(raw)
+	return "已在 Sookit 动图页开始解析", nil
+}
+
+func (p *Page) beginParse(raw string) {
 	if raw == "" {
 		p.warn("请输入链接")
 		return

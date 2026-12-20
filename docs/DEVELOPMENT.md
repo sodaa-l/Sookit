@@ -100,7 +100,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 - `close_action=0` 隐藏窗口；`=1` 直接退出，Running/Waiting/Paused 任务存在时先确认；FAILED 卡片不作为“进行中”计入。
 - `quitApp` 在 UI 线程只置 quitting、取消自动退出定时器并写日志，后台 goroutine 依次关闭浏览器桥、`Queue.CancelAll(true)`、`mygo.App.Quit()`；`OnQuit` 负责 `App.Close()`（队列/日志收尾）。不要重新在主线程同步执行杀进程树/删除 workspace。
 - `task_complete_action`：0 无动作；1 在队列无待处理任务后 2 秒退出（启动/新任务可取消）；2 确认对话框返回后重新检查设置与待处理任务，再以绝对路径 `shutdown.exe /s /t 20` 执行。
-- 浏览器桥：命名管道仅当前用户+SYSTEM；总闸 fail-closed；协议/URL 白名单/超时按旧契约（决策 80）。当前接入 `status/activate/download_best/download_cover`；`sniff/parse_gif/monitor` 直推未接页面时返回明确“尚未接入，请在页面粘贴链接”的回执，禁止伪造成功。打包态首次启动由 exe 同目录宿主生成 `com.sookit.browser.json`（机器绝对路径不能进包）。
+- 浏览器桥：命名管道仅当前用户+SYSTEM；总闸 fail-closed；协议/URL 白名单/超时按旧契约（决策 80）。已接 `status/activate/download_best/download_cover/sniff/parse_gif/monitor`（决策 107/108）；`sniff/parse_gif/monitor` 经 `callOnUI` 在 UI goroutine 调用页面入口，成功后才 `host.Go(对应页)`（不 showMain）；`download_best` 预检 yt-dlp、读嗅探页保存目录+增强嗅探开关、X 无已知封面后台补写 cover_url。打包态首次启动由 exe 同目录宿主生成 `com.sookit.browser.json`（机器绝对路径不能进包）。
 
 ## 测试与质量门禁
 
@@ -134,7 +134,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 
 - 无签名：安装器/可执行文件未签名；SmartScreen/企业策略可能需要人工放行。
 - 自更新：设置页检查版本并打开发布页（决策 79）；MyGo 原生签名更新器/updater 插件需密钥与发布源，当前未接入。
-- 浏览器直推：`download_best/download_cover/status/activate` 已接；`sniff/parse_gif/monitor` 仅诚实回执未接（决策 80）。
+- 浏览器直推：`status/activate/download_best/download_cover/sniff/parse_gif/monitor` 已接（决策 80/107/108）；直推动作尚无 Chrome 扩展端真机全链路复测（单测覆盖回执与页面状态）；动图解析结果系统通知仍为 D-09 待办。
 - 平台限制：MyGo v1.0.0-beta.14 Windows 原生标题按钮为独立子窗口（截图/自动化可能只捕获客户区）；`Host.dispatch` 以 `ui.Context.Post` 为主，goroutine 判定为兜底，不依赖特定 Go Dump 格式作核心契约。
 - 尚未真机验证：NVENC 硬编码路径、公网 YouTube/X 反爬、NSIS 实际安装/卸载、UAC 提权、真实系统关机与多显示器托盘通知（列为人工/后续验证）。
 - 低风险审计残余：外部系统直接退出路径主线程 `Queue.Close` 同步清理；动作 2 复检至关机极窄 TOCTOU；`pendingPost` 非严格 FIFO——记录于 `docs/audit-fixes.md`。
@@ -151,7 +151,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 | 77 | 数据目录与旧数据兼容 | 沿用 APPDATA/LOCALAPPDATA 路径与 `VIDEOTOOLBOX_*` 覆盖；保留未知配置键；原子写；completed_tasks/active_workspaces/workspace 旧形状兼容；真实数据不动 | [77-data-dir-and-legacy-data-compat.md](decisions/77-data-dir-and-legacy-data-compat.md) |
 | 78 | 通知与桌面生命周期 | 窗口 1131×731/最小 966×644；单实例（--silent 二次启动保持静默）；close_action/任务确认/托盘；task_complete_action 1/2 仅在队列无待处理任务后触发并复检；通知仅在开关开且主窗不在前台 | [78-desktop-lifecycle-and-notifications.md](decisions/78-desktop-lifecycle-and-notifications.md) |
 | 79 | 更新策略（无签名密钥降级） | 不携带旧 updater.exe；无签名密钥时自更新只检查并打开发布页，不静默安装；yt-dlp/Deno 更新仍完整可用；原生签名 updater 需人工密钥后接入 | [79-update-strategy-unsigned-fallback.md](decisions/79-update-strategy-unsigned-fallback.md) |
-| 80 | 浏览器桥接 | 命名管道仅当前用户+SYSTEM、协议/URL 白名单/总闸 fail-closed；独立 `sookit-native-host.exe`；已接 status/activate/download_best/download_cover，sniff/parse_gif/monitor 诚实回执未接 | [80-browser-bridge.md](decisions/80-browser-bridge.md) |
+| 80 | 浏览器桥接 | 命名管道仅当前用户+SYSTEM、协议/URL 白名单/总闸 fail-closed；独立 `sookit-native-host.exe`；已接 status/activate/download_best/download_cover；sniff/parse_gif/monitor 于决策 107 接入、download_best 细节于决策 108 补齐 | [80-browser-bridge.md](decisions/80-browser-bridge.md) |
 | 81 | 页面日志移除与视觉升级 | 页面不放日志；使用 MyGo 原生控件+kit 统一视觉、原始 Sookit 图标、亮暗主题；每页截图自检现代感 | [81-page-log-removal-and-visual-refresh.md](decisions/81-page-log-removal-and-visual-refresh.md) |
 | 82 | 构建与分发 | GPL-3.0-or-later 与第三方声明随包；脚本先 host 后 `go tool mygo build` 产出 dist 便携目录/zip/NSIS 规范安装器；未签名开发构建；CI 只校验/artifact 不发布 | [82-build-and-distribution.md](decisions/82-build-and-distribution.md) |
 | 83 | 一体化原生标题栏与主题同步 | TitleBarHidden(44) 保留系统按钮；自绘顶栏融合侧栏/内容、支持拖动/最大化与动态 padding；主题与强调色启动恢复、设置页经 Hooks 主线程同步 | [83-integrated-titlebar-and-theme-sync.md](decisions/83-integrated-titlebar-and-theme-sync.md) |
@@ -177,6 +177,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 | 104 | 表格中组合流与单独音视频流互斥 | `onFormatToggle` 选中 `TypeVideoAudio` 时取消所有已选 `TypeVideoOnly`/`TypeAudioOnly`；选中任一单流时取消所有已选组合流；纯视频流+纯音频流仍可成对选择、同类型互斥保留；`TypeOther` 不受影响；未改预设/排序/`tableSel` 格式；测试覆盖双向切换、复选框与摘要 | [104-table-combined-vs-standalone-selection.md](decisions/104-table-combined-vs-standalone-selection.md) |
 | 105 | 清理嗅探页冗余文案 | 未嗅探时默认/表格视图主区不再显示第二个“等待嗅探”空态（保留信息卡标题、探测后的“暂无可用下载格式”空态与字幕提示）；底栏无信息时 `mediaSummary()` 返回空串（保留弹性占位使按钮仍靠右），删除 `outDirHint()` 与底栏第二行提示（`sniff-outdir-hint`、默认保存路径等）；表格底栏摘要只留 `已选: id + id`，删除 `· 预测合并扩展名: …` 后缀与无用的 `predictedExt`，下载/合并判断不变；测试断言这些文案不出现且选择/浏览/非标准确认行为不变 | [105-remove-redundant-sniff-copy.md](decisions/105-remove-redundant-sniff-copy.md) |
 | 106 | 默认 Downloads 改用 Windows KnownFolder | 实测本机 KnownFolder Downloads=D:\Downloads（重定向），旧 `%USERPROFILE%\Downloads` 落到 C 盘残留目录。新增 `paths.DownloadsDir()`（`//go:build windows` 调 `golang.org/x/sys/windows.KnownFolderPath(FOLDERID_Downloads, 0)`，失败才回退 home/Downloads；非 Windows 用 fallback）；App.DownloadsDir、queue.defaultDownloadsDir、sniff resolveOutDir/gif defaultOutDir 的 app=nil 回退统一使用；无环境变量/用户覆盖优先级变化；x/sys 变为直接依赖；新增三处 Windows 测试 | [106-default-downloads-windows-known-folder.md](decisions/106-default-downloads-windows-known-folder.md) |
+| 107 | 浏览器直推三动作接入真实页面 | 扩展 sniff/parse_gif/monitor 经 callOnUI 调页面：嗅探忙/缺 yt-dlp 拒绝；动图在途则代次重启；监控按视频 ID 去重（重复 ok+duplicate）并预填元数据后立即首查；仅成功后切页，不显示/激活窗口；总闸仍拦截业务动作 | [107-browser-direct-page-actions.md](decisions/107-browser-direct-page-actions.md) |
+| 108 | 浏览器 download_best 对齐嗅探页与迟到封面 | download_best 预检 yt-dlp（缺则拒绝不入队）；读取嗅探页保存目录（空回退默认）与增强嗅探开关传 OutputDir/Remote；X 无已知封面后台 FetchXPosterURL（bgCtx+20s）成功后 Queue.UpdateCoverURL 活动/已完成任务并持久化，取消/空结果不写 | [108-browser-download-best-parity.md](decisions/108-browser-download-best-parity.md) |
 | 旧 01–73 | 旧版行为决策（迁移参考） | 详见适用性矩阵；行为参考不等于当前实现已逐项对齐，具体以代码/交付说明为准 | [README.md](decisions/README.md) |
 
 ## 迁移说明

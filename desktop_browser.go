@@ -71,13 +71,126 @@ func (d *desktop) handleBrowserRequest(req browser.Request) browser.Response {
 		return d.browserDownloadBest(req)
 	case "download_cover":
 		return d.browserDownloadCover(req)
-	case "sniff", "parse_gif", "monitor":
-		// The page-direct actions are not wired to the reactive pages yet.
-		// Answer honestly instead of claiming work that did not start.
-		return browserFailure("此版本的浏览器直推 " + req.Action + " 尚未接入页面，请在 Sookit 对应页面粘贴链接")
+	case "sniff":
+		return d.browserSniff(req)
+	case "parse_gif":
+		return d.browserParseGIF(req)
+	case "monitor":
+		return d.browserMonitor(req)
 	default:
 		return browserFailure("不支持的浏览器下载请求")
 	}
+}
+
+// callOnUI runs fn on the shell's UI goroutine and waits for it to finish.
+// Browser bridge handlers run on connection goroutines, so page signals must
+// be touched there. It reports false when the app began shutting down before
+// the callback could run; callers must not read values the callback may still
+// write in that case.
+func (d *desktop) callOnUI(fn func()) bool {
+	if d.host == nil {
+		fn()
+		return true
+	}
+	done := make(chan struct{})
+	d.host.Post(func() {
+		defer close(done)
+		fn()
+	})
+	if d.bgCtx == nil {
+		<-done
+		return true
+	}
+	select {
+	case <-done:
+		return true
+	case <-d.bgCtx.Done():
+		return false
+	}
+}
+
+// browserSniff routes the extension's "嗅探视频" action into the sniff page.
+// Like the legacy sniff_from_browser it neither shows nor activates the
+// window; only a successful start switches the page.
+func (d *desktop) browserSniff(req browser.Request) browser.Response {
+	url, err := browser.NormalizeBrowserURL(req.URL, "sniff")
+	if err != nil {
+		return browserFailure(err.Error())
+	}
+	if d.pages == nil || d.pages.sniff == nil {
+		return browserFailure("嗅探页尚未就绪")
+	}
+	var msg string
+	var actionErr error
+	if !d.callOnUI(func() { msg, actionErr = d.pages.sniff.SniffFromBrowser(url) }) {
+		return browserFailure("Sookit 正在退出，请稍后重试")
+	}
+	if actionErr != nil {
+		return browserFailure(actionErr.Error())
+	}
+	d.host.Go("sniff")
+	return browser.Response{"ok": true, "message": msg}
+}
+
+// browserParseGIF routes the extension's "解析动图" action into the gif page.
+// Like the legacy parse_from_browser an in-flight parse is superseded rather
+// than rejected, and the page switches only after a successful start.
+func (d *desktop) browserParseGIF(req browser.Request) browser.Response {
+	url, err := browser.NormalizeBrowserURL(req.URL, "parse_gif")
+	if err != nil {
+		return browserFailure(err.Error())
+	}
+	if d.pages == nil || d.pages.gif == nil {
+		return browserFailure("动图页尚未就绪")
+	}
+	var msg string
+	var actionErr error
+	if !d.callOnUI(func() { msg, actionErr = d.pages.gif.ParseFromBrowser(url) }) {
+		return browserFailure("Sookit 正在退出，请稍后重试")
+	}
+	if actionErr != nil {
+		return browserFailure(actionErr.Error())
+	}
+	d.host.Go("gif")
+	return browser.Response{"ok": true, "message": msg}
+}
+
+// browserMonitor routes the extension's "加入直播监控" action into the
+// monitor page. Duplicate video IDs return the existing card ID with
+// duplicate:true (and still switch to the page, like the legacy handler).
+func (d *desktop) browserMonitor(req browser.Request) browser.Response {
+	url, err := browser.NormalizeBrowserURL(req.URL, "monitor")
+	if err != nil {
+		return browserFailure(err.Error())
+	}
+	if d.pages == nil || d.pages.monitor == nil {
+		return browserFailure("监控页尚未就绪")
+	}
+	title, channel := "", ""
+	if req.VideoMetadata != nil {
+		title, channel = req.VideoMetadata.Title, req.VideoMetadata.Channel
+	}
+	var cardID string
+	var duplicate bool
+	var actionErr error
+	if !d.callOnUI(func() {
+		cardID, duplicate, actionErr = d.pages.monitor.MonitorFromBrowser(url, title, channel)
+	}) {
+		return browserFailure("Sookit 正在退出，请稍后重试")
+	}
+	if actionErr != nil {
+		return browserFailure(actionErr.Error())
+	}
+	d.host.Go("monitor")
+	resp := browser.Response{
+		"ok": true, "task_id": cardID,
+		"message": "已添加到 Sookit 监控列表，结束后自动下载",
+	}
+	if duplicate {
+		resp["duplicate"] = true
+		resp["message"] = "此视频已在 Sookit 监控列表中"
+	}
+	return resp
 }
 
 func browserTitle(url string, meta *browser.VideoMetadata) string {
@@ -105,37 +218,100 @@ func (d *desktop) browserDownloadBest(req browser.Request) browser.Response {
 	if err != nil {
 		return browserFailure(err.Error())
 	}
+	// Legacy download_from_browser refuses before touching the queue when
+	// yt-dlp is missing, instead of reporting a task that is bound to fail.
+	if d.a.ToolStatus().Source == "" {
+		return browserFailure("Sookit 尚未安装 yt-dlp，请到设置页下载安装")
+	}
 	meta := req.VideoMetadata
 	if meta == nil {
 		meta = &browser.VideoMetadata{}
 	}
 	title := browserTitle(url, meta)
 	cover := meta.CoverURL
-	if cover == "" {
-		if vid := sniff.ExtractYouTubeID(url); vid != "" {
-			if thumbs := sniff.BuildThumbnails(vid); len(thumbs) > 0 {
-				cover = thumbs[0].URL
-			}
+	vid := sniff.ExtractYouTubeID(url)
+	if cover == "" && vid != "" {
+		if thumbs := sniff.BuildThumbnails(vid); len(thumbs) > 0 {
+			cover = thumbs[0].URL
 		}
+	}
+	// The browser action shares the sniff page's save directory and enhanced
+	// sniff (remote components ejs) switch; signals are read on the UI thread.
+	if d.pages == nil || d.pages.sniff == nil {
+		return browserFailure("嗅探页尚未就绪")
+	}
+	var outDir string
+	var remote bool
+	if !d.callOnUI(func() { outDir, remote = d.pages.sniff.BrowserDownloadSettings() }) {
+		return browserFailure("Sookit 正在退出，请稍后重试")
 	}
 	duration := 0.0
 	if meta.Duration > 0 && meta.Duration <= browser.MaxVideoDurationSecond {
 		duration = float64(meta.Duration)
 	}
-	task, err := d.a.EnqueueYTDLP(app.DownloadRequest{
+	enqueue := d.enqueueYTDLP
+	if enqueue == nil {
+		enqueue = d.a.EnqueueYTDLP
+	}
+	task, err := enqueue(app.DownloadRequest{
 		URL:           url,
 		FormatSpec:    browser.BestVideoFormat,
+		OutputDir:     outDir,
 		Title:         title,
 		CoverURL:      cover,
 		Channel:       meta.Channel,
 		Duration:      duration,
+		Remote:        remote,
 		ExtraArgs:     []string{"--ignore-config", "--no-playlist"},
 		BrowserAction: "download_best",
 	})
 	if err != nil {
 		return browserFailure(err.Error())
 	}
+	// An X status without a known cover gets it from yt-dlp in the background;
+	// the task is already queued (legacy flow) and the late URL is written back
+	// to the active or completed record.
+	if vid == "" && cover == "" {
+		d.startLateXPoster(task.TaskID, url)
+	}
 	return browser.Response{"ok": true, "task_id": task.TaskID, "message": "最佳画质下载已加入 Sookit 任务队列"}
+}
+
+// startLateXPoster backgrounds the X poster lookup for a queued browser
+// download. It uses the desktop background context (cancelled on quit) and a
+// 20 second cap like the legacy fetch_x_poster_url worker; a late result is
+// ignored after shutdown or when the task no longer exists.
+func (d *desktop) startLateXPoster(taskID, rawURL string) {
+	ctx := d.bgCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				d.a.Log.Warnf("[browser] 补抓 X 封面异常: %v", r)
+			}
+		}()
+		fetchCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		poster := d.lookupXPoster(fetchCtx, rawURL)
+		cancel()
+		if ctx.Err() != nil || poster == "" {
+			return
+		}
+		if d.a.Queue != nil && d.a.Queue.UpdateCoverURL(taskID, poster) {
+			d.a.Log.Infof("[browser] 已补写 X 视频封面: %s", taskID)
+		}
+	}()
+}
+
+func (d *desktop) lookupXPoster(ctx context.Context, rawURL string) string {
+	if d.fetchXPoster != nil {
+		return d.fetchXPoster(ctx, rawURL)
+	}
+	return sniff.FetchXPosterURL(ctx, rawURL, &d.a.SniffOpts)
 }
 
 func (d *desktop) browserDownloadCover(req browser.Request) browser.Response {

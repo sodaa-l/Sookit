@@ -2,6 +2,7 @@ package monitorpage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -144,23 +145,62 @@ func (p *Page) handleAdd() {
 	p.addSingleCard(gen, rawURL, rawURL)
 }
 
+// MonitorFromBrowser handles the browser-extension "monitor" request on the
+// UI goroutine. It mirrors the legacy monitor_from_browser: a video already on
+// the list by YouTube ID returns duplicate with its existing card ID, missing
+// yt-dlp is an error, and success adds a card (with the extension's display
+// title/channel until the first check refreshes them) and starts its first
+// live check through the normal card worker.
+func (p *Page) MonitorFromBrowser(rawURL, title, channel string) (cardID string, duplicate bool, err error) {
+	rawURL = strings.TrimSpace(rawURL)
+	videoID := sniff.ExtractYouTubeID(rawURL)
+	for _, c := range p.cards.Peek() {
+		if c != nil && videoID != "" && sniff.ExtractYouTubeID(c.URL) == videoID {
+			return c.ID, true, nil
+		}
+	}
+	if p.a == nil || p.a.ToolStatus().Source == "" {
+		return "", false, errors.New("yt-dlp 不可用，请先在设置页配置")
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = rawURL
+	}
+	card := p.addCardWithMetadata(p.currentGen(), rawURL, title, strings.TrimSpace(channel))
+	if card == nil {
+		return "", false, errors.New("无法添加监控")
+	}
+	p.appendLog(fmt.Sprintf("[%s] 已从浏览器添加直播 / Premiere 监控", card.ID))
+	return card.ID, false, nil
+}
+
 // addSingleCard appends one card and starts its dedicated poller. UI goroutine
 // only.
 func (p *Page) addSingleCard(gen uint64, rawURL, title string) {
+	p.addCardWithMetadata(gen, rawURL, title, "")
+}
+
+// addCardWithMetadata appends one card, optionally pre-filling its channel
+// from browser metadata, and starts its dedicated poller. UI goroutine only.
+func (p *Page) addCardWithMetadata(gen uint64, rawURL, title, channel string) *CardModel {
 	if strings.TrimSpace(rawURL) == "" {
-		return
+		return nil
 	}
 	if strings.TrimSpace(title) == "" {
 		title = rawURL
 	}
 	p.nextID++
 	card := newCardModel(fmt.Sprintf("任务%d", p.nextID), rawURL, title)
+	if channel = strings.TrimSpace(channel); channel != "" {
+		card.apply(func(s *CardState) { s.Channel = channel })
+	}
 	cur := p.cards.Peek()
 	next := make([]*CardModel, 0, len(cur)+1)
 	next = append(next, cur...)
 	next = append(next, card)
 	p.cards.Set(next)
 	p.startCardWorker(card, gen)
+	return card
 }
 
 func (p *Page) sniffChannelOnce(ctx context.Context, rawURL string) (*sniff.Channel, error) {

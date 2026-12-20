@@ -4,6 +4,7 @@
 > 新仓基线：D:/project/sookit-mygo，分支 feat/mygo-native-rewrite，提交 69f7561（build.261220.10）
 > 旧仓基线：D:/VideoToolBox，提交 474b574（严格只读，仅作对照）
 > 性质：只读核对后的差异记录与待办清单，不代表已实现修复；外部公网链路（YouTube/X 反爬、真实 UAC、真实 NSIS 安装）未在本次核对中重新实测。
+> 2026-12-21 更新：D-01、D-02 已实现并通过测试（决策 107、108）；D-05 仍未做，其余条目未重新复核。
 > 关联文档：docs/DELIVERY.md（已交付能力与已知限制）、docs/MANUAL_FOLLOWUPS.md（人工步骤）、docs/research/old-repo-spec.md（旧仓规格）、docs/decisions/（新仓实现决策）。
 
 ## 0. 状态与优先级
@@ -20,8 +21,8 @@
 
 | 编号 | 领域 | 差异摘要 | 类型 | 优先级 | 建议 |
 |---|---|---|---|---|---|
-| D-01 | 浏览器桥接 | 扩展直推 sniff / parse_gif / monitor 未接页面，返回未接入回执 | 缺口 | P0 | 修复 |
-| D-02 | 浏览器下载 | download_best 忽略页面保存目录与增强嗅探开关，X 无已知封面时不补抓迟到封面，不预检 yt-dlp | 缩水 | P0 | 修复 |
+| D-01 | 浏览器桥接 | 扩展直推 sniff / parse_gif / monitor 未接页面，返回未接入回执 | 缺口 | P0 | ✅ 已修复（107） |
+| D-02 | 浏览器下载 | download_best 忽略页面保存目录与增强嗅探开关，X 无已知封面时不补抓迟到封面，不预检 yt-dlp | 缩水 | P0 | ✅ 已修复（108） |
 | D-03 | 直播监控 | 监控卡片无旧封面；下载完成后不自动保存 标题_cover.jpg | 缩水 | P1 | 修复 |
 | D-04 | 直播监控 | 队列下载失败后不清理失败项、不自动按间隔重启监控 | 缩水 | P1 | 修复 |
 | D-05 | 自动更新 | 无启动/周期检查、更新红点/提示条/通知、忽略版本按钮、安装器下载与运行入口 | 缩水 | P0 | 修复或确认降级 |
@@ -50,10 +51,12 @@
 - **新仓**：desktop_browser.go 的 handleBrowserRequest 中，status / activate 已接，download_best / download_cover 已接；sniff / parse_gif / monitor 统一返回“此版本的浏览器直推 … 尚未接入页面，请在 Sookit 对应页面粘贴链接”。设置页仍完整管理扩展与宿主。
 - **影响**：Chrome 扩展的主菜单前三个直推动作不可用，只能手动到对应页粘贴链接；扩展看似已安装但功能不完整。
 - **验收标准**：
-  - [ ] 扩展触发 sniff：主窗/嗅探页显示并开始嗅探，忙碌时返回与旧仓一致的失败回执，缺 yt-dlp 时预检拒绝。
-  - [ ] 扩展触发 parse_gif：切换/激活动图页并开始解析，回执为已开始；解析结果/失败按 D-09 通知。
-  - [ ] 扩展触发 monitor：按视频 ID 去重，已存在返回 duplicate 回执；成功添加到监控列表并开始首次嗅探；缺 yt-dlp 返回明确错误。
-  - [ ] 三项均受浏览器扩展开关拦截，status / activate 仍不受总闸限制；自动化/单测覆盖成功、重复、忙碌、缺依赖、总闸关闭。
+  - [x] 扩展触发 sniff：嗅探页填入 URL 并开始嗅探，忙碌时返回与旧仓一致的失败回执，缺 yt-dlp 时预检拒绝。（2026-12-21 完成）
+  - [x] 扩展触发 parse_gif：切换并开始解析动图页，回执为已开始；在途解析按旧仓 supersede（取消旧代次、重新开始），不是报忙。（2026-12-21 完成）
+  - [ ] 解析结果/失败按 D-09 通知：D-09 单列 P2，本次未做，仍待办。
+  - [x] 扩展触发 monitor：按视频 ID 去重，已存在返回 duplicate 回执；成功添加到监控列表并开始首次嗅探；缺 yt-dlp 返回明确错误。（2026-12-21 完成）
+  - [x] 三项均受浏览器扩展开关拦截，status / activate 仍不受总闸限制；自动化/单测覆盖成功、重复、忙碌、缺依赖、总闸关闭。（2026-12-21 完成）
+- **2026-12-21 实现（决策 107）**：`callOnUI` 把三个动作投到 UI goroutine 调用页面入口；仅成功后 `host.Go` 切页，不 showMain；总闸判断不变。测试见 `desktop_browser_direct_test.go`。
 - **证据位置**：新仓 desktop_browser.go（handleBrowserRequest）；旧仓规格 docs/research/old-repo-spec.md §5.4；旧仓 src/sookit/pages/{youtube_page,gif_page,monitor_page}.py 的 from_browser 方法。
 
 ### D-02 浏览器 download_best 的目录、增强嗅探、迟到封面与预检（P0，缩水）
@@ -67,10 +70,11 @@
 - **新仓**：desktop_browser.go 的 browserDownloadBest 调用 app.EnqueueYTDLP 时 OutputDir 留空（固定默认 DownloadsDir），Remote 未传（零值 false），ExtraArgs 有 --ignore-config --no-playlist，格式为 BestVideoFormat；没有 yt-dlp 预检；只从 video_metadata.CoverURL 或 YouTube 缩略图取封面，没有 X poster 后台补抓与 UpdateCoverURL 回写。
 - **影响**：从浏览器发起的“最佳画质下载”保存位置可能不符合用户的嗅探页设置；增强嗅探开关失效；X 视频可能没有封面；缺 yt-dlp 时返回“已加入队列”而随后任务失败，反馈滞后。
 - **验收标准**：
-  - [ ] 浏览器 download_best 与嗅探页共享保存目录；用户改保存目录后立即生效（空目录回退默认）。
-  - [ ] 浏览器 download_best 使用的 remote/ejs 设置与嗅探页增强嗅探开关一致（或在共享配置中明确持久化并有测试）。
-  - [ ] 缺 yt-dlp 时同步返回明确错误，不创建任务、不出现“已加入队列”假成功。
-  - [ ] X 状态链接无已知封面时，后台解析 poster 成功后主动更新任务 cover_url；任务已完成时同样写回 completed_tasks 并刷新完成卡片缩略图重试；失败/取消不残留任务或 goroutine。
+  - [x] 浏览器 download_best 与嗅探页共享保存目录；用户改保存目录后立即生效（空目录回退默认）。（2026-12-21 完成）
+  - [x] 浏览器 download_best 使用的 remote/ejs 设置与嗅探页增强嗅探开关一致（读取同一信号，不另存配置）。（2026-12-21 完成）
+  - [x] 缺 yt-dlp 时同步返回明确错误，不创建任务、不出现“已加入队列”假成功。（2026-12-21 完成）
+  - [x] X 状态链接无已知封面时，后台解析 poster 成功后主动更新任务 cover_url；任务已完成时同样写回 completed_tasks 并刷新完成卡片缩略图重试；失败/取消不残留任务或 goroutine。（2026-12-21 完成；完成页迟到缩略图重试沿用既有测试）
+- **2026-12-21 实现（决策 108）**：`browserDownloadBest` 预检 yt-dlp，经 `BrowserDownloadSettings` 读取嗅探页 `resolveOutDir()` 与 remote 开关并传入 `DownloadRequest`；X 无已知封面走 `startLateXPoster`（bgCtx + 20s，成功后 `Queue.UpdateCoverURL` 活动/已完成任务并持久化）。测试见 `desktop_browser_direct_test.go`。
 - **证据位置**：新仓 desktop_browser.go（browserDownloadBest）、internal/app/tasks.go（EnqueueYTDLP）、internal/sniff（FetchXPosterURL / BuildThumbnails）；旧仓规格 §5.4；旧仓 src/sookit/core/browser_downloads.py 与 youtube_page.download_from_browser。
 
 ### D-03 直播监控缺封面与完成后自动封面文件（P1，缩水）
@@ -277,12 +281,12 @@
 - 动图：X URL 清洗、解析/默认勾选/全选作用域、GIF 质量五档与自动参数内核、预算/宽度/色数策略、自定义参数校验与确认、转换任务不建 workspace、GIF 转换结果回调与任务完成记录。
 - 监控：YouTube 视频/频道/@handle 添加、频道批量添加、首次嗅探/元数据兜底、30/60 秒轮询、is_upcoming 倒计时与立即开始、was_live/live 自动入队格式、防重复提交、移除取消、设置热更新、连续 3 次失败终止（除 D-03/D-04 明列缺口外）。
 - 桌面基础：单实例、--silent、系统通知开关/焦点门控与任务失败摘要、关闭行为（隐藏/退出/任务确认，差异见 B-01）、任务完成动作（差异见 B-02）、开机自启 HKCU Run、主题模式/主题颜色持久化、依赖更新手动检查与 yt-dlp/Deno 下载（差异见 D-05/D-06）。
-- 浏览器桥接：协议帧长度/JSON 校验/16KiB 限制/单消息/5 秒超时、URL 白名单、Native Messaging host、扩展目录原样保留、命名管道当前用户+SYSTEM DACL、扩展开关 fail-closed、status/activate/download_best/download_cover 基础行为、诊断/修复/安装引导、源码态与打包态 host 清单（差异见 D-01/D-02/D-11）。
+- 浏览器桥接：协议帧长度/JSON 校验/16KiB 限制/单消息/5 秒超时、URL 白名单、Native Messaging host、扩展目录原样保留、命名管道当前用户+SYSTEM DACL、扩展开关 fail-closed、status/activate/download_best/download_cover 基础行为、诊断/修复/安装引导、源码态与打包态 host 清单（D-01/D-02 已于 2026-12-21 完成，仍待 D-11）。
 - 许可与资产：GPL-3.0-or-later、原 Sookit 图标、扩展目录、第三方声明、纯 Go 无 cgo 无 WebView、Release 无 e2e/automation/updater 泄漏（版本/打包见 DELIVERY）。
 
 ## 6. 建议处理顺序
 
-1. **第一批（P0）**：D-01 浏览器直推三动作 → D-02 浏览器 download_best 细节 → D-05 更新检查/提醒与忽略入口（先决定无签名阶段哪些保留）。
+1. **第一批（P0）**：D-01 浏览器直推三动作 → D-02 浏览器 download_best 细节 → D-05 更新检查/提醒与忽略入口（先决定无签名阶段哪些保留）。**D-01、D-02 已于 2026-12-21 完成（决策 107/108，见上方验收勾选）；D-05 待处理。**
 2. **第二批（P1）**：D-04 监控失败自动重试 → D-03 监控封面与自动封面文件 → D-08 嗅探手动停止 → D-07 文件拖放 → D-06 组件更新提权/取消。
 3. **第三批（P2 与决策记录）**：D-09/D-10 通知细节 → D-11 status.dark → D-12 格式边界；B-01~B-07 由产品确认保留项并在 DELIVERY/决策中记录。
 4. 每批修复完成后：更新本清单对应状态与验收勾选；运行 CGO_ENABLED=0 go test ./...、go vet ./...、CGO_ENABLED=0 go tool mygo vet ./...；如有版本/发布变化，按 scripts/build-release.ps1 重新构建并从干净提交验证。外部公网/真实 UAC/安装器项记录为人工后续，不阻塞本地测试。

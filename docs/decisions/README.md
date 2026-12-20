@@ -73,9 +73,9 @@
 | 59 | 表格视图新增「ID」列（format_id） | 迁移（行为参考） | internal/ui/pages/sniffpage |
 | 60 | 默认视图忽略 dubbed-auto 自动配音音轨 | 迁移（行为参考） | internal/sniff |
 | 61 | 视频嗅探的字幕与实时评论下载 | 迁移（行为参考） | internal/subtitle、sniffpage |
-| 62 | Chrome 视频页按钮与后台嗅探 | 迁移（行为目标参考；新实现当前仅部分直推动作接入，见决策 80 / DELIVERY） | internal/browser、desktop_browser.go |
+| 62 | Chrome 视频页按钮与后台嗅探 | 迁移（行为目标参考；sniff/parse_gif/monitor 已于决策 107 接入页面） | internal/browser、desktop_browser.go |
 | 63 | 设置页 Chrome 扩展引导区改版 | 未迁移旧 Fluent 引导区布局；Chrome 引导功能由新设置页 MyGo 原生实现 | 决策 81、settingspage |
-| 64 | Chrome 视频菜单与直接后台下载 | 迁移（行为目标参考；download_best 等已接，直推 sniff/parse_gif/monitor 暂未接页面） | internal/browser、desktop_browser.go |
+| 64 | Chrome 视频菜单与直接后台下载 | 迁移（行为目标参考；download_best 已于决策 108 补齐，直推三动作见决策 107） | internal/browser、desktop_browser.go |
 | 65 | 浏览器静默冷启动的日志、首次窗口尺寸与提示定位 | 迁移（部分适用：--silent、UTF-8 日志、初始窗口尺寸/不提前显示；旧 PyQt InfoBar 定位细节不适用） | desktop.go、internal/applog |
 | 66 | 浏览器封面逐档直接下载 | 迁移（行为参考） | desktop_browser.go（异步下载与回退） |
 | 67 | 浏览器扩展工具栏面板 | 迁移（行为参考；扩展目录原样复制到新仓 browser-extension/） | browser-extension/ |
@@ -83,7 +83,7 @@
 | 69 | 线上固定 Inno Setup 7 并保留默认防护 | 未迁移：新仓使用 MyGo NSIS（go tool mygo build），无 Inno Setup/ISCC 流程 | 决策 82、CI |
 | 70 | 浏览器桥接一键修复 | 迁移（行为参考） | internal/browser（Repair/Diagnose） |
 | 71 | 直播监控列表使用封面卡片 | 迁移（部分适用：封面卡片交互/状态参考；旧 Qt 自适应流式布局细节不适用） | internal/ui/pages/monitorpage |
-| 72 | 浏览器统一直播 / Premiere 监控入口 | 迁移（行为目标参考；monitor 直推暂未接页面，诚实回执提示手动操作） | internal/browser、desktop_browser.go |
+| 72 | 浏览器统一直播 / Premiere 监控入口 | 迁移（行为目标参考；monitor 直推已于决策 107 接入页面） | internal/browser、desktop_browser.go |
 | 73 | 检测旧浏览器桥接并在源码模式后台重建 | 迁移（行为参考） | internal/browser（源码态重建 host） |
 
 ## 迁移来源与边界

@@ -66,6 +66,23 @@ func (p *Page) callSniff(ctx context.Context, rawURL string) (*sniff.Info, error
 	return sniff.Sniff(ctx, rawURL, opts)
 }
 
+// SniffFromBrowser handles a browser-extension "sniff" request. It mirrors the
+// legacy sniff_from_browser: an in-flight sniff is rejected, a missing yt-dlp
+// is rejected, and success fills the URL field and starts the normal sniff
+// flow. The desktop bridge runs it on the UI goroutine and switches to this
+// page only after a successful start.
+func (p *Page) SniffFromBrowser(rawURL string) (string, error) {
+	if p.sniffing.Peek() {
+		return "", errors.New("Sookit 正在嗅探其他请求，请完成后再试")
+	}
+	if p.app == nil || p.app.ToolStatus().Source == "" {
+		return "", errors.New("Sookit 尚未安装 yt-dlp，请到设置页下载安装")
+	}
+	p.url.Set(strings.TrimSpace(rawURL))
+	p.startSniff()
+	return "Sookit 已在后台开始嗅探", nil
+}
+
 // startSniff is the 嗅探 handler. It clears the previous result, starts a new
 // generation, and calls SniffFunc/sniff.Sniff in a goroutine.
 func (p *Page) startSniff() {
@@ -467,6 +484,14 @@ func (p *Page) resolveOutDir() string {
 		return p.app.DownloadsDir()
 	}
 	return paths.DownloadsDir()
+}
+
+// BrowserDownloadSettings returns the sniff page's current save directory
+// (resolved to the default Downloads folder when the field is empty) and its
+// "增强嗅探 (使用 ejs)" switch for a browser download_best request. Call it on
+// the UI goroutine, as the desktop bridge does through the shell host.
+func (p *Page) BrowserDownloadSettings() (outDir string, remote bool) {
+	return p.resolveOutDir(), p.remote.Peek()
 }
 
 func (p *Page) bestCoverURL() string {

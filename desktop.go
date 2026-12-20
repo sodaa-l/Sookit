@@ -37,8 +37,14 @@ type desktop struct {
 
 	win     *mygo.Window
 	host    *shell.Host
+	pages   *pageSet
 	tray    *mygo.Tray
 	browser *browser.Server
+
+	// Test hooks for the browser bridge. Nil uses app.EnqueueYTDLP and
+	// sniff.FetchXPosterURL; production leaves them nil.
+	enqueueYTDLP func(app.DownloadRequest) (queue.TaskSnapshot, error)
+	fetchXPoster func(ctx context.Context, rawURL string) string
 
 	quitting atomic.Bool
 	notifyID atomic.Int64
@@ -103,7 +109,8 @@ func (d *desktop) setup() {
 			}
 		}
 	}
-	d.host = shell.New(buildPages(d.a))
+	d.pages = buildPageSet(d.a)
+	d.host = shell.New(d.pages.list)
 	d.host.Current.Set("sniff")
 	// Native chrome (caption buttons, tray menu, dialogs) follows the saved
 	// in-app appearance instead of only the Windows app-mode setting.

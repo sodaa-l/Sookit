@@ -160,4 +160,13 @@
 
 ## 已知限制/人工后续
 
-见 docs/DELIVERY.md 第 7 节与 docs/MANUAL_FOLLOWUPS.md：无签名更新降级（仅检查/打开 Release）、Chrome 商店/代码签名/更新密钥、公网 YouTube/X 反爬限制、托盘/通知/自动关机差异、浏览器直推三动作未接入、NVENC 未实测、无 -race 环境、NSIS 安装器未在系统实际安装等。
+见 docs/DELIVERY.md 第 7 节与 docs/MANUAL_FOLLOWUPS.md：无签名更新降级（仅检查/打开 Release）、Chrome 商店/代码签名/更新密钥、公网 YouTube/X 反爬限制、托盘/通知/自动关机差异、NVENC 未实测、无 -race 环境、NSIS 安装器未在系统实际安装等。（2026-12-21 D-01/D-02 已修复，浏览器直推三动作未接入不再是当前限制；真实 Chrome 扩展端直推仍未复测，D-09 通知仍待办。）
+
+## 交付后追加（2026-12-21，决策 107/108）
+
+- 用户确认先做差异清单 P0 的 D-01、D-02；D-05 自动更新暂未做。开工前 git 工作区干净（HEAD cbcf162，领先 origin 17 个提交；另有历史 stash backup: font-14 experiment before 13 DIP floor 未改）。
+- **D-01（决策 107）**：`pages.go` 新增 `pageSet`/`buildPageSet` 并保存到 `desktop.pages`；`desktop_browser.go` 接 `sniff/parse_gif/monitor`，经 `callOnUI`（host.Post + 等待，bgCtx 取消时返回退出中）在 UI goroutine 调页面入口，成功后 `host.Go(页面)`，不 showMain。`sniffpage.SniffFromBrowser`：忙碌/缺 yt-dlp 按旧仓文案拒绝，成功填 URL+startSniff。`gifpage` 拆分 `startParse`→`beginParse`，`ParseFromBrowser` 校验 X 状态链接并代次取消重启（旧仓 supersede 语义，不报忙）。`monitorpage.MonitorFromBrowser`：按 ExtractYouTubeID 去重（重复 ok+duplicate+已有 task_id，先于依赖检查）、缺依赖精确报错、成功 addCardWithMetadata（标题/频道预填）并立即 startCardWorker 首查。
+- **D-02（决策 108）**：`sniffpage.BrowserDownloadSettings` 返回 `resolveOutDir()`（空回退默认 Downloads）与 remote 开关；`browserDownloadBest` 缺 yt-dlp 先拒绝（不入队）、把 OutputDir/Remote 传入 `DownloadRequest`（其余 FormatSpec/ExtraArgs/metadata 不变）；X 无已知封面时 `startLateXPoster` 用 bgCtx+20s 后台 `sniff.FetchXPosterURL`，成功后 `Queue.UpdateCoverURL`（活动/已完成均写、已完成持久化并 EventTaskUpdated→完成页既有迟到缩略图重试）；取消/空结果不写。`desktop` 增加仅测试钩子 `enqueueYTDLP`/`fetchXPoster`。
+- 新增 `desktop_browser_direct_test.go` 12 项测试：sniff 成功/忙碌/缺依赖、monitor 成功+去重+缺依赖、parse_gif 重启、总闸关闭（四个业务动作+status/activate）、download_best 目录/remote/参数、默认目录回退、yt-dlp 预检、迟到 X 封面写已完成并落盘、空结果保留任务、退出取消不写。
+- 文档：新增 docs/decisions/107-browser-direct-page-actions.md、108-browser-download-best-parity.md；更新 DEVELOPMENT 决策索引/浏览器桥描述/已知边界、FEATURE_PARITY_CHECKLIST 状态与验收勾选、DELIVERY、MANUAL_FOLLOWUPS、decisions/README 与 80 的更新说明。D-01 的 parse_gif 结果通知仍按 D-09（P2）待办；D-09 未做。
+- 验证：`CGO_ENABLED=0 go test -count=1 ./...` 24 个包全部 ok；`CGO_ENABLED=0 go vet ./...`、`CGO_ENABLED=0 go tool mygo vet ./...` 通过；`CGO_ENABLED=0 go build ./...` 通过。未升版（版本仍 .13）、未重建 dist、未 push。
