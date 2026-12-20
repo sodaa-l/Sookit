@@ -78,7 +78,7 @@
 - 已完成页（决策 95）：由纵向大列表卡改为原仓 CompletedThumbnailCard 风格无边框自适应网格（RepeatAutoFill 250–500，max 5 列），每张只保留 16:9 封面（MinHeight 140、Contain、圆角 8）、16 DIP 粗体两行标题、13 DIP 频道/时长单行 meta（严格四空格拼接）；无图时亮/暗灰底 VIDEO/MUSIC 图标，封面悬停叠旧仓半透明层；点击封面弹 MyGo Popover 命令条：打开文件（新增 App.Hooks.OpenFile → rundll32 默认程序）、打开文件夹、删除文件。删除：普通任务弹旧仓确认框「确定要删除吗？」，复选「同时删除本地文件」默认不勾选，取消无副作用；勾选确定后删除输出文件并清理记录/封面缓存，不勾选仅移除记录；批任务/目录记录无确认且只删记录与缓存，不动目录。
 - 缩略图真实来源链：queuepage.ensureThumb 后台顺序尝试 covers/<task_id>.jpg 缓存 → metadata.cover_data → input_img → input_video 经 media.ExtractVideoFrame 抽帧并回写 covers 缓存（仅此来源写回）→ CoverURL HTTP 下载（UA Mozilla/5.0、10s、32MiB 上限）；迟到 cover_url 对新 URL 重试；所有来源失败才显示占位。解码与发布仍在 UI 线程 c.Post，View cleanup 取消后台 context，删除记录清 thumb 状态并阻止迟到回写。嗅探页常规/兜底成功保存 coverData，入队写入 metadata.cover_data；动图原有 cover_data 保留，工具页既有 input_video 可直接抽帧。
 - 新增/更新队列测试：TestCompletedGridMatchesLegacyLook（720/881/1440 宽 2/3/5 列、封面比例/最小高/元信息）、TestCompletedDeleteCanDeleteDiskFileAndCoverCache、TestCompletedDeleteBatchCleansRecordOnly、TestCompletedThumbnailSourcesAndLateCover（四来源与迟到封面、仅抽帧写缓存）、更新旧完成/删除/缩略图/加载测试；嗅探 TestDownloadEnqueuesYTDLPTask 断言封面字节传递。三页面包与最终全量 CGO_ENABLED=0 go test -count=1 ./...（24 包）、go vet ./...、go tool mygo vet ./... 全通过。
-- 版本三处同步递增为 build.261220.10 / 261220.10；DEVELOPMENT（模块、数据契约、决策索引 94/95）、README、DELIVERY、MANUAL_FOLLOWUPS、progress 已同步；同日由 scripts/build-release.ps1 -SkipTests 从干净提交重建 .10 Release。
+- 版本三处同步递增为 build.261220.10 / 261220.10；DEVELOPMENT（模块、数据契约、决策索引 94/95）、README、DELIVERY、MANUAL_FOLLOWUPS、progress 已同步；同日由 scripts/build-release.ps1 -SkipTests 从干净提交重建 .10 Release：Sookit.exe 17,427,968B、sookit-native-host.exe 3,655,680B、未签名 Sookit-Setup-261220.10.exe ≈6.82 MiB、便携 zip ≈8.92 MiB，vcs.modified=false、CGO_ENABLED=0，精确哈希/SHA 见 dist/build-info.txt。
 
 ## 最终交付
 
