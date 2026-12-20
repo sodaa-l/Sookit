@@ -858,6 +858,8 @@ func TestCompletedDeleteCanDeleteDiskFileAndCoverCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	outFile := filepath.Join(outDir, "可删除.mp4")
+	started := make(chan struct{})
+	release := make(chan struct{})
 	snap, err := h.m.AddTask(queue.TaskSpec{
 		TaskType:  queue.TaskTypeYTDLP,
 		Title:     "可删除视频",
@@ -867,14 +869,28 @@ func TestCompletedDeleteCanDeleteDiskFileAndCoverCache(t *testing.T) {
 				return err
 			}
 			ctx.SetOutputs([]string{outFile})
-			return nil
+			close(started)
+			select {
+			case <-ctx.Done():
+				return context.Canceled
+			case <-release:
+				return nil
+			}
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.waitStatus(snap.TaskID, queue.TaskStatusCompleted)
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("task executor did not start")
+	}
 
+	// Write the cover cache before allowing the task to complete. ensureThumb
+	// treats a missing file as a failed load and only retries when a new
+	// cover_url arrives, so writing the cache after the completion snapshot was
+	// observed by the UI could leave the tile on its placeholder forever.
 	img := image.NewRGBA(image.Rect(0, 0, 16, 9))
 	for y := 0; y < 9; y++ {
 		for x := 0; x < 16; x++ {
@@ -887,8 +903,11 @@ func TestCompletedDeleteCanDeleteDiskFileAndCoverCache(t *testing.T) {
 	}
 	coverPath := filepath.Join(h.dir, "covers", snap.TaskID+".jpg")
 	if err := os.WriteFile(coverPath, jpg.Bytes(), 0o644); err != nil {
+		close(release)
 		t.Fatal(err)
 	}
+	close(release)
+	h.waitStatus(snap.TaskID, queue.TaskStatusCompleted)
 
 	h.click("已完成")
 	h.waitText("可删除视频")
