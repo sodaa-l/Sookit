@@ -1212,7 +1212,7 @@ func TestBuildOptionRowsAdaptiveColumns(t *testing.T) {
 		{7, 3, []int{3, 3, 1}, 3},
 	}
 	for _, tc := range cases {
-		rows := buildOptionRows(sniff.OptionKindVideo, makeOpts(tc.n))
+		rows := buildOptionRows(sniff.OptionKindVideo, makeOpts(tc.n), optionColumns(tc.n))
 		if len(rows) != tc.rows {
 			t.Fatalf("n=%d: got %d rows, want %d", tc.n, len(rows), tc.rows)
 		}
@@ -1315,6 +1315,133 @@ func TestDefaultViewThreeColumnsFillRow(t *testing.T) {
 	}
 }
 
+func TestSharedOptionColumnsTakeLargerRuleAcrossGroups(t *testing.T) {
+	makeOpts := func(kind, prefix string, n int) []sniff.ViewOption {
+		out := make([]sniff.ViewOption, n)
+		for i := range out {
+			out[i] = sniff.ViewOption{ID: fmt.Sprintf("%s%d", prefix, i), Kind: kind, Title: fmt.Sprintf("%s-%d", prefix, i), Subtitle: "avc1 · mp4", Spec: "mp4"}
+		}
+		return out
+	}
+	cases := []struct{ video, audio, want int }{
+		{0, 0, 0},
+		{1, 0, 1}, {2, 3, 3}, {4, 2, 2}, {4, 3, 3}, {3, 4, 3},
+		{5, 1, 3}, {1, 4, 2}, {4, 0, 2}, {0, 4, 2}, {5, 5, 3}, {7, 4, 3},
+	}
+	for _, tc := range cases {
+		if got := sharedOptionColumns(tc.video, tc.audio); got != tc.want {
+			t.Fatalf("sharedOptionColumns(%d,%d)=%d, want %d", tc.video, tc.audio, got, tc.want)
+		}
+		if tc.want == 0 {
+			continue
+		}
+		groups := []struct {
+			kind, prefix string
+			n            int
+		}{
+			{sniff.OptionKindVideo, "v", tc.video},
+			{sniff.OptionKindAudio, "a", tc.audio},
+		}
+		for _, g := range groups {
+			if g.n == 0 {
+				continue
+			}
+			rows := buildOptionRows(g.kind, makeOpts(g.kind, g.prefix, g.n), tc.want)
+			if wantRows := (g.n + tc.want - 1) / tc.want; len(rows) != wantRows {
+				t.Fatalf("video=%d audio=%d kind=%s: got %d rows, want %d", tc.video, tc.audio, g.kind, len(rows), wantRows)
+			}
+			placed := 0
+			for ri, row := range rows {
+				if row.Cols != tc.want {
+					t.Fatalf("video=%d audio=%d kind=%s row=%d: Cols=%d, want shared %d", tc.video, tc.audio, g.kind, ri, row.Cols, tc.want)
+				}
+				wantCells := tc.want
+				if ri == len(rows)-1 {
+					wantCells = g.n - ri*tc.want
+				}
+				if len(row.Cells) != wantCells {
+					t.Fatalf("video=%d audio=%d kind=%s row=%d: got %d cells, want %d", tc.video, tc.audio, g.kind, ri, len(row.Cells), wantCells)
+				}
+				for _, cell := range row.Cells {
+					if cell.Kind != g.kind || cell.Opt.ID != fmt.Sprintf("%s%d", g.prefix, placed) {
+						t.Fatalf("kind=%s: cell=%+v, want index %d in order", g.kind, cell, placed)
+					}
+					placed++
+				}
+			}
+			if placed != g.n {
+				t.Fatalf("kind=%s: placed %d cells, want %d", g.kind, placed, g.n)
+			}
+		}
+	}
+}
+
+func TestSharedColumnsAlignVideoAndAudioCards(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	p.info.Set(&sniff.Info{Title: "共享列数", Channel: "测试频道", Duration: 120, ID: "abc123DEF45"})
+	mk := func(kind, prefix string, n int) []sniff.ViewOption {
+		out := make([]sniff.ViewOption, n)
+		for i := range out {
+			out[i] = sniff.ViewOption{ID: fmt.Sprintf("%s%d", prefix, i), Kind: kind, Title: fmt.Sprintf("%s%d", prefix, i+1), Subtitle: "avc1 · mp4", Spec: "mp4"}
+		}
+		return out
+	}
+	videoOpts := mk(sniff.OptionKindVideo, "V", 4)
+	audioOpts := mk(sniff.OptionKindAudio, "A", 3)
+	// Four videos alone would use two columns; three audio options use three,
+	// so both groups must share three columns and the video group becomes 3+1.
+	cols := sharedOptionColumns(len(videoOpts), len(audioOpts))
+	if cols != 3 {
+		t.Fatalf("shared columns = %d, want 3", cols)
+	}
+	p.viewOpts.Set(sniff.ViewOptions{Video: videoOpts, Audio: audioOpts})
+	p.videoRows.Set(buildOptionRows(sniff.OptionKindVideo, videoOpts, cols))
+	p.audioRows.Set(buildOptionRows(sniff.OptionKindAudio, audioOpts, cols))
+	tt := ui.NewTester(p.View, 880, 1000)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	tt.Frame()
+	rect := func(title string) ui.Rect {
+		t.Helper()
+		r, ok := tt.Find(title + " · avc1 · mp4")
+		if !ok {
+			t.Fatalf("card %s not found; texts=%q", title, tt.Texts())
+		}
+		return r
+	}
+	near := func(a, b float32) bool { return math.Abs(float64(a-b)) <= 0.6 }
+	v := []ui.Rect{rect("V1"), rect("V2"), rect("V3"), rect("V4")}
+	a := []ui.Rect{rect("A1"), rect("A2"), rect("A3")}
+	for i := 1; i < 3; i++ {
+		if !near(v[i].Y, v[0].Y) {
+			t.Fatalf("video card %d should share the first row with V1: V1=%+v card=%+v", i+1, v[0], v[i])
+		}
+	}
+	if !(v[0].X < v[1].X && v[1].X < v[2].X) {
+		t.Fatalf("first three video cards should occupy three left-to-right columns: %+v %+v %+v", v[0], v[1], v[2])
+	}
+	if !(v[3].Y > v[0].Y+v[0].H-1) {
+		t.Fatalf("V4 should wrap to a second video row: V1=%+v V4=%+v", v[0], v[3])
+	}
+	if !near(v[3].X, v[0].X) || !near(v[3].W, v[0].W) {
+		t.Fatalf("V4 should keep the first video column width, not stretch: V1=%+v V4=%+v", v[0], v[3])
+	}
+	if !near(a[0].Y, a[1].Y) || !near(a[1].Y, a[2].Y) || !(a[0].X < a[1].X && a[1].X < a[2].X) {
+		t.Fatalf("three audio cards should share one row and three columns: %+v %+v %+v", a[0], a[1], a[2])
+	}
+	for i := 0; i < 3; i++ {
+		if !near(a[i].X, v[i].X) || !near(a[i].W, v[i].W) {
+			t.Fatalf("audio card %d should align with video column %d: audio=%+v video=%+v", i+1, i+1, a[i], v[i])
+		}
+	}
+	for i := 1; i < len(v); i++ {
+		if !near(v[i].W, v[0].W) {
+			t.Fatalf("video card %d width %.2f differs from V1 width %.2f; all rows must share three tracks", i+1, v[i].W, v[0].W)
+		}
+	}
+}
+
 func TestOptionCardsKeepGeometryWhenSelectionChanges(t *testing.T) {
 	env := newTestEnv(t)
 	p := env.page
@@ -1332,8 +1459,9 @@ func TestOptionCardsKeepGeometryWhenSelectionChanges(t *testing.T) {
 		{ID: "a3", Kind: sniff.OptionKindAudio, Title: "32kbps", Subtitle: "mp4", Spec: "hls-audio-32000-Audio"},
 	}
 	p.viewOpts.Set(sniff.ViewOptions{Video: videoOpts, Audio: audioOpts})
-	p.videoRows.Set(buildOptionRows(sniff.OptionKindVideo, videoOpts))
-	p.audioRows.Set(buildOptionRows(sniff.OptionKindAudio, audioOpts))
+	sharedCols := sharedOptionColumns(len(videoOpts), len(audioOpts))
+	p.videoRows.Set(buildOptionRows(sniff.OptionKindVideo, videoOpts, sharedCols))
+	p.audioRows.Set(buildOptionRows(sniff.OptionKindAudio, audioOpts, sharedCols))
 	p.selKind.Set(sniff.OptionKindVideo)
 	p.selIndex.Set(0)
 	tt := ui.NewTester(p.View, 880, 820)
@@ -1463,7 +1591,8 @@ func TestDefaultViewPartialLastRowKeepsColumnWidth(t *testing.T) {
 		mk("v4", "720p", 720), mk("v5", "480p", 480),
 	}
 	p.viewOpts.Set(sniff.ViewOptions{Video: videoOpts})
-	p.videoRows.Set(buildOptionRows(sniff.OptionKindVideo, videoOpts))
+	cols := sharedOptionColumns(len(videoOpts), 0)
+	p.videoRows.Set(buildOptionRows(sniff.OptionKindVideo, videoOpts, cols))
 	tt := ui.NewTester(p.View, 880, 820)
 	t.Cleanup(tt.Close)
 	tt.Frame()

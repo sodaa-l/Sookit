@@ -177,8 +177,9 @@ func (p *Page) finishSniff(gen uint64, rawURL string, info *sniff.Info, err erro
 func (p *Page) buildOptions(info *sniff.Info) {
 	opts := sniff.BuildViewOptions(info)
 	p.viewOpts.Set(opts)
-	p.videoRows.Set(buildOptionRows(sniff.OptionKindVideo, opts.Video))
-	p.audioRows.Set(buildOptionRows(sniff.OptionKindAudio, opts.Audio))
+	cols := sharedOptionColumns(len(opts.Video), len(opts.Audio))
+	p.videoRows.Set(buildOptionRows(sniff.OptionKindVideo, opts.Video, cols))
+	p.audioRows.Set(buildOptionRows(sniff.OptionKindAudio, opts.Audio, cols))
 	if kind, idx, ok := opts.DefaultSelection(); ok {
 		p.selKind.Set(kind)
 		p.selIndex.Set(idx)

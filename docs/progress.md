@@ -120,6 +120,12 @@
 - sniffpage：新增 `mediaSurfaceView()` 外卡（Grow1、WidthFill、MinHeight0、Gap0、Radius14、Background Surface、1px Border、Overflow Clip），把 `infoCardView` 与 `contentPanelView` 包在同一白色圆角表面内；两内层移除各自的 Background/Border/Radius，保留 Padding 12/14、Gap 10、Grow/NoShrink；中间无分隔线；URL 卡/底栏与页面间距 16 不变，底栏仍独立圆角12。页面 Key、控件、顺序、滚动、封面与空态内容均未改。
 - 验证：扩展 TestSniffLayoutIsVerticalWithBottomActionBar，用 Tester.Image 扫描 x=834 从封面顶到内容控件顶之前（scanEnd=cover.Y+cover.H+24-1），要求连续为当前测试主题 Surface（默认 MyGo 浅色 #F4F4F5, rgba244,244,245,255；真实 kit 主题为 #FFFFFF），覆盖原 16 DIP 缝隙区间；嗅探页全量测试通过。未构建发布包，版本保持 .13。新增 docs/decisions/101-sniff-shared-white-surface.md，DEVELOPMENT 索引 86 标注表面合并并新增 101。
 
+## 交付后追加（2026-12-21 00:13，决策 102）
+
+- 用户要求视频/音频两组共用较大规则列数、滚动条贴白色区域边缘。sniffpage helpers：`sharedOptionColumns(videoCount,audioCount)=max(optionColumns(video),optionColumns(audio))`；`buildOptionRows(kind,opts,cols)` 显式接收共享列数；`actions.go buildOptions` 计算一次后同时用于 videoRows/audioRows。视频4+音频3 → 共享3列，视频3+1，音频3；视频4+音频2 →2列；末行槽位/历史单组规则保留。
+- 滚动条：`contentPanelView` 外层 Padding 改 `(12,0,12,14)`，标签行和默认/表格/字幕三个滚动内容列各 `PaddingRight(14)`，ScrollView 加 `.Key("sniff-scroll")` 并延伸到白卡内右缘，再 `.ScrollbarInsets(s.Pad(0,-3,0,0))` 抵消 MyGo 默认3 DIP拇指内缩；白卡 Overflow Clip 保留。实测 thumb x=846..851→x=849..854，紧邻外卡 border x=855（默认测试主题）：内容卡片右缘距 border 14 DIP 不变。
+- 测试：新增 TestSharedOptionColumnsTakeLargerRuleAcrossGroups、TestSharedColumnsAlignVideoAndAudioCards、TestContentScrollbarFlushWithSharedWhiteCardEdge（880×820/1000，24选项溢出、hover+Wheel、像素扫描）；更新既有测试 buildOptionRows 调用。未构建发布包，版本保持 .13；新增 docs/decisions/102-shared-option-columns-and-flush-scrollbar.md，DEVELOPMENT 索引更新。
+
 ## 最终交付
 
 - 便携目录：dist/Sookit-261220.13-windows-amd64/；zip：dist/Sookit-261220.13-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.13.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.13-amd64.exe）；元数据：dist/build-info.txt。

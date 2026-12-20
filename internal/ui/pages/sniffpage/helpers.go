@@ -41,10 +41,12 @@ func displayChannel(info *sniff.Info) string {
 	return "未知"
 }
 
-// optionColumns chooses a balanced card count per row for the default view:
-// up to three options sit in one full row (the common case for X/YouTube
-// videos), four options use a 2x2 grid instead of leaving one orphan card,
-// and larger groups flow in rows of three with the last row stretched.
+// optionColumns is the base column rule for one default-view group: up to
+// three options sit in one full row (the common case for X/YouTube videos),
+// four options prefer a balanced 2x2 grid, and larger groups use three
+// columns. The video and audio groups then share the larger of their two
+// rule values through sharedOptionColumns, so both groups align on the same
+// column tracks.
 func optionColumns(n int) int {
 	switch {
 	case n <= 0:
@@ -58,16 +60,22 @@ func optionColumns(n int) int {
 	}
 }
 
-// buildOptionRows groups default-view cards into adaptive rows. All rows of
-// a group use the same number of column tracks: <=3 options use n columns,
-// 4 use 2x2 and >=5 use 3 columns per row. A partial last row keeps those
-// column widths and leaves trailing slots empty (for example 5 formats render
-// as a 3-card row followed by 2 cards each exactly as wide as a top-row card).
-func buildOptionRows(kind string, opts []sniff.ViewOption) []optionRow {
-	if len(opts) == 0 {
+// sharedOptionColumns returns the single column count used by both the video
+// and audio groups: the larger of their individual optionColumns rules.
+// Example: four videos (2x2 rule) with three audio options (3-column rule)
+// render both groups on three column tracks.
+func sharedOptionColumns(videoCount, audioCount int) int {
+	return max(optionColumns(videoCount), optionColumns(audioCount))
+}
+
+// buildOptionRows groups one default-view kind into rows using the caller's
+// shared column count. Every row (including a partial last row) keeps those
+// tracks, so a group with five options on three columns renders 3 + 2 with
+// both cards of the last row exactly as wide as a top-row card.
+func buildOptionRows(kind string, opts []sniff.ViewOption, cols int) []optionRow {
+	if len(opts) == 0 || cols <= 0 {
 		return nil
 	}
-	cols := optionColumns(len(opts))
 	rows := make([]optionRow, 0, (len(opts)+cols-1)/cols)
 	for i := 0; i < len(opts); i += cols {
 		end := i + cols

@@ -424,10 +424,14 @@ func (p *Page) outDirHint() string {
 }
 
 func (p *Page) contentPanelView() {
+	// The panel has no right padding: the ScrollView below runs to the shared
+	// white card's right edge so MyGo paints its vertical scrollbar there.
+	// Right padding lives on the tabs row and each scroll body instead; the
+	// content keeps its 14 DIP inset from the scrollbar and white-card edge.
 	ui.Column().Style(
-		s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Padding(12, 14), s.Gap(10),
+		s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Padding(12, 0, 12, 14), s.Gap(10),
 	).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.PaddingRight(14), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			ui.Segmented(p.contentTab, "音视频", "字幕").Label("内容").Key("sniff-tabs")
 			ui.Spacer()
 			ui.Show(func() bool { return p.contentTab.Get() == 0 }, func() {
@@ -437,14 +441,19 @@ func (p *Page) contentPanelView() {
 				})
 			})
 		})
-		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Hidden(func() bool {
+		// The scroll bar lives flush against the white card edge: the ScrollView
+		// already reaches it, and a -3 DIP right inset compensates for MyGo's
+		// default 3 DIP thumb inset within the 12 DIP track. The outer card's
+		// rounded clip keeps the bar inside the border.
+		ui.ScrollView().Key("sniff-scroll").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).
+			ScrollbarInsets(s.Pad(0, -3, 0, 0)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.PaddingRight(14)).Hidden(func() bool {
 				return !(p.contentTab.Get() == 0 && p.viewMode.Get() == ViewDefault)
 			}).Children(p.defaultViewBody)
-			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Hidden(func() bool {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.PaddingRight(14)).Hidden(func() bool {
 				return !(p.contentTab.Get() == 0 && p.viewMode.Get() == ViewTable)
 			}).Children(p.tableViewBody)
-			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Hidden(func() bool {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.PaddingRight(14)).Hidden(func() bool {
 				return p.contentTab.Get() != 1
 			}).Children(p.subtitleBody)
 		})
