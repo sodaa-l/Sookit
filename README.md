@@ -24,16 +24,17 @@ go tool mygo vet ./...
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1
 ```
 
-构建脚本会先编译 `packaging/sookit-native-host.exe`，再由 `go tool mygo build` 生成：
+构建脚本先编译 `packaging/sookit-native-host.exe`，再执行 `go tool mygo build -skip-installer`，得到：
 
-- `build/windows-amd64/Sookit.exe` 与 `sookit-native-host.exe`（浏览器 Native Messaging 宿主）、`browser-extension/`
-- `build/windows-amd64/sookit-setup-<YYMMDD.rev>-amd64.exe`（MyGo 原始 NSIS 输出，未签名开发版）
+- `build/windows-amd64/Sookit.exe`、`sookit-native-host.exe`（浏览器 Native Messaging 宿主）、`browser-extension/` 和 `.mygo-files`
+- MyGo 生成的签名更新归档/清单（`-upload` 时上传；不再构建或发布 MyGo 自带 NSIS 安装器）
 - `dist/Sookit-<YYMMDD.rev>-windows-amd64/` 便携目录与 zip（含 docs/DEVELOPMENT.md 与 docs/decisions/）
-- `dist/Sookit-Setup-<YYMMDD.rev>.exe`（按旧更新资产契约重命名的规范安装器副本，build-info.txt 记录其 SHA-256）
+- `dist/Sookit-Setup-<YYMMDD.rev>.exe` 与 `.sha256`：由 `scripts/build-installer.ps1` 编译的自维护 NSIS 安装器（未签名；默认 Program Files，自定义组件页，可选 FFmpeg/ffprobe 与 yt-dlp/Deno，卸载时可选删 %APPDATA% 或 %LOCALAPPDATA% 的 Sookit 数据，默认保留）。组件不进仓库：FFmpeg 8.1.1 固定哈希，yt-dlp/Deno 每次取 GitHub latest release 并用该 release 的 SHA-256 摘要校验。
+
 
 ### 线上发布（需先获得明确授权）
 
-推送 `build.<version>` tag 或手动执行 `workflow_dispatch` 会触发 `.github/workflows/release.yml`：云端构建 host → `go tool mygo build -upload` → 创建 draft Release（签名更新清单/归档、增量包、规范安装器与 `.sha256`）。需在仓库 Secret 配置 `MYGO_UPDATER_PRIVATE_KEY`（更新私钥内容，绝不入库）；检查草稿无误后**人工 Publish**。是否触发与发布须先得到维护者明确允许。
+推送 `build.<version>` tag 或手动执行 `workflow_dispatch` 会触发 `.github/workflows/release.yml`：云端构建 host → `go tool mygo build -skip-installer -upload` 上传 MyGo 签名更新清单/归档/增量包 → 安装 NSIS 并运行 `scripts/build-installer.ps1` 编译自维护安装器 → 创建 draft Release 并上传规范安装器与 `.sha256`。需在仓库 Secret 配置 `MYGO_UPDATER_PRIVATE_KEY`（更新私钥内容，绝不入库）；检查草稿无误后**人工 Publish**。是否触发与发布须先得到维护者明确允许。
 
 ## 目录结构
 
@@ -61,5 +62,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1
 
 - 所有迁移/E2E/审计使用临时隔离目录 `.tmp/`；未改动真实用户配置或旧仓库。
 - 浏览器桥接仅监听当前用户+SYSTEM 的命名管道，验证固定扩展 origin/URL 白名单，总闸损坏时 fail-closed。
-- Sookit 本体通过 MyGo 原生签名更新器检查/安装更新（需要仓库 Secret 配置更新私钥并由发布流程生成签名 feed）；原生更新器不可用时设置页降级为手动检查、打开 Release 页面与忽略版本（详见决策 110/79）。yt-dlp/Deno 后台检查仍独立可用。
+- Sookit 普通权限主进程负责定时/手动检查版本并提醒；用户确认“下载并安装更新”后才通过 UAC 启动同一 exe 的提权 helper，由 MyGo Updater 核心做签名校验/原子替换/回滚，成功后普通主进程重启（详见决策 111）。更新私钥仅放 GitHub Secret `MYGO_UPDATER_PRIVATE_KEY`；没有 Authenticode 代码签名。yt-dlp/Deno 后台检查仍独立可用。
 - 禁止 `ui.WebView`、cgo；`plugins/automation` 仅存在于 `//go:build e2e` 文件，Release 不包含。

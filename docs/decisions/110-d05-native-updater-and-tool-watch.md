@@ -3,6 +3,8 @@
 > 决策索引：[DEVELOPMENT.md](../DEVELOPMENT.md#决策索引)
 > 日期：2026-12-21　来源：用户确认按 MyGo Music 路线做 D-05（m00613），并明确：发版才推送 tag/Release，需用户明确允许才能发版。
 > 状态：代码、测试、文档完成；**未 push、未打 tag、未发布 Release**；版本仍 261220.13。
+>
+> **2026-12-21 部分取代**：[决策 111](111-self-maintained-nsis-and-elevated-update-helper.md) 改为只让提权 helper 调用 MyGo Updater 核心；不再注册 `plugins/updater` 原生窗口，改用自维护超集 NSIS（Program Files、自定义组件、可选删除数据）。本决策的工具后台检查、签名清单/公钥配置与发布草稿流程仍有效，但本体不再默认 per-user 或由插件调度。
 
 ## 决策
 

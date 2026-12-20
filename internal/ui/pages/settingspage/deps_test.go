@@ -598,7 +598,7 @@ func TestAboutSelfUpdateFlow(t *testing.T) {
 	}
 
 	// Newer: runs in background, disables the button while busy, offers the
-	// Release page and never claims automatic signed installation.
+	// Release page and the explicit user-confirmed UAC install action.
 	clickVisible(t, tt, "检查 Sookit 更新")
 	select {
 	case <-started:
@@ -618,15 +618,18 @@ func TestAboutSelfUpdateFlow(t *testing.T) {
 	}
 	close(releaseFirst)
 	waitText(t, tt, "发现新版本 0.2.0（当前 0.1.0-mygo）")
-	waitText(t, tt, "当前构建未配置自动更新签名，请手动打开 Release 页面下载并安装更新。")
+	waitText(t, tt, "请点击“下载并安装更新”；安装时会请求管理员权限。")
 	waitIdle()
 	waitFor(t, tt, "release button shown for newer", func() bool {
 		_, ok := tt.AccessNamed("打开 Release 页面")
 		return ok
 	})
-	for _, forbidden := range []string{"立即安装", "自动安装", "下载并安装", "立即更新"} {
+	if _, ok := tt.AccessNamed("下载并安装更新"); !ok {
+		t.Error("install action missing for an available update")
+	}
+	for _, forbidden := range []string{"立即安装", "自动安装", "立即更新"} {
 		if tt.HasExactText(forbidden) {
-			t.Errorf("self update must be check-only without signing keys, found %q", forbidden)
+			t.Errorf("self update must not claim unconfirmed installation, found %q", forbidden)
 		}
 	}
 

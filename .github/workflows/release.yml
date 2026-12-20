@@ -80,6 +80,12 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          choco install nsis -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "choco install nsis failed" }
       - name: Build, sign and upload Sookit updates
         env:
           GH_TOKEN: ${{ github.token }}
@@ -94,15 +100,14 @@ jobs:
           $env:CGO_ENABLED = "0"
           go build -trimpath -ldflags "-s -w" -o packaging/sookit-native-host.exe ./internal/browser/nativehost
           if ($LASTEXITCODE -ne 0) { throw "native host build failed" }
-          go tool mygo build -upload
-          if ($LASTEXITCODE -ne 0) { throw "mygo build -upload failed" }
+          go tool mygo build -skip-installer -upload
+          if ($LASTEXITCODE -ne 0) { throw "mygo build -skip-installer -upload failed" }
           $version = (Get-Content -LiteralPath mygo.json -Raw -Encoding UTF8 | ConvertFrom-Json).version
-          $raw = "build/windows-amd64/sookit-setup-$version-amd64.exe"
-          if (-not (Test-Path -LiteralPath $raw)) { throw "installer not found: $raw" }
           $dist = Join-Path (Get-Location) "dist"
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          & ./scripts/build-installer.ps1 -Version $version -OutputDir $dist
           $canonical = "Sookit-Setup-$version.exe"
-          Copy-Item -LiteralPath $raw -Destination (Join-Path $dist $canonical) -Force
+          if (-not (Test-Path -LiteralPath (Join-Path $dist $canonical))) { throw "self-maintained installer not produced: $canonical" }
           $hash = (Get-FileHash -LiteralPath (Join-Path $dist $canonical) -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $canonical" | Set-Content -LiteralPath (Join-Path $dist "$canonical.sha256") -NoNewline -Encoding ascii
           gh release upload $env:TAG (Join-Path $dist $canonical) (Join-Path $dist "$canonical.sha256") --clobber --repo $env:GITHUB_REPOSITORY

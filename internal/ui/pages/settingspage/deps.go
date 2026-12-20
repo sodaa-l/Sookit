@@ -669,42 +669,7 @@ func (p *Page) finishToolsDownload(c *ui.Context, ytStatus update.Status, ytErr 
 // ---------- Sookit self update ----------
 
 func (p *Page) onCheckSelfUpdate(c *ui.Context) {
-	if c == nil || p.aboutBusy.Peek() {
-		return
-	}
-	if !p.aboutCheckBusy.CompareAndSwap(false, true) {
-		return
-	}
-	p.aboutBusy.Set(true)
-	p.aboutResult.Set(notice{kit.ToneInfo, "正在检查 Sookit 的新版本…"})
-	p.releaseURL.Set("")
-	p.aboutLatest.Set("")
-	p.aboutIgnored.Set(false)
-
-	opts := update.SelfCheckOptions{Current: p.version()}
-	if p.app != nil && p.app.Cfg != nil {
-		opts.Ignored = p.app.Cfg.LoadIgnoredUpdateVersion()
-	}
-	go func() {
-		var res update.SelfUpdateResult
-		if p.CheckSelfUpdate != nil {
-			res = p.CheckSelfUpdate(context.Background(), p.HTTPClient, opts)
-		} else {
-			res = update.CheckSelfUpdate(context.Background(), p.HTTPClient, opts)
-		}
-		c.Post(func() {
-			p.aboutCheckBusy.Store(false)
-			p.aboutBusy.Set(false)
-			p.aboutResult.Set(selfUpdateNotice(res, p.version()))
-			if res.Status == update.StatusNewer || res.Status == update.StatusIgnored {
-				p.aboutLatest.Set(res.Latest)
-				p.aboutIgnored.Set(res.Status == update.StatusIgnored || res.Ignored)
-				if res.ReleaseURL != "" {
-					p.releaseURL.Set(res.ReleaseURL)
-				}
-			}
-		})
-	}()
+	p.startManualSelfUpdateCheck(c)
 }
 
 func selfUpdateNotice(res update.SelfUpdateResult, fallbackCurrent string) notice {
@@ -718,7 +683,7 @@ func selfUpdateNotice(res update.SelfUpdateResult, fallbackCurrent string) notic
 		if res.Status == update.StatusIgnored {
 			extra = "（该版本此前已被忽略）"
 		}
-		return notice{kit.ToneWarn, fmt.Sprintf("发现新版本 %s（当前 %s）%s。当前构建未配置自动更新签名，请手动打开 Release 页面下载并安装更新。", versionOrDash(res.Latest), current, extra)}
+		return notice{kit.ToneWarn, fmt.Sprintf("发现新版本 %s（当前 %s）%s。请点击“下载并安装更新”；安装时会请求管理员权限。也可以打开 Release 页面手动下载。", versionOrDash(res.Latest), current, extra)}
 	case update.StatusLatest:
 		return notice{kit.ToneSuccess, fmt.Sprintf("已是最新版本（当前 %s）。", current)}
 	default:

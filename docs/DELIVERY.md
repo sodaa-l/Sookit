@@ -2,7 +2,7 @@
 
 > 版本：`build.261220.13`（应用内显示/APP_VERSION；打包元数据 `261220.13`；沿用旧版 `build.YYMMDD.rev` 规则，见决策 85）｜平台：Windows 10/11 x64｜框架：MyGo v1.0.0-beta.14 Native｜Go 1.27.5｜CGO_ENABLED=0
 > 本文件在最终验证后更新；实际二进制哈希与模块清单见发行包内 `build-info.txt`。
-> 2026-12-21 增量：D-01/D-02（决策 107/108）、D-09（109）、D-05（110）已实现并通过源码测试；D-05 接 MyGo 原生签名更新器与工具 watcher，发布工作流已准备。未升版、未重建 dist，旧 dist 不包含这些增量；未 push/打 tag/发布 Release。
+> 2026-12-21 增量：D-01/D-02（107/108）、D-09（109）、D-05（110→111 部分取代）已实现并通过源码测试。D-05 现为自维护 NSIS（默认 Program Files/管理员、组件选择、可选删数据）与普通权限主进程 + UAC 提权 helper 调用 MyGo Updater 核心（签名/原子替换/回滚）；工具 watcher 仍有效。未升版；未 push/打 tag/发布 Release；真实 Program Files/UAC/Release 更新端到端待人工。
 
 ## 1. 交付物位置
 
@@ -12,11 +12,11 @@
 | 旧仓库（严格只读，未改） | `D:/VideoToolBox` |
 | 便携目录（最终） | `D:/project/sookit-mygo/dist/Sookit-261220.13-windows-amd64/` |
 | 便携 zip | `D:/project/sookit-mygo/dist/Sookit-261220.13-windows-amd64.zip` |
-| 未签名安装器（开发/本地验证，不随仓库追踪） | 规范资产名 `dist/Sookit-Setup-261220.13.exe`（旧更新契约）；MyGo 原始输出 `build/windows-amd64/sookit-setup-261220.13-amd64.exe` |
+| 未签名安装器（开发/本地验证，不随仓库追踪） | 规范资产名 `dist/Sookit-Setup-261220.13.exe` + `.sha256`，由自维护 `packaging/installer/installer.nsi` / `scripts/build-installer.ps1` 编译（NSIS 3，默认 Program Files、自定义组件页、卸载可选删数据）；不再使用 MyGo 自带 NSIS |
 | 构建元数据 | `dist/build-info.txt`（Go 版本、嵌入模块、SHA-256） |
-| 发布脚本 | `scripts/build-release.ps1`（可选 `-SkipTests`/`-SkipInstaller`） |
-| CI | `.github/workflows/ci.yml`（windows-latest：版本规则三处同步校验、CGO=0 测试、vet、mygo vet、依赖标记、许可/文档文件、纯 Go Release 构建产物校验；`go tool mygo build` 现同时产出 NSIS 安装器） |
-| 线上发布工作流（决策 110，未触发） | `.github/workflows/release.yml`：push tag `build.*` 或 workflow_dispatch → CHANGELOG draft Release → windows-latest `go tool mygo build -upload`（需 Secret `MYGO_UPDATER_PRIVATE_KEY`）→ 签名更新归档/manifest/增量包 + 规范安装器 + `.sha256`；需人工 Publish |
+| 发布脚本 | `scripts/build-release.ps1`（`-SkipTests`/`-SkipInstaller`/`-SkipComponentFetch`）；`go tool mygo build -skip-installer` 后调用 `build-installer.ps1` |
+| CI | `.github/workflows/ci.yml`（windows-latest：版本、CGO=0 测试、vet、mygo vet、依赖标记、许可、`go tool mygo build -skip-installer`、choco NSIS + `build-installer.ps1 -OutputDir dist`，上传 `dist/Sookit-Setup-*.exe` 与 sha256） |
+| 线上发布工作流（决策 110/111，未触发） | `.github/workflows/release.yml`：push tag `build.*` 或 workflow_dispatch → CHANGELOG draft Release → windows-latest 安装 NSIS → `go tool mygo build -skip-installer -upload`（Go/MyGo 签名更新归档/manifest/增量包）→ `build-installer.ps1` 生成自维护规范安装器+`.sha256` → gh upload 到草稿；需人工 Publish。需 Secret `MYGO_UPDATER_PRIVATE_KEY` |
 | 许可证/第三方声明 | `LICENSE`（GPL-3.0-or-later）、`THIRD_PARTY_NOTICES/`（MyGo MIT、Go、purego、typesetting、x/* 等原文） |
 | 文档 | `docs/`（[DEVELOPMENT.md](DEVELOPMENT.md) 架构/约定/版本/决策索引、`docs/decisions/` 逐条决策、规格、进度、交付、人工步骤、审计、QA、调研）；便携目录随包附 DEVELOPMENT.md 与 decisions/ |
 
@@ -57,7 +57,7 @@
 - **原仓风格 UI 回归（决策 94/95）**：动图选择区去掉现代卡片底板/描边/文字徽标/额外计数徽标/meta，改为 240 DIP 固定宽无边框平铺网格（228×135 圆角封面 + 15 DIP 标题），选中只显示封面内右上角 22×22 主题色圆形对勾（悬停半透明遮罩），操作行计数左置、96 DIP 全选 + 180 DIP 带下载图标主按钮；整卡点击与选择/全选作用域不变。已完成页由纵向列表卡改为旧仓 CompletedThumbnailCard 风格自适应缩略图网格（RepeatAutoFill 250–500，卡片仅 16:9 封面/2 行粗体标题/频道·时长单行 meta）；封面点击弹 MyGo Popover 命令条，新增 `app.Hooks.OpenFile`（rundll32 以默认程序打开）与 `OpenFolder`；删除按旧流程支持仅删记录（默认）或勾选「同时删除本地文件」，并清理 covers 缓存与 UI 缩略图状态。真实缩略图来源链在后台 goroutine 顺序尝试缓存→`cover_data`→`input_img`→`input_video` 抽帧（成功后回写缓存）→`cover_url` HTTP 下载，迟到封面 URL 可重试；嗅探页常规/兜底成功封面均保存原始字节并随入队写 `metadata.cover_data`。完成卡片解码/发布仍只在 UI 线程，View cleanup 取消后台 context。
 - **线程与生命周期**：所有外部进程/磁盘/网络在 goroutine；UI 回写走 `ui.Context.Post` / `Host.Post`；挂载前来自后台的 Host.Post 进入 pendingPost 队列，首次 bind 时经 Context.Post 投递（绝不在调用者内联）；浏览器 activate 异步回 UI 线程，download_cover 立即返回并后台下载，bgCtx 关闭时取消。退出：UI 线程只置 quitting、取消自动定时器并记日志，后台 goroutine 顺序执行 closeBrowserBridge（Close 等短 handler 结束；bgCtx 取消封面任务）→ Queue.CancelAll(true)（杀进程树/清 workspace）→ App.Quit；App.Quit 完成后 OnQuit/App.Close 在主线程关闭队列与日志；App.AddCleanup 按逆序执行页面清理，嗅探页 Stop 取消嗅探与旧仓版封面兜底的 yt-dlp（context 取消触发进程树终止），新嗅探也会取消上一轮兜底并丢弃过期结果。Running/Waiting/Paused 任务触发关闭确认，FAILED 卡片不触发；动作 2 关机确认返回后复检设置/任务/ quitting 并使用 SystemRoot\System32\shutdown.exe。
 - **健壮化（审计修复）**：配置读取锁内快照、JSON 尾随内容判损坏 fail-closed；设置工具探测统一 20s 超时+25s 恢复刷新；YouTube HTML 回退带 ctx/4MiB 上限/状态检查；GIF 帧分析进程支持 ctx 取消并杀树（最多 5s 等退出）；自动退出 2s 定时器可取消并复检设置/队列；队列工作区仅清理绝对路径+合法 ULID，封面 task_id 限制单文件名；队列取消移出 UI 线程；applog Close 后不再重开文件；队列封面使用 App.CoverDir 与写入目录一致。详见 docs/audit-fixes.md 与 docs/audit-report-round2.md。
-- **更新策略（决策 110）**：旧 Inno/updater.exe 协议不沿用。Sookit 本体正常构建用 MyGo `plugins/updater` 原生签名更新（Ed25519 公钥在 mygo.json，tagPrefix `build.`；约 10s 首查、每日；原生更新窗口/自动下载下次启动生效/验签回滚由 MyGo 负责）。`mygo.Updater.Enabled()==false`（开发/只读目录/无配置）时降级为设置页手动检查 + 打开 Release + 忽略版本（`update.ignore_version` 仅用户点击写入）。yt-dlp/Deno 后台检查恢复旧节奏（2s 首查、4h±15%、失败 5m→1h 退避），组件下载（zip-slip/sha 校验）继续可用。发布由 `.github/workflows/release.yml` 在明确授权后触发，当前未 push/未发版。
+- **更新策略（决策 111，部分取代 110）**：不注册 MyGo `plugins/updater` 原生窗口。普通权限主进程用 `internal/update.CheckSelfUpdate` 手动/自动检查（沿用 2s 首查、4h±15%、失败 5m→1h）、通知与忽略；点“下载并安装更新”后 `ShellExecute runas` 启动同一 `Sookit.exe --sookit-update-helper`，提权 helper 用 `mygo.Updater.Check/Update.Install` 做签名校验、差量/全量下载、原子替换、`.mygo-files` 清理和回滚，进度/取消经 `%APPDATA%\Sookit\updates\self-update-status.json` / `self-update-cancel` 文件，成功后普通主进程 `App.Relaunch()`。`mygo.json updates` 保留给 `go tool mygo build -skip-installer` 注入；MyGo 签名归档/manifest 仍由 -upload 上传，但不再上传 MyGo 安装器。自维护 NSIS 默认 `$PROGRAMFILES64\Sookit`，管理员，可选改目录（末级规范为 Sookit）、自定义组件（完整/精简/自定义；FFmpeg/ffprobe、yt-dlp/Deno）、HKLM 卸载项、`$INSTDIR\tools`，已存在可选组件不覆盖（不降级）；卸载自定义页默认不勾 `%APPDATA%\Sookit`/`%LOCALAPPDATA%\Sookit`，静默卸载默认保留。组件 FFmpeg 8.1.1 固定哈希；yt-dlp/Deno 每次取 GitHub latest release 并用 API 的 SHA-256 摘要校验。真实 UAC/Program Files/Release 端到端待人工。
 
 ## 5. 验证记录（均在 2026-12-20 本机 Windows 实测）
 
@@ -93,7 +93,7 @@
 
 > 新旧仓逐项差异、证据和验收清单见 [FEATURE_PARITY_CHECKLIST.md](FEATURE_PARITY_CHECKLIST.md)；下文为实现/验证阶段已记录的限制，两者以差异清单为待办跟踪入口。
 
-1. **自更新与签名**：代码签名（Authenticode）仍未配置；Sookit 本体已接 MyGo 原生签名更新器（决策 110）。更新密钥对已生成，公钥入库、私钥仅应在 GitHub Secret `MYGO_UPDATER_PRIVATE_KEY`（尚未上传）；在 Secret 上传、授权 push/tag、Release 草稿 Publish 之前，客户端可用版本仍为旧 feed/无已发布更新；`Enabled()==false` 时设置页降级为手动检查+打开 Release+忽略版本。真实更新/篡改清单/离线/中断回滚端到端尚未执行，手工步骤见 MANUAL_FOLLOWUPS。
+1. **自更新与签名**：Authenticode 仍未配置；决策 111 只让提权 helper 调用 MyGo 核心验签/替换/回滚，普通权限主进程负责检查/界面/重启。更新私钥在 GitHub Secret `MYGO_UPDATER_PRIVATE_KEY`（已配置，可复用）；未授权 push/tag/Release 前无已发布更新。真实 Program Files 安装、UAC helper 端到端、更新/篡改清单/离线/回滚尚未执行；手工步骤见 MANUAL_FOLLOWUPS。
 2. **浏览器直推页面**：7 个本地动作已全部接入（status/activate/download_best/download_cover/sniff/parse_gif/monitor）。sniff/parse_gif/monitor 经 callOnUI 调同一页面实例，成功后才切页、不激活窗口（107）；download_best 已共享嗅探页保存目录与增强嗅探开关、缺 yt-dlp 同步预检、X 无已知封面后台补写 cover_url（108）。`desktop_browser_direct_test.go` 覆盖回执、忙碌、重复、缺依赖、总闸与迟到封面；真实 Chrome 扩展端直推/公网 X/YouTube 仍未在本轮复测；动图解析结果系统通知已由决策 109 补齐（成功含数量摘要、失败/超时、未找到动图；点击回 gif 页）。
 3. **托盘交互差异**：MyGo 托盘带菜单时左键弹菜单；旧版双击切换显示/隐藏。提供“显示主窗口/退出”菜单与二次启动唤起。
 4. **通知与自动动作**：MyGo 通知不可自定义按钮；task_complete_action=2 在整个队列清空后询问关机（而非单页完成）；=1 的 2s 定时器可被新任务/设置取消；dialog 文案明确等待任务也会取消。
@@ -101,9 +101,9 @@
 6. **媒体编码**：HEVC 软件/NVENC 逻辑与参数对齐旧版；NVENC 需 NVIDIA GPU+驱动，本机未实测；音频覆盖 FLAC 模式仅单测覆盖 ffmpeg 参数；`-shortest` 行为沿用旧版可能按较短音频截断视频。
 7. **gifconv 算法细节**：Go 中位切/MAE 为近似 Pillow 的实现，起始色数/MAE 边界可能略异；预设与预算/升级/取消/原子替换均已真实验证；BEST/CUSTOM 直接编码。
 8. **无 -race 检测**：环境无 gcc/cgo，不能运行 Go race detector；通过锁语义审查与并发读写功能测试（config/queue 等）缓解。
-9. **仅 Windows 桌面**：Windows 专有注册表/命名管道/进程树/tray；非 Windows 不在此次范围。安装器为 MyGo NSIS 未签名开发版，未在该机器实际安装（避免修改系统）；推荐便携目录。若安装到只读目录，首启写 manifest 可能失败，需管理员或改用可写目录/手动注册（MANUAL_FOLLOWUPS）。
+9. **仅 Windows 桌面**：Windows 专有注册表/命名管道/进程树/tray；非 Windows 不在此次范围。安装器为自维护未签名 NSIS（默认 Program Files/管理员；旧 MyGo per-user 安装检测提示先卸载），本机尚未真实系统安装/UAC 更新；避免修改系统时可继续用便携目录。若安装到只读目录，首启写 manifest 可能失败，需管理员或改用可写目录/手动注册（MANUAL_FOLLOWUPS）。
 10. **上游 beta.14**：Window.SetWindowButtonsTheme 已具备；隐藏标题栏的系统按钮由 MyGo 子窗口绘制（自动化截图仅捕获客户区，按钮在屏幕实际可见）。版本已按旧规则对齐（决策 85）：应用内/窗口/标签 `build.261220.13`，mygo.json `261220.13`，internal/update 默认 `build.261220.13`；Release tag 使用 `build.YYMMDD.rev`，发布资产名 `Sookit-Setup-YYMMDD.rev.exe`。
-11. **低风险未完全处理项**：暂停仅挂起主 PID（旧版一致）；封面兜底已支持新嗅探/App.Close 取消并杀 yt-dlp 进程树，但常规缩略图 HTTP 请求使用独立 goroutine + 15s 超时且仅按代次丢弃结果，App.Close 不等其结束；sniffpage 无卸载生命周期（页面常驻）；Sookit 本体改由 MyGo updater 插件处理签名清单/验签与回滚（不再自建安装器下载 UI）；部分低风险已修：taskkill 绝对路径、applog Close 后不重开、关闭确认含等待任务、输出路径防覆盖输入、主题色/打开链接校验。详见 docs/audit-fixes.md 与 Round 2。
+11. **低风险未完全处理项**：暂停仅挂起主 PID（旧版一致）；封面兜底已支持新嗅探/App.Close 取消并杀 yt-dlp 进程树，但常规缩略图 HTTP 请求使用独立 goroutine + 15s 超时且仅按代次丢弃结果，App.Close 不等其结束；sniffpage 无卸载生命周期（页面常驻）；Sookit 本体由提权 helper 调用 MyGo Updater 核心处理签名清单/验签/替换/回滚（主进程 UI 自维护；不再注册插件）；部分低风险已修：taskkill 绝对路径、applog Close 后不重开、关闭确认含等待任务、输出路径防覆盖输入、主题色/打开链接校验。详见 docs/audit-fixes.md 与 Round 2。
 12. **封面兜底格式边界**：可解码能力以 MyGo `ui.DecodeBitmap`（PNG/JPEG/GIF）为准；旧 Qt `QImage` 额外支持的 WEBP 等在 Go 版会按魔数报 `yt-dlp 产物无法解码（WEBP）` 并保持占位，不做静默降级。旧仓兜底链路的真实公网 yt-dlp 防盗链分支未在反爬环境实测，已由注入测试与默认落盘 httptest 覆盖。
 13. **已完成缩略图加载边界（决策 95）**：真实视频抽帧复用 `media.ExtractVideoFrame`（按旧仓取 30% 时长位置、30 秒硬超时）；页面关闭后只取消页面 context 并丢弃迟到回写，正在运行的 ffmpeg 抽帧不由页面 context 中断（最多 30 秒自行结束）。远程 `cover_url` 在内存中下载（10 秒超时，UA Mozilla/5.0），不写缓存；仅 input_video 抽帧成功结果写回 `covers/<task_id>.jpg`。初始可解码性筛选按 PNG/JPEG/GIF（与 ui.DecodeBitmap 一致），WebP/AVIF 等远程封面会回落灰底 VIDEO/MUSIC 占位。删除本地文件仅针对解析到存在的普通文件；批任务/目录记录只清理记录和封面缓存，不递归删除目录。旧已完成记录如仅有 `out`/`output` 键也按旧解析顺序定位文件。
 

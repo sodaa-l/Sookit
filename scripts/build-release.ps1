@@ -5,7 +5,8 @@
 .DESCRIPTION
   1. Optionally runs the full test suite, go vet and mygo vet.
   2. Builds the Chrome Native Messaging host into packaging/.
-  3. Runs go tool mygo build (NSIS installer is produced unless -SkipInstaller).
+  3. Runs go tool mygo build -skip-installer (MyGo update archives/manifests only).
+  4. Unless -SkipInstaller, builds our NSIS installer via scripts/build-installer.ps1.
   4. Assembles a portable dist/Sookit-<version>-windows-amd64 folder + zip with
      license and third-party notices. No signing is performed; see
      docs/MANUAL_FOLLOWUPS.md for the manual release steps.
@@ -14,6 +15,7 @@
 param(
     [switch]$SkipTests,
     [switch]$SkipInstaller,
+    [switch]$SkipComponentFetch,
     [string]$Version = ""
 )
 
@@ -75,23 +77,28 @@ if (Test-Path -LiteralPath $BuildDir) {
     # Clear stale outputs (including old generated manifests) before building.
     Remove-Item -LiteralPath $BuildDir -Recurse -Force
 }
-$MygoArgs = @("tool", "mygo", "build")
-if ($SkipInstaller) { $MygoArgs += "-skip-installer" }
+$MygoArgs = @("tool", "mygo", "build", "-skip-installer")
 Invoke-Checked "go" $MygoArgs
+
+# MyGo's own NSIS installer is never built or published now. The signed
+# archive and update manifest are still produced above (and uploaded by the
+# release workflow); our NSIS installer is built by build-installer.ps1.
 
 $SookitExe = Join-Path $BuildDir "Sookit.exe"
 $BuiltHost = Join-Path $BuildDir "sookit-native-host.exe"
-# MyGo names its raw NSIS output <slug>-setup-<version>-<arch>.exe. The legacy
-# update contract downloads Sookit-Setup-<version>.exe (no build. prefix, no
-# arch); keep the raw output in build/ and publish the canonical asset copy.
-$InstallerRawName = "sookit-setup-{0}-amd64.exe" -f $AppVersion
-$InstallerRaw = Join-Path $BuildDir $InstallerRawName
 $InstallerName = "Sookit-Setup-{0}.exe" -f $AppVersion
 if (-not (Test-Path -LiteralPath $SookitExe)) { throw "Sookit.exe not found in $BuildDir" }
 if (-not (Test-Path -LiteralPath $BuiltHost)) { throw "sookit-native-host.exe not found in $BuildDir" }
 
 $DistRoot = Join-Path $Root "dist"
 New-Item -ItemType Directory -Force -Path $DistRoot | Out-Null
+$InstallerPath = Join-Path $DistRoot $InstallerName
+if (-not $SkipInstaller) {
+    $InstallerArgs = @{ Version = $AppVersion; Root = $Root; BuildDir = $BuildDir; OutputDir = $DistRoot }
+    if ($SkipComponentFetch) { $InstallerArgs["SkipFetch"] = $true }
+    & (Join-Path $PSScriptRoot "build-installer.ps1") @InstallerArgs
+    if (-not (Test-Path -LiteralPath $InstallerPath)) { throw "Self-maintained installer was not produced: $InstallerPath" }
+}
 $FolderName = "Sookit-{0}-windows-amd64" -f $AppVersion
 $Portable = Join-Path $DistRoot $FolderName
 $ZipPath = Join-Path $DistRoot ($FolderName + ".zip")
@@ -135,7 +142,7 @@ $Lines.Add("SHA-256:")
 foreach ($f in @("Sookit.exe", "sookit-native-host.exe")) {
     $Lines.Add(("{0}  {1}" -f (Get-Sha256 (Join-Path $Portable $f)), $f))
 }
-if (Test-Path -LiteralPath $InstallerRaw) { $Lines.Add(("{0}  {1}" -f (Get-Sha256 $InstallerRaw), $InstallerName)) }
+if (Test-Path -LiteralPath $InstallerPath) { $Lines.Add(("{0}  {1}" -f (Get-Sha256 $InstallerPath), $InstallerName)) }
 $Lines.Add("")
 $Lines.Add("go version -m Sookit.exe:")
 $Lines.Add($ModuleInfo)
@@ -147,10 +154,8 @@ $Lines.Add("Note: com.sookit.browser.json is generated next to Sookit.exe on fir
 $Lines | Set-Content -LiteralPath (Join-Path $Portable "build-info.txt") -Encoding UTF8
 $Lines | Set-Content -LiteralPath (Join-Path $DistRoot "build-info.txt") -Encoding UTF8
 
-if (Test-Path -LiteralPath $InstallerRaw) {
-    Copy-Item -LiteralPath $InstallerRaw -Destination (Join-Path $DistRoot $InstallerName) -Force
-} else {
-    Write-Host "i Installer was skipped or not produced; portable folder is still complete."
+if (-not (Test-Path -LiteralPath $InstallerPath)) {
+    Write-Host "i Installer was skipped; portable folder is still complete."
 }
 
 Compress-Archive -Path $Portable -DestinationPath $ZipPath -CompressionLevel Optimal

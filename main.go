@@ -3,10 +3,12 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/egoist/mygo"
 
 	"sookit/internal/app"
+	"sookit/internal/update"
 )
 
 // appVersion is the version reported in the window title and Settings page.
@@ -16,6 +18,9 @@ import (
 const appVersion = "build.261220.13"
 
 func main() {
+	if update.IsSelfUpdateHelper(os.Args[1:]) {
+		os.Exit(update.RunSelfUpdateHelper(strings.TrimPrefix(appVersion, "build.")))
+	}
 	silent := false
 	for _, arg := range os.Args[1:] {
 		switch arg {

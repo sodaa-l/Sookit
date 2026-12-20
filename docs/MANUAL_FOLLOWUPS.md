@@ -11,16 +11,19 @@
 3. 至少签名：`Sookit.exe`、`sookit-native-host.exe`、NSIS 安装器；由 CI 提供证书与时间戳网络。签名后在目标机用 `signtool verify /pa` 复核。
 4. 在干净 Windows 10/11 VM 上执行安装/卸载（含开始菜单、图标、默认安装目录是否可写）、SmartScreen 体验与杀软扫描；本机交付未实际安装安装器。
 
-## 2. 原生自动更新（MyGo updater）— 已接入，待 Secret/授权发版
+## 2. 自维护 NSIS + 只让更新器提权（决策 111）— 已接入，待人工真机/授权发版
 
-> 2026-12-21 决策 110 后：代码与发布工作流已就绪；本机未 push、未打 tag、未发版。 [x] 已完成，[ ] 仍需人工或用户明确授权。
+> 2026-12-21 决策 111 部分取代 110：不再注册 MyGo updater 插件窗口，也不再用 MyGo 自带安装器。代码/测试/工作流已改；未 push、未打 tag、未发布。`[x]` 完成，`[ ]` 仍需人工或明确授权。
 
-- [x] 1. 已用 `go tool mygo keygen -o <安全目录>` 生成 Sookit 专用 Ed25519 密钥对；公钥写入 `mygo.json` 的 `updates.publicKey`，配置 `updates.github`、`updates.tagPrefix="build."`。**私钥不在仓库**（本机在仓库外密钥目录）。
-- [ ] 2. 将私钥内容保存为 GitHub 仓库 Secret `MYGO_UPDATER_PRIVATE_KEY`（不要提交/粘贴到对话/日志）。若轮换需重新生成密钥对、更新 publicKey 并重新发版（旧客户端只信任旧公钥）。
-- [x] 3. 已接 MyGo updater 插件（`updater_plugin.go` 的 `installNativeUpdater()` 在 `mygo.Updater.Enabled()` 为真时执行 `mygo.Use(updater.New(updater.Options{Language:"zh-Hans"}))`；纯原生无 WebView），设置页原生模式（自动检查/自动下载并安装开关、可用版本/上次检查、检查更新）与托盘“检查更新…”。`Enabled()==false`（开发/只读目录/未配置）保留手动检查+打开 Release+忽略版本降级。
-- [ ] 4. 真实更新端到端仍需发版后验证：签名清单验签、下载/安装/重启、篡改清单拒绝、离线/中断恢复与回滚；本机尚未做（需要真实 Release/已安装客户端）。
-- 5. 版本/tag 规则仍按决策 85：三处同步 `build.YYMMDD.rev`/`YYMMDD.rev`；发版前若升版需同步 `main.go`、`mygo.json`、`internal/update.DefaultCurrentVersion` 并加 `CHANGELOG.md` 对应 `## <version>` 段。`release.yml` 使用 tag `build.<mygo.json.version>`。
-- [ ] 6. **发版必须用户明确允许**：当前未 push、未打 tag、未触发 workflow、未发布。获授权后推送 `build.261220.13`（或手动 workflow_dispatch）→ 工作流创建 draft Release，上传签名更新清单/归档/增量包与规范安装器 `Sookit-Setup-<version>.exe` + `.sha256` → 检查 draft 后人工 Publish。首次发布后，旧源码/旧 .13 构建没有相同更新公钥，不能作为更新客户端测试；下一次发版再用签名 feed 验证真实更新。
+- [x] 1. Ed25519 密钥对已生成（`go tool mygo keygen`），公钥在 `mygo.json updates.publicKey`，`updates.github` 与 `tagPrefix="build."` 保留；私钥仅在仓库外安全目录，不进仓库/日志。
+- [x] 2. 已配置 GitHub 仓库 Secret `MYGO_UPDATER_PRIVATE_KEY`（`gh secret list` 已见；不得打印内容）。它供 `go tool mygo build -skip-installer -upload` 生成 MyGo 签名更新归档/manifest 复用。
+- [x] 3. 代码改为自维护更新：普通权限主进程设置页/自动 watcher 检查 + 通知/忽略；点“下载并安装更新”经 UAC `ShellExecute runas` 启动同 exe `--sookit-update-helper`，提权 helper 调 `mygo.Updater.Check/Update.Install`；进度/取消经状态文件；成功后普通权限主进程 `App.Relaunch()`。已移除 updater 插件注册/托盘插件入口/原生设置分支。
+- [x] 4. 自维护 NSIS 脚本/构建脚本已加入：默认 Program Files、管理员、可改目录、组件选择（完整/精简/自定义；FFmpeg+ffprobe、yt-dlp+Deno）、开始菜单/桌面快捷方式、HKLM 卸载登记、`.mygo-files`、旧 HKCU 安装提示、卸载自定义页（默认不勾删除 %APPDATA%\Sookit / %LOCALAPPDATA%\Sookit；/S 保留）。FFmpeg 8.1.1 固定哈希；yt-dlp/Deno 每次取 GitHub latest release + API SHA-256 digest；组件下载失败中止构建。
+- [ ] 5. **真实 UAC / Program Files 端到端待人工**：在干净 Windows 10/11 VM 非管理员账号运行安装器 → UAC → 安装到 `$PROGRAMFILES64\Sookit` → 自定义组件与快捷方式 → 启动以普通权限运行（任务管理器完整性级别）→ 更新助手 UAC、进度、取消、成功重启后仍普通权限 → 卸载两个数据复选分别勾选/默认不勾验证。自动化只覆盖 Go 单测、组件最新下载/哈希与 NSIS 编译；未实际安装到系统或执行真实 Release 更新。
+- [ ] 6. 真实更新端到端另需发布后验证：MyGo 签名清单验签、下载/安装/重启、篡改清单拒绝、离线/中断恢复/回滚；需要真实 Release 和已安装旧版 .13 客户端。首次发版前未通过 Release 验证。
+- 7. 版本/tag 规则仍按决策 85：三处同步 `build.YYMMDD.rev`/`YYMMDD.rev`；发版前升版需同步 main.go、mygo.json、internal/update.DefaultCurrentVersion 并加 CHANGELOG `## <version>`。release.yml tag=`build.<mygo.json.version>`。
+- [ ] 8. **发版必须用户明确允许**：当前未 push/未打 tag/未触发 workflow/未发布。获授权后推 `build.261220.13` 或 workflow_dispatch → draft Release → windows job 安装 NSIS、`go tool mygo build -skip-installer -upload` 上传签名更新、`scripts/build-installer.ps1` 生成自维护安装器+sha256 → 人工 Publish。旧 .13 源码构建无同一更新公钥，首次发布后可利用下一次发版测试真实更新。
+- [ ] 9. 未做 Authenticode 签名；SmartScreen/杀软体验需按第 1 节证书与真机步骤处理。
 
 ## 3. 浏览器扩展/本机宿主
 1. 将 `dist/.../browser-extension` 以“加载已解压的扩展程序”载入 Chrome/Chromium（扩展 ID 必须保持 `inplhidhdgncdjkkmbfcocedkabbaghn`，清单与宿主 allowed_origins 已固定）；若要发布到 Chrome Web Store，需开发者账号、隐私政策与商店审核（未做）。
@@ -30,8 +33,8 @@
 5. Chrome 商店/签名版扩展与 `nativehost` 路径变更后，运行设置页诊断确认为“正常”。
 
 ## 4. 外部工具与依赖
-- 正式分发若捆绑 FFmpeg/ffprobe、aria2c、Deno 或 yt-dlp，需自行核对各工具许可证（FFmpeg LGPL/GPL 配置、aria2c GPL、Deno MIT、yt-dlp Unlicense 等）与源码/许可提供义务；当前 Release 不随包捆绑这些工具。
-- yt-dlp/Deno 更新下载依赖 GitHub 端点；在受限网络/代理环境请验证可达性。更新路径已做 zip-slip 与大小/写入检查；Sookit 本体更新由 MyGo 原生签名 updater 负责（决策110），工具自动检查只提示不自动下载。
+- 正式分发自维护 NSIS 的可选 FFmpeg/ffprobe、Deno、yt-dlp 由固定/最新官方 release 下载到 build/installer-payload（不入库）；需自行核对各工具许可证（FFmpeg LGPL/GPL 配置、Deno MIT、yt-dlp Unlicense 等）与源码/许可提供义务；aria2c 仍不在安装器中捆绑。
+- yt-dlp/Deno 更新下载依赖 GitHub 端点；在受限网络/代理环境请验证可达性。更新路径已做 zip-slip 与大小/写入检查；Sookit 本体由提权 helper 调 MyGo 核心更新（决策111），工具自动检查只提示不自动下载。
 - 真实 YouTube/X 公网抓取受地区/登录/反爬影响：需要用户网络环境验证，并在必要时升级 yt-dlp、安装 Deno/JS runtime（设置页可下载）或使用 cookies 配置（旧版无 cookies UI，本次未新增）。
 - 封面旧仓版最终兜底的真实防盗链/公网分支需在可访问 YouTube/X 的网络手工确认：常规缩略图失败后依次检查 `%LOCALAPPDATA%/Sookit/covers/fallback_<sha1前16位>.*` 缓存命中、落盘 `.img` 解码、`yt-dlp --write-thumbnail` 产物；日志出现「常规封面加载失败，尝试最终兜底」「封面兜底成功/失败」即触发。当前环境已验证缓存/落盘/yt-dlp 参数/格式诊断/取消（含本地 httptest 默认下载与注入 yt-dlp），公网防盗链未实测。
 
@@ -43,4 +46,4 @@
 
 ## 6. CI/仓库发布
 - `origin` 已配置为 `https://github.com/sodaa-l/Sookit.git`，功能分支已推送；`.github/workflows/ci.yml` 在 GitHub 上运行需 Go 1.27.5 可用（`actions/setup-go@v5` 按 go.mod 安装）。
-- ci.yml 日常仅产出未签名纯 Go 构建（含 NSIS 安装器 artifact）并检查许可/依赖标记。release.yml 为正式 Release 构建（需 Secret MYGO_UPDATER_PRIVATE_KEY；Secrets 不入日志），由 tag/workflow_dispatch 触发，当前未执行；先上传 Secret 并获用户明确授权。
+- ci.yml 日常产出未签名纯 Go 构建、自维护 NSIS 安装器 artifact（choco NSIS + build-installer.ps1）并检查许可/依赖标记。release.yml 为正式 Release 构建（需 Secret MYGO_UPDATER_PRIVATE_KEY；Secrets 不入日志），由 tag/workflow_dispatch 触发，当前未执行；仍须用户明确授权。

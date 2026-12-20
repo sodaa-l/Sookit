@@ -94,6 +94,13 @@ type Page struct {
 	AutoUpdateChecks bool
 	toolsWatch       toolsWatchState
 
+	// AutoSelfUpdateChecks starts the Sookit self-update check schedule
+	// (2s, 4h ±15%, failure backoff). desktop.setup turns it on.
+	AutoSelfUpdateChecks bool
+	selfWatch            selfUpdateWatchState
+	selfUpdatePolicy     *update.WatchPolicy
+	selfNotified         string
+
 	// Autostart. Nil fields use the real registry implementation.
 	AutostartEnabled func() (bool, string)
 	AutostartEnable  func(exe string) error
@@ -121,6 +128,13 @@ type Page struct {
 	CheckSelfUpdate  func(ctx context.Context, client *http.Client, opts update.SelfCheckOptions) update.SelfUpdateResult
 	HTTPClient       *http.Client
 
+	// Self-update helper. Tests replace these to exercise progress without
+	// UAC; nil fields use the real internal/update implementation.
+	StartSelfUpdateHelper   func() error
+	ReadSelfUpdateStatus    func() (update.SelfUpdateStatus, error)
+	RequestSelfUpdateCancel func() error
+	RelaunchApp             func()
+
 	ctx *ui.Context
 
 	alert           *ui.Signal[alertMsg]
@@ -143,9 +157,7 @@ type Page struct {
 	releaseURL      *ui.Signal[string]
 	aboutLatest     *ui.Signal[string]
 	aboutIgnored    *ui.Signal[bool]
-	selfUpdateRev   *ui.Signal[int]
-	autoChecks      *ui.Signal[bool]
-	autoDownloads   *ui.Signal[bool]
+	selfUpdateJob   *ui.Signal[update.SelfUpdateStatus]
 	fragments       *ui.Signal[string]
 	useAria2c       *ui.Signal[bool]
 	connections     *ui.Signal[string]
@@ -159,6 +171,7 @@ type Page struct {
 	ytBusy          atomic.Bool
 	ytNoticeManual  atomic.Bool
 	aboutCheckBusy  atomic.Bool
+	selfUpdateBusy  atomic.Bool
 }
 
 var errConfigUnavailable = errors.New("配置存储不可用")
@@ -241,14 +254,7 @@ func (p *Page) initState() {
 	p.releaseURL = ui.NewSignal("")
 	p.aboutLatest = ui.NewSignal("")
 	p.aboutIgnored = ui.NewSignal(false)
-	p.selfUpdateRev = ui.NewSignal(0)
-	autoChecks, autoDownloads := false, false
-	if p.app != nil && p.app.SelfUpdate != nil {
-		autoChecks = p.app.SelfUpdate.AutomaticChecks()
-		autoDownloads = p.app.SelfUpdate.AutomaticDownloads()
-	}
-	p.autoChecks = ui.NewSignal(autoChecks)
-	p.autoDownloads = ui.NewSignal(autoDownloads)
+	p.selfUpdateJob = ui.NewSignal(update.SelfUpdateStatus{})
 
 	p.fragments = ui.NewSignal(strconv.Itoa(fragmentChoice(fragments)))
 	p.useAria2c = ui.NewSignal(useAria2c)
@@ -425,6 +431,7 @@ func (p *Page) View() {
 	p.launchDiagnose(c, false)
 	p.launchToolsRefresh(c)
 	p.startAutoToolsWatch(c)
+	p.startAutoSelfUpdateWatch(c)
 }
 
 func (p *Page) applyThemeMode(c *ui.Context, mode int) {
@@ -594,23 +601,6 @@ func (p *Page) installWatchers(c *ui.Context) {
 		}
 	})
 
-	if su := p.selfUpdater(); su != nil {
-		if off := su.OnChange(p.syncSelfUpdate); off != nil && p.app != nil {
-			p.app.AddCleanup(off)
-		}
-		watchPersist(p.autoChecks, func(v bool) error {
-			su.SetAutomaticChecks(v)
-			return nil
-		}, func(_ bool, err error) {
-			p.flash(kit.ToneError, "保存失败", "无法保存自动检查更新设置："+err.Error())
-		})
-		watchPersist(p.autoDownloads, func(v bool) error {
-			su.SetAutomaticDownloads(v)
-			return nil
-		}, func(_ bool, err error) {
-			p.flash(kit.ToneError, "保存失败", "无法保存自动下载更新设置："+err.Error())
-		})
-	}
 }
 
 // watchPersist saves every user change of sig and rolls the signal back when
@@ -865,47 +855,52 @@ func (p *Page) viewPersonalization(c *ui.Context) {
 
 func (p *Page) viewAbout(c *ui.Context) {
 	sectionTitle("关于")
-	native := p.selfUpdater() != nil
 	kit.Card("", func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 				ui.Text("Sookit  —  "+p.version()).Style(s.FontSize(15), s.FontWeight(s.Semibold)).Key("about-version")
-				ui.Text(func() string {
-					if native {
-						return "使用 MyGo 原生更新：启动后自动检查，发现新版本会显示更新说明，由你确认后下载安装。"
-					}
-					return "本构建未配置自动更新签名：发现新版本时会给出提示，并可打开 Release 页面手动下载更新，不会静默安装。"
-				}).Style(
+				ui.Text("发现新版本时会提示；由你确认后通过管理员更新器下载并安装，主界面始终以普通权限运行。").Style(
 					s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4), s.BreakAll(true),
 				).Key("about-update-description")
 			})
 			ui.PrimaryButton("检查更新").Label("检查 Sookit 更新").Key("about-check-update").
-				Disabled(func() bool { return !native && p.aboutBusy.Get() }).
-				OnClick(func() {
-					if native {
-						p.selfUpdater().CheckForUpdates()
-						return
-					}
-					p.onCheckSelfUpdate(c)
-				})
+				Disabled(func() bool { return p.aboutBusy.Get() || p.selfUpdateBusy.Load() }).
+				OnClick(func() { p.onCheckSelfUpdate(c) })
 		})
-		if native {
-			p.viewNativeSelfUpdate()
-		} else {
-			ui.Show(func() bool { return p.aboutResult.Get().Text != "" }, func() {
-				coloredAlert(func() string { return p.aboutResult.Get().Text }, func() string { return p.aboutResult.Get().Tone }, "about-update-result")
-			})
-			ui.Show(func() bool { return p.releaseURL.Get() != "" }, func() {
-				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Button("打开 Release 页面").Key("about-open-release").OnClick(func() { p.onOpenRelease() })
-					ui.Show(func() bool {
-						return p.aboutLatest.Get() != "" && !p.aboutIgnored.Get()
-					}, func() {
-						ui.Button("忽略此版本").Key("about-ignore-update").OnClick(func() { p.onIgnoreSelfUpdate() })
-					})
+		ui.Show(func() bool { return p.aboutResult.Get().Text != "" }, func() {
+			coloredAlert(func() string { return p.aboutResult.Get().Text }, func() string { return p.aboutResult.Get().Tone }, "about-update-result")
+		})
+		ui.Show(func() bool { return p.releaseURL.Get() != "" }, func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Button("打开 Release 页面").Key("about-open-release").OnClick(func() { p.onOpenRelease() })
+				ui.Show(func() bool {
+					return p.aboutLatest.Get() != "" && !p.aboutIgnored.Get()
+				}, func() {
+					ui.Button("忽略此版本").Key("about-ignore-update").OnClick(func() { p.onIgnoreSelfUpdate() })
 				})
 			})
-		}
+		})
+		ui.Show(func() bool {
+			phase := p.selfUpdateJob.Get().Phase
+			return p.aboutLatest.Get() != "" && !p.aboutIgnored.Get() &&
+				(phase == "" || phase == update.SelfUpdatePhaseFailed || phase == update.SelfUpdatePhaseCancelled)
+		}, func() {
+			ui.PrimaryButton("下载并安装更新").Label("下载并安装更新").Key("about-install-update").
+				Disabled(func() bool { return p.aboutBusy.Get() || p.selfUpdateBusy.Load() }).
+				OnClick(func() { p.startSelfUpdateInstall(c) })
+		})
+		ui.Show(func() bool { return p.selfUpdateJob.Get().Phase != "" }, func() {
+			ui.Text(func() string { return selfUpdateProgressText(p.selfUpdateJob.Get()) }).Style(
+				s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.BreakAll(true),
+			).Key("about-update-progress")
+			ui.Show(func() bool {
+				ph := p.selfUpdateJob.Get().Phase
+				return ph == update.SelfUpdatePhaseStarting || ph == update.SelfUpdatePhaseChecking ||
+					ph == update.SelfUpdatePhaseDownloading || ph == update.SelfUpdatePhaseInstalling
+			}, func() {
+				ui.Button("取消更新").Label("取消更新").Key("about-cancel-update").OnClick(func() { p.cancelSelfUpdateInstall() })
+			})
+		})
 		rowDivider()
 		ui.Text(func() string { return p.ffmpegLabel() }).Style(s.FontSize(13), s.FontWeight(s.Medium)).Key("about-ffmpeg")
 		rowDivider()

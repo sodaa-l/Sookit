@@ -3,7 +3,9 @@ package settingspage
 import (
 	"context"
 	"net/http"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -11,112 +13,86 @@ import (
 	"sookit/internal/update"
 )
 
-type fakeSelfUpdater struct {
-	mu            sync.Mutex
-	checkCalls    int
-	autoChecks    bool
-	autoDownloads bool
-	lastCheck     time.Time
-	available     string
-	changes       []func()
-}
+func TestSelfUpdateManualFlowOffersInstallAndTracksProgress(t *testing.T) {
+	var mu sync.Mutex
+	status := update.SelfUpdateStatus{Phase: update.SelfUpdatePhaseStarting}
+	started := make(chan struct{}, 4)
+	cancelled := make(chan struct{}, 4)
+	relaunched := make(chan struct{}, 4)
 
-func (f *fakeSelfUpdater) CheckForUpdates() {
-	f.mu.Lock()
-	f.checkCalls++
-	f.mu.Unlock()
-}
-func (f *fakeSelfUpdater) AutomaticChecks() bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.autoChecks
-}
-func (f *fakeSelfUpdater) SetAutomaticChecks(on bool) {
-	f.mu.Lock()
-	f.autoChecks = on
-	f.mu.Unlock()
-}
-func (f *fakeSelfUpdater) AutomaticDownloads() bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.autoDownloads
-}
-func (f *fakeSelfUpdater) SetAutomaticDownloads(on bool) {
-	f.mu.Lock()
-	f.autoDownloads = on
-	f.mu.Unlock()
-}
-func (f *fakeSelfUpdater) LastCheck() time.Time {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.lastCheck
-}
-func (f *fakeSelfUpdater) AvailableVersion() string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.available
-}
-func (f *fakeSelfUpdater) OnChange(fn func()) func() {
-	f.mu.Lock()
-	f.changes = append(f.changes, fn)
-	f.mu.Unlock()
-	return nil
-}
-func (f *fakeSelfUpdater) setState(available string, last time.Time) {
-	f.mu.Lock()
-	f.available = available
-	f.lastCheck = last
-	f.mu.Unlock()
-}
-func (f *fakeSelfUpdater) fireChange() {
-	f.mu.Lock()
-	changes := append([]func(){}, f.changes...)
-	f.mu.Unlock()
-	for _, fn := range changes {
-		fn()
+	_, p := buildTestPage(t, nil, func(p *Page) {
+		p.CheckSelfUpdate = func(_ context.Context, _ *http.Client, opts update.SelfCheckOptions) update.SelfUpdateResult {
+			return update.SelfUpdateResult{
+				Status: update.StatusNewer, Current: opts.Current, Latest: "0.2.0",
+				HasUpdate: true, ReleaseURL: "https://github.com/example/repo/releases/tag/build.261221.1",
+			}
+		}
+		p.StartSelfUpdateHelper = func() error { started <- struct{}{}; return nil }
+		p.ReadSelfUpdateStatus = func() (update.SelfUpdateStatus, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			return status, nil
+		}
+		p.RequestSelfUpdateCancel = func() error { cancelled <- struct{}{}; return nil }
+		p.RelaunchApp = func() { relaunched <- struct{}{} }
+	})
+	setStatus := func(st update.SelfUpdateStatus) {
+		mu.Lock()
+		status = st
+		mu.Unlock()
 	}
-}
-
-func TestNativeUpdaterSettingsControls(t *testing.T) {
-	fake := &fakeSelfUpdater{
-		autoChecks: true,
-		lastCheck:  time.Date(2026, 12, 20, 10, 0, 0, 0, time.Local),
-	}
-	_, p := buildTestPage(t, func(a *app.App) { a.SelfUpdate = fake }, nil)
 	tt := mountTest(t, p)
-	waitFor(t, tt, "native update controls", func() bool {
-		return tt.HasText("使用 MyGo 原生更新") &&
-			tt.HasText("上次检查：2026-12-20 10:00") &&
-			tt.HasText("Sookit  —  0.1.0-mygo")
+	waitFor(t, tt, "about check ready", func() bool {
+		info, ok := tt.AccessNamed("检查 Sookit 更新")
+		return ok && !info.Disabled
 	})
-	if accessNamed(t, tt, "自动检查更新开关").Checked != true {
-		t.Fatal("auto-check switch should start on")
-	}
-	if dl := accessNamed(t, tt, "自动下载并安装开关"); dl.Disabled || dl.Checked {
-		t.Fatalf("auto-download switch initial state: %+v", dl)
-	}
-
-	clickVisible(t, tt, "自动下载并安装开关")
-	waitFor(t, tt, "set automatic downloads", func() bool { return fake.AutomaticDownloads() })
-	clickVisible(t, tt, "自动检查更新开关")
-	waitFor(t, tt, "clear automatic checks", func() bool { return !fake.AutomaticChecks() })
-	waitFor(t, tt, "downloads disabled without checks", func() bool {
-		return accessNamed(t, tt, "自动下载并安装开关").Disabled
-	})
-
 	clickVisible(t, tt, "检查 Sookit 更新")
-	waitFor(t, tt, "native check called", func() bool {
-		fake.mu.Lock()
-		defer fake.mu.Unlock()
-		return fake.checkCalls == 1
+	waitText(t, tt, "发现新版本 0.2.0")
+	if _, ok := tt.AccessNamed("下载并安装更新"); !ok {
+		t.Fatalf("update install button missing, texts: %q", tt.Texts())
+	}
+	clickVisible(t, tt, "下载并安装更新")
+	select {
+	case <-started:
+	case <-time.After(4 * time.Second):
+		t.Fatal("StartSelfUpdateHelper was not called")
+	}
+	waitText(t, tt, "正在请求管理员权限并准备更新…")
+	setStatus(update.SelfUpdateStatus{Phase: update.SelfUpdatePhaseDownloading, Percent: 42})
+	waitText(t, tt, "正在下载更新：42%")
+	if _, ok := tt.AccessNamed("取消更新"); !ok {
+		t.Fatal("cancel button missing during download")
+	}
+	clickVisible(t, tt, "取消更新")
+	select {
+	case <-cancelled:
+	case <-time.After(4 * time.Second):
+		t.Fatal("cancel request was not sent")
+	}
+	setStatus(update.SelfUpdateStatus{Phase: update.SelfUpdatePhaseCancelled, Message: "已取消更新"})
+	waitText(t, tt, "已取消更新")
+	waitFor(t, tt, "install retry after cancellation", func() bool {
+		_, ok := tt.AccessNamed("下载并安装更新")
+		return ok
 	})
-	// The plugin's own change callback publishes a newly found version and
-	// refreshes the last-check line.
-	newLast := time.Date(2026, 12, 21, 11, 30, 0, 0, time.Local)
-	fake.setState("9.9.9", newLast)
-	p.ctx.Post(fake.fireChange)
-	waitFor(t, tt, "plugin availability change shown", func() bool {
-		return tt.HasText("有新版本 9.9.9 可用") && tt.HasText("上次检查：2026-12-21 11:30")
+
+	setStatus(update.SelfUpdateStatus{Phase: update.SelfUpdatePhaseStarting})
+	clickVisible(t, tt, "下载并安装更新")
+	select {
+	case <-started:
+	case <-time.After(4 * time.Second):
+		t.Fatal("second helper start was not called")
+	}
+	setStatus(update.SelfUpdateStatus{Phase: update.SelfUpdatePhaseInstalling, Percent: 100})
+	waitText(t, tt, "正在安装更新…")
+	setStatus(update.SelfUpdateStatus{Phase: update.SelfUpdatePhaseDone, Percent: 100, Version: "0.2.0"})
+	waitFor(t, tt, "normal-privilege relaunch after helper success", func() bool {
+		select {
+		case <-relaunched:
+			return true
+		default:
+			return false
+		}
 	})
 }
 
@@ -137,7 +113,7 @@ func TestManualFallbackIgnoreVersion(t *testing.T) {
 	})
 	a := p.app
 	tt := mountTest(t, p)
-	waitFor(t, tt, "manual fallback about ready", func() bool {
+	waitFor(t, tt, "manual about ready", func() bool {
 		info, ok := tt.AccessNamed("检查 Sookit 更新")
 		return ok && !info.Disabled
 	})
@@ -146,16 +122,23 @@ func TestManualFallbackIgnoreVersion(t *testing.T) {
 	if _, ok := tt.AccessNamed("忽略此版本"); !ok {
 		t.Fatal("ignore-this-version button missing for a manual update result")
 	}
+	if _, ok := tt.AccessNamed("下载并安装更新"); !ok {
+		t.Fatal("install button missing before ignoring")
+	}
 	clickVisible(t, tt, "忽略此版本")
 	waitFor(t, tt, "ignored version persisted", func() bool {
 		return a.Cfg.LoadIgnoredUpdateVersion() == "0.2.0"
 	})
 	waitFor(t, tt, "ignore button hidden after choice", func() bool {
 		_, ok := tt.AccessNamed("忽略此版本")
-		return !ok
+		if ok {
+			return false
+		}
+		_, install := tt.AccessNamed("下载并安装更新")
+		return !install
 	})
 	waitText(t, tt, "已忽略版本 0.2.0")
-	// The next manual check reads the persisted ignore value and says so.
+	// A new manual check still reports the ignored version, but it stays muted.
 	clickVisible(t, tt, "检查 Sookit 更新")
 	waitText(t, tt, "该版本此前已被忽略")
 	mu.Lock()
@@ -163,5 +146,68 @@ func TestManualFallbackIgnoreVersion(t *testing.T) {
 	mu.Unlock()
 	if n != 2 {
 		t.Fatalf("self checks = %d, want 2", n)
+	}
+}
+
+func TestSelfUpdateAutoWatchNotifiesOncePerVersion(t *testing.T) {
+	var calls atomic.Int32
+	var mu sync.Mutex
+	latest := "0.2.0"
+	notes := make(chan toolsWatchNote, 8)
+	var routed []string
+	policy := update.WatchPolicy{
+		Initial: 10 * time.Millisecond, Interval: 15 * time.Millisecond,
+		Jitter: 0, BackoffBase: time.Second, BackoffCap: time.Minute,
+	}
+	_, p := buildTestPage(t, func(a *app.App) {
+		a.Hooks.Notify = func(title, body string, onClick func()) {
+			notes <- toolsWatchNote{title: title, body: body, click: onClick}
+		}
+		a.Hooks.ShowPage = func(id string) { routed = append(routed, id) }
+	}, func(p *Page) {
+		p.AutoSelfUpdateChecks = true
+		p.selfUpdatePolicy = &policy
+		p.CheckSelfUpdate = func(_ context.Context, _ *http.Client, opts update.SelfCheckOptions) update.SelfUpdateResult {
+			calls.Add(1)
+			mu.Lock()
+			v := latest
+			mu.Unlock()
+			return update.SelfUpdateResult{Status: update.StatusNewer, Current: opts.Current, Latest: v, HasUpdate: true}
+		}
+	})
+	tt := mountTest(t, p)
+	waitFor(t, tt, "auto self update notice", func() bool { return calls.Load() >= 1 && tt.HasText("发现新版本 0.2.0") })
+	first := nextToolsWatchNote(t, notes)
+	if first.title != "Sookit 有新版本" || !strings.Contains(first.body, "0.2.0") {
+		t.Fatalf("self update notification = %q / %q", first.title, first.body)
+	}
+	if first.click == nil {
+		t.Fatal("self update notification has no click handler")
+	}
+	first.click()
+	if len(routed) != 1 || routed[0] != "settings" {
+		t.Fatalf("click routed to %v", routed)
+	}
+	waitFor(t, tt, "second automatic self check", func() bool { return calls.Load() >= 2 })
+	expectNoToolsWatchNote(t, tt, notes, 10)
+
+	mu.Lock()
+	latest = "0.2.1"
+	mu.Unlock()
+	waitFor(t, tt, "newer self update notice", func() bool { return tt.HasText("发现新版本 0.2.1") })
+	second := nextToolsWatchNote(t, notes)
+	if !strings.Contains(second.body, "0.2.1") {
+		t.Fatalf("second self update notification = %q", second.body)
+	}
+
+	if p.selfWatch.cancel == nil {
+		t.Fatal("self watch cancel is nil")
+	}
+	p.selfWatch.cancel()
+	time.Sleep(60 * time.Millisecond)
+	before := calls.Load()
+	time.Sleep(80 * time.Millisecond)
+	if after := calls.Load(); after != before {
+		t.Fatalf("self watcher kept checking after cancel: %d -> %d", before, after)
 	}
 }

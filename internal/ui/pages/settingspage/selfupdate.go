@@ -1,89 +1,238 @@
 package settingspage
 
 import (
+	"context"
+	"fmt"
+	"math/rand"
 	"strings"
+	"sync"
 	"time"
 
-	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"sookit/internal/app"
+	"sookit/internal/ui/kit"
+	"sookit/internal/update"
 )
 
-// selfUpdater returns the MyGo native updater adapter, or nil when this
-// build cannot update itself and the manual Release-page check applies.
-func (p *Page) selfUpdater() app.SelfUpdater {
-	if p.app == nil {
-		return nil
-	}
-	return p.app.SelfUpdate
+// selfUpdateWatchState owns the one background self-update check loop of the
+// mounted page. AutoSelfUpdateChecks is enabled by desktop.setup; tests leave
+// it off unless they exercise the schedule.
+type selfUpdateWatchState struct {
+	once   sync.Once
+	cancel context.CancelFunc
 }
 
-// syncSelfUpdate mirrors the updater plugin's preferences (which may have
-// changed in its own update window) into the settings signals. The plugin
-// calls OnChange on the main thread.
-func (p *Page) syncSelfUpdate() {
-	su := p.selfUpdater()
-	if su == nil {
+func (p *Page) startAutoSelfUpdateWatch(c *ui.Context) {
+	if !p.AutoSelfUpdateChecks || c == nil {
 		return
 	}
-	if p.autoChecks != nil {
-		if v := su.AutomaticChecks(); p.autoChecks.Peek() != v {
-			p.autoChecks.Set(v)
+	p.selfWatch.once.Do(func() {
+		ctx, cancel := context.WithCancel(context.Background())
+		p.selfWatch.cancel = cancel
+		if p.app != nil {
+			p.app.AddCleanup(cancel)
 		}
-	}
-	if p.autoDownloads != nil {
-		if v := su.AutomaticDownloads(); p.autoDownloads.Peek() != v {
-			p.autoDownloads.Set(v)
+		policy := update.ToolWatchPolicy
+		if p.selfUpdatePolicy != nil {
+			policy = *p.selfUpdatePolicy
 		}
-	}
-	if p.selfUpdateRev != nil {
-		p.selfUpdateRev.Update(func(v int) int { return v + 1 })
+		go p.selfUpdateWatchLoop(ctx, c, policy)
+	})
+}
+
+func (p *Page) selfUpdateWatchLoop(ctx context.Context, c *ui.Context, policy update.WatchPolicy) {
+	delay, failures := policy.Initial, 0
+	for {
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		if p.aboutBusy.Peek() || p.selfUpdateBusy.Load() {
+			// A manual check or an install owns the update state; retry on the
+			// normal cadence instead of racing it.
+			delay, failures = policy.NextDelay(true, failures, rand.Float64())
+			continue
+		}
+		res := p.runSelfUpdateCheck(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		c.Post(func() { p.applySelfUpdateResult(res, true) })
+		delay, failures = policy.NextDelay(res.Status != update.StatusFailed, failures, rand.Float64())
+		if delay <= 0 {
+			delay = time.Millisecond
+		}
 	}
 }
 
-func formatSelfUpdateTime(t time.Time) string {
-	if t.IsZero() {
-		return "尚未检查"
+func (p *Page) runSelfUpdateCheck(ctx context.Context) update.SelfUpdateResult {
+	opts := update.SelfCheckOptions{Current: p.version()}
+	if p.app != nil && p.app.Cfg != nil {
+		opts.Ignored = p.app.Cfg.LoadIgnoredUpdateVersion()
 	}
-	return t.Local().Format("2006-01-02 15:04")
+	if p.CheckSelfUpdate != nil {
+		return p.CheckSelfUpdate(ctx, p.HTTPClient, opts)
+	}
+	return update.CheckSelfUpdate(ctx, p.HTTPClient, opts)
 }
 
-// viewNativeSelfUpdate renders the MyGo updater controls inside the About
-// card. The plugin owns the update window, schedule and download/install
-// state; the page reads them through app.SelfUpdate and refreshes through
-// selfUpdateRev (bumped by updater.OnChange).
-func (p *Page) viewNativeSelfUpdate() {
-	su := p.selfUpdater()
-	if su == nil {
+func (p *Page) startManualSelfUpdateCheck(c *ui.Context) {
+	if c == nil || p.aboutBusy.Peek() || p.selfUpdateBusy.Load() {
 		return
 	}
-	ui.Show(func() bool {
-		return p.selfUpdateRev.Get() >= 0 && strings.TrimSpace(su.AvailableVersion()) != ""
-	}, func() {
-		ui.Text(func() string {
-			p.selfUpdateRev.Get()
-			return "有新版本 " + strings.TrimSpace(su.AvailableVersion()) + " 可用"
-		}).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.Accent)).
-			Key("about-update-available")
-	})
-	ui.Show(func() bool {
-		p.selfUpdateRev.Get()
-		return !su.LastCheck().IsZero()
-	}, func() {
-		ui.Text(func() string {
-			p.selfUpdateRev.Get()
-			return "上次检查：" + formatSelfUpdateTime(su.LastCheck())
-		}).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted)).
-			Key("about-update-lastcheck")
-	})
-	rowDivider()
-	p.settingRow("自动检查更新", "启动后约 10 秒检查，此后每天检查一次。", func() {
-		ui.Switch(p.autoChecks, "").Label("自动检查更新开关").Key("update-automatic-checks")
-	})
-	rowDivider()
-	p.settingRow("自动下载并安装", "在后台下载并安装新版本，下次启动 Sookit 时生效。", func() {
-		ui.Switch(p.autoDownloads, "").Label("自动下载并安装开关").Key("update-automatic-downloads").
-			Disabled(func() bool { return !p.autoChecks.Get() })
-	})
+	if !p.aboutCheckBusy.CompareAndSwap(false, true) {
+		return
+	}
+	p.aboutBusy.Set(true)
+	p.aboutResult.Set(notice{kit.ToneInfo, "正在检查 Sookit 的新版本…"})
+	p.releaseURL.Set("")
+	p.aboutLatest.Set("")
+	p.aboutIgnored.Set(false)
+	p.selfUpdateJob.Set(update.SelfUpdateStatus{})
+	go func() {
+		res := p.runSelfUpdateCheck(context.Background())
+		c.Post(func() {
+			p.aboutCheckBusy.Store(false)
+			p.aboutBusy.Set(false)
+			p.applySelfUpdateResult(res, false)
+		})
+	}()
+}
+
+func (p *Page) applySelfUpdateResult(res update.SelfUpdateResult, fromAuto bool) {
+	p.aboutResult.Set(selfUpdateNotice(res, p.version()))
+	if res.Status == update.StatusNewer || res.Status == update.StatusIgnored {
+		p.aboutLatest.Set(strings.TrimSpace(res.Latest))
+		p.aboutIgnored.Set(res.Status == update.StatusIgnored || res.Ignored)
+		if res.ReleaseURL != "" {
+			p.releaseURL.Set(res.ReleaseURL)
+		}
+		if fromAuto && res.Status == update.StatusNewer && res.Latest != "" && res.Latest != p.selfNotified {
+			p.selfNotified = res.Latest
+			if p.app != nil {
+				body := fmt.Sprintf("Sookit %s 可用（当前 %s）。打开设置页查看并手动确认更新。", res.Latest, p.version())
+				p.app.Notify("Sookit 有新版本", body, func() { p.app.ShowPage("settings") })
+			}
+		}
+	}
+}
+
+func selfUpdateProgressText(st update.SelfUpdateStatus) string {
+	switch st.Phase {
+	case "", update.SelfUpdatePhaseStarting:
+		return "正在请求管理员权限并准备更新…"
+	case update.SelfUpdatePhaseChecking:
+		return "正在校验更新…"
+	case update.SelfUpdatePhaseDownloading:
+		return fmt.Sprintf("正在下载更新：%d%%", st.Percent)
+	case update.SelfUpdatePhaseInstalling:
+		return "正在安装更新…"
+	case update.SelfUpdatePhaseDone:
+		return "更新已安装，正在重启 Sookit…"
+	case update.SelfUpdatePhaseFailed:
+		if st.Message != "" {
+			return "更新失败：" + st.Message
+		}
+		return "更新失败"
+	case update.SelfUpdatePhaseCancelled:
+		if st.Message != "" {
+			return st.Message
+		}
+		return "已取消更新"
+	default:
+		return st.Phase
+	}
+}
+
+// startSelfUpdateInstall asks for UAC once, lets the elevated helper run
+// MyGo's signed updater core, and polls its fixed status document. The main
+// process stays at the user's original privilege level and relaunches the new
+// version after success.
+func (p *Page) startSelfUpdateInstall(c *ui.Context) {
+	if c == nil || !p.selfUpdateBusy.CompareAndSwap(false, true) {
+		return
+	}
+	p.selfUpdateJob.Set(update.SelfUpdateStatus{Phase: update.SelfUpdatePhaseStarting})
+	go func() {
+		start := p.StartSelfUpdateHelper
+		if start == nil {
+			start = update.StartSelfUpdateHelper
+		}
+		if err := start(); err != nil {
+			c.Post(func() {
+				p.selfUpdateBusy.Store(false)
+				p.selfUpdateJob.Set(update.SelfUpdateStatus{Phase: update.SelfUpdatePhaseFailed, Message: err.Error()})
+				p.flash(kit.ToneError, "无法开始更新", err.Error())
+			})
+			return
+		}
+		deadline := time.Now().Add(40 * time.Minute)
+		var last update.SelfUpdateStatus
+		for {
+			time.Sleep(160 * time.Millisecond)
+			read := p.ReadSelfUpdateStatus
+			if read == nil {
+				read = update.ReadSelfUpdateStatus
+			}
+			st, err := read()
+			if err == nil && st != last {
+				last = st
+				stCopy := st
+				c.Post(func() { p.applySelfUpdateJobStatus(stCopy) })
+				switch st.Phase {
+				case update.SelfUpdatePhaseDone, update.SelfUpdatePhaseFailed, update.SelfUpdatePhaseCancelled:
+					return
+				}
+			}
+			if time.Now().After(deadline) {
+				c.Post(func() {
+					p.selfUpdateBusy.Store(false)
+					p.selfUpdateJob.Set(update.SelfUpdateStatus{Phase: update.SelfUpdatePhaseFailed, Message: "等待管理员更新器超时"})
+				})
+				return
+			}
+		}
+	}()
+}
+
+func (p *Page) applySelfUpdateJobStatus(st update.SelfUpdateStatus) {
+	p.selfUpdateJob.Set(st)
+	switch st.Phase {
+	case update.SelfUpdatePhaseDone:
+		p.selfUpdateBusy.Store(false)
+		p.aboutLatest.Set("")
+		p.aboutIgnored.Set(false)
+		p.aboutResult.Set(notice{kit.ToneSuccess, "更新已安装，正在重启 Sookit…"})
+		p.relaunchApp()
+	case update.SelfUpdatePhaseFailed, update.SelfUpdatePhaseCancelled:
+		p.selfUpdateBusy.Store(false)
+	}
+}
+
+func (p *Page) cancelSelfUpdateInstall() {
+	if !p.selfUpdateBusy.Load() {
+		return
+	}
+	req := p.RequestSelfUpdateCancel
+	if req == nil {
+		req = update.RequestSelfUpdateCancel
+	}
+	if err := req(); err != nil {
+		p.flash(kit.ToneError, "无法取消更新", err.Error())
+	}
+}
+
+func (p *Page) relaunchApp() {
+	if p.RelaunchApp != nil {
+		p.RelaunchApp()
+		return
+	}
+	mygo.App.Relaunch()
 }

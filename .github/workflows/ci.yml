@@ -72,8 +72,21 @@ jobs:
       - name: Build native browser host (Go, no cgo)
         run: go build -trimpath -ldflags "-s -w" -o packaging/sookit-native-host.exe ./internal/browser/nativehost
 
-      - name: Build MyGo Windows release (unsigned CI artifact, installer included)
-        run: go tool mygo build
+      - name: Build MyGo Windows app (unsigned CI artifact, updater core only)
+        run: go tool mygo build -skip-installer
+
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          choco install nsis -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "choco install nsis failed" }
+
+      - name: Build self-maintained NSIS installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/build-installer.ps1 -OutputDir dist
 
       - name: Inspect release binaries and embedded modules
         shell: pwsh
@@ -94,9 +107,10 @@ jobs:
             build/windows-amd64/Sookit.exe
             build/windows-amd64/sookit-native-host.exe
             build/windows-amd64/browser-extension
-            build/windows-amd64/sookit-setup-*.exe
             build/windows-amd64/icon.png
             build/windows-amd64/sookit.ico
             build/windows-amd64/tray.png
+            dist/Sookit-Setup-*.exe
+            dist/Sookit-Setup-*.exe.sha256
           if-no-files-found: error
           retention-days: 7
