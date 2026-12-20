@@ -217,4 +217,11 @@
 
 - 手动 workflow_dispatch CI run 50675746349（791c4c0）验证：browser（symlink 回归）、gifconv（装 FFmpeg 后 10 个真实编码夹具）、queuepage（10s 等待）均通过；gifconv 新问题：choco 安装 FFmpeg 9.1.0 已移除 -filter_script:v，TestBurnSubtitlesIntegration 失败（FFmpeg 8.1.1 仅 deprecated）。另剩 applog 订阅监听按 goroutine 调度先收到 ERROR（测试误以为回调保序）、subtitle 两测试仍比较未解析 temp root、sniffpage TestAppCloseCancelsCoverFallbackProcess 3s 等 fallback yt-dlp 启动超时。
 - 修复：BurnSubtitles 改 `-vf subtitles=<basename>`（继续 cwd=字幕目录避免盘符冒号，不创建临时 .ff）；新增决策 112 并登记 DEVELOPMENT 索引，functions_test 断言改 -vf。applog_test 改为等待三条回调（INFO hello world、ERROR multi、ERROR line）不依赖 goroutine 到达顺序，仍检查 Recent 顺序。subtitle download_test dirEntries 先 filepath.EvalSymlinks。sniffpage test 直接 3s 通道等待全部改 10s、waitFor 5s 改 10s（cover_ui_test + sniffpage_test）。
-- 本地验证：八个受影响包（applog/media/subtitle/sniffpage 等）通过，含真实 FFmpeg 8.1.1 字幕烧录集成测试；go vet、go tool mygo vet 通过。某次全量测试中既有 proc TestCaptureBytesContextCancelsProcessTree 在负载下偶发 8.56s 超 4s 界限，单独重跑 ./internal/proc 立即通过（此前历史上也偶发）；其余各包通过。下一轮 CI 运行待记录。
+- 本地验证：八个受影响包（applog/media/subtitle/sniffpage 等）通过，含真实 FFmpeg 8.1.1 字幕烧录集成测试；go vet、go tool mygo vet 通过。某次全量测试中既有 proc TestCaptureBytesContextCancelsProcessTree 在负载下偶发 8.56s 超 4s 界限，单独重跑 ./internal/proc 立即通过（此前历史上也偶发）；其余各包通过。后续手动 CI 继续暴露并修复如下问题。
+
+## 2026-12-21 CI 最终验证通过（2c30b1d / run 50679445261）
+
+- run 50677497072（9a32d6a）：仅剩 queuepage TestCompletedDeleteCanDeleteDiskFileAndCoverCache 10s 超时。定位为测试时序：先 waitStatus(completed)，后写 covers/<id>.jpg；若 UI 先观察完成快照，ensureThumb 已 latch failed（空 cover_url 不重试），之后写文件永远不触发封面。修复（83eb9dc）用 started/release 通道保持 executor 到封面文件写完才完成，再 waitStatus；重复 20 次通过。
+- run 50677981098（83eb9dc）：仅剩 sniffpage TestAppCloseCancelsCoverFallbackProcess 10s 超时。定位为测试在 select <-started 时未驱动 UI 测试上下文，而兜底启动位于 c.Post 回调；改为 waitTestChannel 在等待时 tt.Frame()；同组两个 cover fallback 用例重复 20 次通过（703f689）。
+- run 50678524917（703f689）：全部 Go 测试与 NSIS 构建通过；Inspect release binaries 失败是 CI 自身正则误判：`build\s+-tags` 匹配到合法的 `build\t-tags=mygo_updates,mygo_nodownload,mygo_noinspector`。修为提取 tags 值后仅拒绝含 e2e 的条目（2c30b1d），本地真二进制与人工含 e2e 样例验证。
+- 最终手动 workflow_dispatch CI run 50679445261（2c30b1d）：windows job conclusion=success、status=completed；步骤含 Pure Go tests、go vet、mygo vet、依赖/许可检查、native host、MyGo app、NSIS 安装器构建、release binary module/tags 检查、Windows artifact 上传全部 ✓。最终分支 HEAD 2c30b1d 已 push；未 push 触发 CI（workflow_dispatch 手动验证）。发布版本仍 261220.13，未打 tag/未发布。
