@@ -104,12 +104,12 @@ func TestSidebarBrandAndFloatingTitleBar(t *testing.T) {
 	cleanShellTester(t, tt)
 }
 
-// TestSidebarWhiteMainVibrancyAndFallback locks the requested surfaces:
-// light sidebar is opaque #FFFFFF; with no window material both the main
+// TestSidebarNeutralGrayMainVibrancyAndFallback locks the requested surfaces:
+// light sidebar is opaque #F5F5F5; with no window material both the main
 // pane and the floating top strip paint the #F3F3F3 fallback; with Vibrancy
 // the sidebar stays opaque white while the main pane and top strip become
 // transparent so the system material can show through (no tinted bar).
-func TestSidebarWhiteMainVibrancyAndFallback(t *testing.T) {
+func TestSidebarNeutralGrayMainVibrancyAndFallback(t *testing.T) {
 	h := New([]Page{statePage("alpha", "Alpha", "Alpha 页面", "sniff")})
 	tt := ui.NewTester(h.View(), 1000, 700)
 	t.Cleanup(tt.Close)
@@ -130,23 +130,24 @@ func TestSidebarWhiteMainVibrancyAndFallback(t *testing.T) {
 		}
 	}
 	// Without material: opaque #F3F3F3 page fallback on both the main pane
-	// and the top strip; the opaque sidebar remains #FFFFFF.
-	requirePixel("fallback", "sidebar", 220, 420, 255, 255, 255, 255)
+	// and the top strip; the opaque sidebar remains #F5F5F5.
+	requirePixel("fallback", "sidebar", 220, 420, 245, 245, 245, 255)
 	requirePixel("fallback", "main", 900, 600, 243, 243, 243, 255)
 	requirePixel("fallback", "top strip", 900, 20, 243, 243, 243, 255)
 
-	// With Vibrancy: sidebar still opaque white, main pane and top strip are
+	// With Vibrancy: sidebar still opaque #F5F5F5, main pane and top strip are
 	// transparent (RGBA 0,0,0,0 here; the OS material paints behind the view).
 	// The top strip must not have its own tinted background/bar.
 	tt.SetVibrancy(true)
 	img = tt.Image()
-	requirePixel("vibrancy", "sidebar", 220, 420, 255, 255, 255, 255)
+	requirePixel("vibrancy", "sidebar", 220, 420, 245, 245, 245, 255)
 	requirePixel("vibrancy", "main", 900, 600, 0, 0, 0, 0)
 	requirePixel("vibrancy", "top strip", 900, 20, 0, 0, 0, 0)
 
 	// Turning the material off returns both to the opaque neutral fallback.
 	tt.SetVibrancy(false)
 	img = tt.Image()
+	requirePixel("fallback again", "sidebar", 220, 420, 245, 245, 245, 255)
 	requirePixel("fallback again", "main", 900, 600, 243, 243, 243, 255)
 	requirePixel("fallback again", "top strip", 900, 20, 243, 243, 243, 255)
 

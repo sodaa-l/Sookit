@@ -105,6 +105,12 @@
 - 验证：新增 shell TestSidebarWhiteMainVibrancyAndFallback（Tester 1000×700，模拟 TitleBar 46/Right138）读取 Tester.Image() 空白像素断言：无材质时侧栏 (220,420)=rgba(255,255,255,255)、主区 (900,600) 与顶部条 (900,20)=rgba(243,243,243,255)；SetVibrancy(true) 侧栏仍 (255,255,255,255)，主区与顶部条均为 rgba(0,0,0,0)；SetVibrancy(false) 回退 #F3F3F3；SetDark(true) 深色无材质侧栏 rgba(24,30,33,255)、主区/顶部条 rgba(15,19,21,255)。既有 shell 拖动/滚动/安全区与 kit 测试通过。
 - 版本三处同步递增为 build.261220.13 / 261220.13；新增 docs/decisions/98-opaque-white-sidebar-vibrancy-main.md，更新 DEVELOPMENT（主题/标题栏架构、决策索引 97 标注被 98 调整表面规则、新增 98）、DELIVERY（架构段、验证表）、README、progress。全量 CGO_ENABLED=0 go test -count=1 ./...（24 包）、go vet ./...、go tool mygo vet ./... 全通过。Clean commit cd7aaab 由 scripts/build-release.ps1 -SkipTests 重建 .13：Sookit.exe 17,586,688B、host 3,655,680B、未签名 Sookit-Setup-261220.13.exe ≈6.85 MiB、便携目录 ≈21.1 MiB、zip ≈8.97 MiB（9,410,245B，105 条目，无 e2e/生成 manifest）；vcs.modified=false、vcs.revision=cd7aaabec8b17aab10ed3354f5f9d32391740710；精确 SHA-256 见 dist/build-info.txt。
 
+## 交付后追加（2026-12-20 23:00，决策 99）
+
+- 用户要求“侧栏 background改为#F5F5F5，小改动不用构建包了”：浅色侧栏不透明背景由 #FFFFFF 调整为 #F5F5F5；深色继续 #181E21。按用户要求不重建发布包，dist 仍为上一 .13 包（侧栏仍 #FFFFFF）；源码版本三处升为 build.261220.14 / 261220.14，README/DEVELOPMENT 当前版本同步 .14，DELIVERY/progress 的 .13 Release 记录保持历史实测。
+- internal/ui/shell/shell.go：新增包级 sidebarBackground = s.LightDark(s.Hex("#F5F5F5"), s.Hex("#181E21"))，sidebar Column 的静态 Background 改用它（不再用 Palette.Surface 做侧栏底色，避免影响其他 Surface 控件）；Vibrancy/回退 #F3F3F3 逻辑、拖动/品牌/分隔线不变。新增 docs/decisions/99-sidebar-background-f5f5f5.md，决策 98 顶部标注浅色侧栏值由 99 修订；DEVELOPMENT 决策索引/当前版本与 README 已更新。
+- 验证：TestSidebarNeutralGrayMainVibrancyAndFallback 通过（无 Vibrancy 浅色侧栏 (220,420)=rgba(245,245,245,255)，主区/顶部条仍 #F3F3F3；Vibrancy 时侧栏仍不透明、主区/顶部条透明；再次关闭后回 #F3F3F3；深色侧栏 #181E21、主区/顶部条 #0F1315）。全量 CGO_ENABLED=0 go test -count=1 ./...（24 包）通过；CGO_ENABLED=0 go vet ./... 与 go tool mygo vet ./... 无输出。未运行发布构建、未生成 .14 安装包/zip。
+
 ## 最终交付
 
 - 便携目录：dist/Sookit-261220.13-windows-amd64/；zip：dist/Sookit-261220.13-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.13.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.13-amd64.exe）；元数据：dist/build-info.txt。
