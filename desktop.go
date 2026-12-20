@@ -69,6 +69,7 @@ func (d *desktop) run() {
 		OpenFile:   d.openFile,
 		OpenFolder: d.openFolder,
 		ShowWindow: d.showMain,
+		ShowPage:   d.showPage,
 		Quit:       d.quitApp,
 		SetThemeSource: func(source string) {
 			mygo.Theme.SetSource(mygo.ThemeSource(source))
@@ -181,6 +182,16 @@ func (d *desktop) showMainOnUI() {
 	d.win.Focus()
 }
 
+// showPage switches the shell to id and brings the main window forward. It is
+// the target-page route for result-notification clicks; both calls are safe
+// from the notification callback's goroutine.
+func (d *desktop) showPage(id string) {
+	if d.host != nil {
+		d.host.Go(id)
+	}
+	d.showMain()
+}
+
 // savedThemeSource maps the persisted QFluentWidgets.ThemeMode value to the
 // MyGo appearance override. Unknown or missing values follow the system.
 func savedThemeSource(cfg *config.Store) mygo.ThemeSource {
@@ -289,8 +300,16 @@ func (d *desktop) postQuit() {
 	d.quitApp()
 }
 
+// toastGateOpen mirrors the legacy notify gate: toasts follow the user's
+// toast_notification switch and are only shown while the main window is not
+// in the foreground.
+func toastGateOpen(toastEnabled, focused, visible bool) bool {
+	return toastEnabled && !(focused && visible)
+}
+
 func (d *desktop) notify(title, body string, onClick func()) {
-	if d.a.Cfg != nil && !d.a.Cfg.LoadToastNotificationEnabled() {
+	toastEnabled := d.a.Cfg == nil || d.a.Cfg.LoadToastNotificationEnabled()
+	if !toastEnabled {
 		return
 	}
 	if d.win == nil {
@@ -299,7 +318,7 @@ func (d *desktop) notify(title, body string, onClick func()) {
 	id := fmt.Sprintf("sookit-%d", d.notifyID.Add(1))
 	d.win.Update(func() {
 		// Only notify while the main window is not in the foreground.
-		if d.win.IsFocused() && d.win.IsVisible() {
+		if !toastGateOpen(toastEnabled, d.win.IsFocused(), d.win.IsVisible()) {
 			return
 		}
 		n := mygo.NewNotification(mygo.NotificationOptions{ID: id, Title: title, Body: body})

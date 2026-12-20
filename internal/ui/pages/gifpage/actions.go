@@ -356,6 +356,7 @@ func (p *Page) finishParse(gen uint64, clean string, res *sniff.GifItems, err er
 		p.setStatus("")
 		p.setAlert("解析失败："+truncateRunes(msg, maxAlertRunes), kit.ToneError)
 		p.appendLog("解析失败: " + msg)
+		p.notifyParseResult("解析失败", clean, truncateRunes(msg, 200))
 		return
 	}
 	if res == nil {
@@ -370,6 +371,7 @@ func (p *Page) finishParse(gen uint64, clean string, res *sniff.GifItems, err er
 		p.setStatus("")
 		p.setAlert("该链接没有动图或视频（推文只含图片）", kit.ToneWarn)
 		p.appendLog("该链接没有动图或视频（推文只含图片）")
+		p.notifyParseResult("未找到动图", parseResultSubject(p.lastTitle, clean), "该链接没有动图或视频（推文只含图片）")
 		return
 	}
 	p.parsedURL = clean
@@ -396,7 +398,43 @@ func (p *Page) finishParse(gen uint64, clean string, res *sniff.GifItems, err er
 		p.setStatus(fmt.Sprintf("解析成功 · 共 %d 个动图", nGif))
 	}
 	p.clearAlert()
+	summary := fmt.Sprintf("共解析到 %d 个动图", nGif)
+	if nVideo > 0 {
+		summary = fmt.Sprintf("共解析到 %d 个动图、%d 个视频", nGif, nVideo)
+	}
+	p.notifyParseResult("解析成功", parseResultSubject(p.lastTitle, clean), summary)
 	p.startCovers(gen, cards)
+}
+
+// parseResultSubject mirrors the legacy notification subject: the tweet
+// title when present, otherwise the parsed URL.
+func parseResultSubject(title, clean string) string {
+	if s := strings.TrimSpace(title); s != "" {
+		return s
+	}
+	return strings.TrimSpace(clean)
+}
+
+// notifyParseResult mirrors the legacy notify_result_notice for gif parse
+// outcomes: headline, subject (title or URL) and optional detail (summary or
+// error), with detail truncated to 200 runes by the caller like the legacy
+// toast. app.Notify applies the toast_notification switch and the desktop
+// focus gate; clicking the notification routes back to the gif page
+// (legacy TOAST_TARGET_GIF).
+func (p *Page) notifyParseResult(headline, subject, detail string) {
+	if p.app == nil {
+		return
+	}
+	subject = strings.TrimSpace(subject)
+	detail = strings.TrimSpace(detail)
+	body := subject
+	if detail != "" {
+		if body != "" {
+			body += "\n"
+		}
+		body += detail
+	}
+	p.app.Notify(headline, body, func() { p.app.ShowPage("gif") })
 }
 
 func (p *Page) setStatus(text string) {

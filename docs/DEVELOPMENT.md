@@ -93,7 +93,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 - **更新版本比较**见下节；**自更新策略**见决策 79（无签名密钥只检查并打开发布页，不静默安装；未接原生签名更新器，不伪造密钥）。
 - **UAC/提权**：`internal/update` 遇到不可写返回 `ErrNeedsElevation` 等明确错误，不静默跳过失败；人工后续见 MANUAL_FOLLOWUPS。
 - **错误与提示**：失败必须回传可理解的用户错误（含退出码/诊断尾部，但别截断到无信息）；提示文案用中文；页面级失败只通知所属任务/页面，不向无关页面广播（旧 InfoBar 按发起页过滤原则；MyGo 通知/Alert 在 `desktop.go`/`kit` 实现）。
-- **通知**：默认开启 `general.toast_notification`，仅窗口不在前台时通过 MyGo Notification 显示；点击通知显示主窗口并按需要路由（队列/失败任务/封面完成目录）。
+- **通知**：默认开启 `general.toast_notification`，仅窗口不在前台时通过 MyGo Notification 显示；点击通知显示主窗口并按需要路由（队列/失败任务/封面完成目录/动图解析结果→gif 页，决策 109）。
 
 ## 关闭、退出与浏览器桥（详实现见决策 77–80、84）
 
@@ -134,7 +134,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 
 - 无签名：安装器/可执行文件未签名；SmartScreen/企业策略可能需要人工放行。
 - 自更新：设置页检查版本并打开发布页（决策 79）；MyGo 原生签名更新器/updater 插件需密钥与发布源，当前未接入。
-- 浏览器直推：`status/activate/download_best/download_cover/sniff/parse_gif/monitor` 已接（决策 80/107/108）；直推动作尚无 Chrome 扩展端真机全链路复测（单测覆盖回执与页面状态）；动图解析结果系统通知仍为 D-09 待办。
+- 浏览器直推：`status/activate/download_best/download_cover/sniff/parse_gif/monitor` 已接（决策 80/107/108）；直推动作尚无 Chrome 扩展端真机全链路复测（单测覆盖回执与页面状态）；动图解析结果通知已由决策 109 补齐（成功含数量摘要/失败超时/未找到，点击回 gif）。
 - 平台限制：MyGo v1.0.0-beta.14 Windows 原生标题按钮为独立子窗口（截图/自动化可能只捕获客户区）；`Host.dispatch` 以 `ui.Context.Post` 为主，goroutine 判定为兜底，不依赖特定 Go Dump 格式作核心契约。
 - 尚未真机验证：NVENC 硬编码路径、公网 YouTube/X 反爬、NSIS 实际安装/卸载、UAC 提权、真实系统关机与多显示器托盘通知（列为人工/后续验证）。
 - 低风险审计残余：外部系统直接退出路径主线程 `Queue.Close` 同步清理；动作 2 复检至关机极窄 TOCTOU；`pendingPost` 非严格 FIFO——记录于 `docs/audit-fixes.md`。
@@ -179,6 +179,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 | 106 | 默认 Downloads 改用 Windows KnownFolder | 实测本机 KnownFolder Downloads=D:\Downloads（重定向），旧 `%USERPROFILE%\Downloads` 落到 C 盘残留目录。新增 `paths.DownloadsDir()`（`//go:build windows` 调 `golang.org/x/sys/windows.KnownFolderPath(FOLDERID_Downloads, 0)`，失败才回退 home/Downloads；非 Windows 用 fallback）；App.DownloadsDir、queue.defaultDownloadsDir、sniff resolveOutDir/gif defaultOutDir 的 app=nil 回退统一使用；无环境变量/用户覆盖优先级变化；x/sys 变为直接依赖；新增三处 Windows 测试 | [106-default-downloads-windows-known-folder.md](decisions/106-default-downloads-windows-known-folder.md) |
 | 107 | 浏览器直推三动作接入真实页面 | 扩展 sniff/parse_gif/monitor 经 callOnUI 调页面：嗅探忙/缺 yt-dlp 拒绝；动图在途则代次重启；监控按视频 ID 去重（重复 ok+duplicate）并预填元数据后立即首查；仅成功后切页，不显示/激活窗口；总闸仍拦截业务动作 | [107-browser-direct-page-actions.md](decisions/107-browser-direct-page-actions.md) |
 | 108 | 浏览器 download_best 对齐嗅探页与迟到封面 | download_best 预检 yt-dlp（缺则拒绝不入队）；读取嗅探页保存目录（空回退默认）与增强嗅探开关传 OutputDir/Remote；X 无已知封面后台 FetchXPosterURL（bgCtx+20s）成功后 Queue.UpdateCoverURL 活动/已完成任务并持久化，取消/空结果不写 | [108-browser-download-best-parity.md](decisions/108-browser-download-best-parity.md) |
+| 109 | 动图解析结果系统通知 | `finishParse` 成功（含动图/视频数量摘要）、失败/超时（错误 200 字+省略号）、未找到动图（推文只含图片）经 `app.Notify` 通知，沿用 toast 开关+焦点门控；点击经新增 `Hooks.ShowPage`/`App.ShowPage` 回 gif 页；被取代或 Stop 的旧解析不通知；下载任务通知不变 | [109-gif-parse-result-notifications.md](decisions/109-gif-parse-result-notifications.md) |
 | 旧 01–73 | 旧版行为决策（迁移参考） | 详见适用性矩阵；行为参考不等于当前实现已逐项对齐，具体以代码/交付说明为准 | [README.md](decisions/README.md) |
 
 ## 迁移说明

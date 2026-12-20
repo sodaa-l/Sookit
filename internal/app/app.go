@@ -26,7 +26,11 @@ type Hooks struct {
 	OpenFile   func(path string) error
 	OpenFolder func(path string) error
 	ShowWindow func()
-	Quit       func()
+	// ShowPage brings the main window forward and switches to a page ID
+	// ("sniff", "monitor", "gif", "queue", "settings", ...). Used by
+	// result-notification clicks that target a specific page.
+	ShowPage func(pageID string)
+	Quit     func()
 	// SetThemeSource forwards the saved appearance ("light", "dark", or
 	// "system") to the desktop shell's native chrome. Nil in headless tests.
 	SetThemeSource func(source string)
@@ -141,6 +145,18 @@ func (a *App) OpenFolder(path string) {
 
 // ShowMain brings the main window back from the tray.
 func (a *App) ShowMain() {
+	if a.Hooks.ShowWindow != nil {
+		a.Hooks.ShowWindow()
+	}
+}
+
+// ShowPage brings the main window forward and switches to page id. Without
+// an installed page router it falls back to showing the window.
+func (a *App) ShowPage(id string) {
+	if a.Hooks.ShowPage != nil {
+		a.Hooks.ShowPage(id)
+		return
+	}
 	if a.Hooks.ShowWindow != nil {
 		a.Hooks.ShowWindow()
 	}

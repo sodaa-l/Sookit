@@ -42,7 +42,7 @@
 | 音频提取：`-vn -c:a copy` → `{base}.m4a` | 完成（internal/media + toolspages） | QA 真实：`qa.m4a` 36,560B，aac 48kHz 单声道 4s |
 | 任务队列：默认 3 并发、等待/运行/暂停/恢复/取消/完成/失败、移除记录、进度/速度/ETA/大小、进度解析（yt-dlp/HLS/aria2c/ffmpeg）、完成记录、workspace 隐藏临时目录、成功移出重名 _N/失败清理、启动只清登记项 | 完成（internal/queue + queuepage） | 队列测试用真实 PowerShell→ping 验证进程树、暂停恢复、取消；UI 测试异步取消；旧 completed_tasks.json/active_workspaces.json 形状兼容；PowerShell/自带 CLI 解析表驱动测试。已完成页按旧仓重做（决策95）：自适应缩略图网格（卡片只留封面/两行标题/频道+时长 meta，占位灰底 VIDEO/MUSIC 图标），点击封面 Popover 命令条（打开文件/打开文件夹/删除文件），普通任务删除确认且默认不删本地文件，勾选后删输出文件；批任务/目录记录清理不删目录；缩略图链 covers 缓存→cover_data→input_img→input_video 抽帧回写缓存→cover_url 下载，迟到封面重试；UI 几何/删除/来源/迟到封面包测试通过 |
 | 关闭行为：隐藏到托盘/直接退出（有活跃任务先确认）；托盘菜单显示/退出；单实例；–silent | 完成（root desktop/main） | 实测 Release 隐藏启动、第二实例 0s 返回 0；关闭确认现在覆盖 RUNNING+WAITING；task_complete_action 1 可取消定时器；动作 2 结束后弹关机确认并 `shutdown /s /t 20`（未实际执行关机测试）；托盘左键在 MyGo 显示菜单而非双击切换（差异已记） |
-| 系统通知：任务完成/失败/浏览器下载开始/浏览器封面下载完成（开关+仅窗口非焦点） | 完成 | 设置开关默认开；MyGo 原生通知无自定义按钮（点击打开队列/文件夹），与旧 Fluent 通知样式不同；测试未在真机通知中心逐个点验 |
+| 系统通知：任务完成/失败/浏览器下载开始/浏览器封面下载完成/动图解析结果（成功含数量摘要、失败/超时、未找到动图；开关+仅窗口非焦点） | 完成 | 设置开关默认开；MyGo 原生通知无自定义按钮（点击打开队列/文件夹/动图页），与旧 Fluent 通知样式不同；动图解析通知点击经 Hooks.ShowPage 回 gif 页（决策 109，`notify_test.go` + 门控真值表测试）；测试未在真机通知中心逐个点验 |
 | 设置：开机自启(HKCU Run, --silent)、关闭行为、任务完成动作、通知、浏览器扩展总闸/诊断/修复/安装引导、yt-dlp/Deno 版本与更新、下载分片/aria2c 连接与缺失保留、外观主题/强调色、检查 Sookit 更新 | 完成（settingspage + config/proc/autostart/update/browser） | 27 项 UI 测试（-count=3 稳定）；开机自启只在 scratch 注册表键测试；真实 UI 只读验证+截图；检查更新为无签名降级（只提示/打开 Release）；yt-dlp/Deno 下载工具已实现但未在 E2E 真下载；UAC 提权仅返回 ErrNeedsElevation 并提示 |
 | 浏览器桥接：Native Messaging 宿主（stdio 4 字节帧+JSON≤16KiB）、本地命名管道（当前用户+SYSTEM DACL）、5s/单消息、URL 白名单、错误回执、status/activate/download_best/download_cover/sniff/parse_gif/monitor | 完成（internal/browser + nativehost + desktop_browser） | 51 测试含 94 旧向量差分；Release 本地 IPC 探针：status ok/enabled/theme_color，非法 download_best 拒绝；activate 改为 Context.Post 异步避免退出死锁；download_cover 恢复旧版异步“封面下载已开始”并由通知回报（不返回路径）；2026-12-21 D-01/D-02：sniff/parse_gif/monitor 经 callOnUI 接真实页面（107），download_best 共享嗅探页目录/增强嗅探开关、缺 yt-dlp 预检、X 迟到封面回写（108）；`desktop_browser_direct_test.go` 12 项测试 |
 | Chrome 扩展、原始图标、GPL 许可 | 完成 | `browser-extension/` 原样；`resources/icon.png` 与旧 960x960.png 同 SHA1；LICENSE 与旧仓同文件；附 THIRD_PARTY_NOTICES |
@@ -93,7 +93,7 @@
 > 新旧仓逐项差异、证据和验收清单见 [FEATURE_PARITY_CHECKLIST.md](FEATURE_PARITY_CHECKLIST.md)；下文为实现/验证阶段已记录的限制，两者以差异清单为待办跟踪入口。
 
 1. **无签名自更新**：缺少代码签名/更新私钥；不启用 MyGo updater。设置页自更新降级为检查+打开 Release；人工步骤见 MANUAL_FOLLOWUPS。
-2. **浏览器直推页面**：7 个本地动作已全部接入（status/activate/download_best/download_cover/sniff/parse_gif/monitor）。sniff/parse_gif/monitor 经 callOnUI 调同一页面实例，成功后才切页、不激活窗口（107）；download_best 已共享嗅探页保存目录与增强嗅探开关、缺 yt-dlp 同步预检、X 无已知封面后台补写 cover_url（108）。`desktop_browser_direct_test.go` 覆盖回执、忙碌、重复、缺依赖、总闸与迟到封面；真实 Chrome 扩展端直推/公网 X/YouTube 仍未在本轮复测；动图解析结果系统通知仍为 D-09 待办。
+2. **浏览器直推页面**：7 个本地动作已全部接入（status/activate/download_best/download_cover/sniff/parse_gif/monitor）。sniff/parse_gif/monitor 经 callOnUI 调同一页面实例，成功后才切页、不激活窗口（107）；download_best 已共享嗅探页保存目录与增强嗅探开关、缺 yt-dlp 同步预检、X 无已知封面后台补写 cover_url（108）。`desktop_browser_direct_test.go` 覆盖回执、忙碌、重复、缺依赖、总闸与迟到封面；真实 Chrome 扩展端直推/公网 X/YouTube 仍未在本轮复测；动图解析结果系统通知已由决策 109 补齐（成功含数量摘要、失败/超时、未找到动图；点击回 gif 页）。
 3. **托盘交互差异**：MyGo 托盘带菜单时左键弹菜单；旧版双击切换显示/隐藏。提供“显示主窗口/退出”菜单与二次启动唤起。
 4. **通知与自动动作**：MyGo 通知不可自定义按钮；task_complete_action=2 在整个队列清空后询问关机（而非单页完成）；=1 的 2s 定时器可被新任务/设置取消；dialog 文案明确等待任务也会取消。
 5. **监控/动图/字幕联网依赖**：本机公网 YouTube/X 访问受反爬/登录限制，未做真实公网站点全链路；对应模块由大量单测+夹具+本地直链真实 E2E 覆盖。联网可用性取决于用户网络/yt-dlp 版本/Deno。

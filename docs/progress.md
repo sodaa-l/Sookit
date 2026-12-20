@@ -160,7 +160,7 @@
 
 ## 已知限制/人工后续
 
-见 docs/DELIVERY.md 第 7 节与 docs/MANUAL_FOLLOWUPS.md：无签名更新降级（仅检查/打开 Release）、Chrome 商店/代码签名/更新密钥、公网 YouTube/X 反爬限制、托盘/通知/自动关机差异、NVENC 未实测、无 -race 环境、NSIS 安装器未在系统实际安装等。（2026-12-21 D-01/D-02 已修复，浏览器直推三动作未接入不再是当前限制；真实 Chrome 扩展端直推仍未复测，D-09 通知仍待办。）
+见 docs/DELIVERY.md 第 7 节与 docs/MANUAL_FOLLOWUPS.md：无签名更新降级（仅检查/打开 Release）、Chrome 商店/代码签名/更新密钥、公网 YouTube/X 反爬限制、托盘/通知/自动关机差异、NVENC 未实测、无 -race 环境、NSIS 安装器未在系统实际安装等。（2026-12-21 D-01/D-02 已修复，浏览器直推三动作未接入不再是当前限制；真实 Chrome 扩展端直推仍未复测，D-09 动图解析通知已于同日由决策 109 补齐。）
 
 ## 交付后追加（2026-12-21，决策 107/108）
 
@@ -170,3 +170,11 @@
 - 新增 `desktop_browser_direct_test.go` 12 项测试：sniff 成功/忙碌/缺依赖、monitor 成功+去重+缺依赖、parse_gif 重启、总闸关闭（四个业务动作+status/activate）、download_best 目录/remote/参数、默认目录回退、yt-dlp 预检、迟到 X 封面写已完成并落盘、空结果保留任务、退出取消不写。
 - 文档：新增 docs/decisions/107-browser-direct-page-actions.md、108-browser-download-best-parity.md；更新 DEVELOPMENT 决策索引/浏览器桥描述/已知边界、FEATURE_PARITY_CHECKLIST 状态与验收勾选、DELIVERY、MANUAL_FOLLOWUPS、decisions/README 与 80 的更新说明。D-01 的 parse_gif 结果通知仍按 D-09（P2）待办；D-09 未做。
 - 验证：`CGO_ENABLED=0 go test -count=1 ./...` 24 个包全部 ok；`CGO_ENABLED=0 go vet ./...`、`CGO_ENABLED=0 go tool mygo vet ./...` 通过；`CGO_ENABLED=0 go build ./...` 通过。未升版（版本仍 .13）、未重建 dist、未 push。
+
+## 交付后追加（2026-12-21，决策 109）
+
+- 用户指定做 D-09 动图解析结果系统通知。开始前工作区干净（HEAD c5b71cb，已含 D-01/D-02）。
+- `internal/ui/pages/gifpage/actions.go`：`finishParse` 在代次/停止守卫后三路调用 `notifyParseResult` → `app.Notify`（沿用 toast 开关 + 焦点门控）：成功 headline `解析成功`，body = 推文标题或 URL + `共解析到 N 个动图、M 个视频`（无视频时 `共解析到 N 个动图`）；0 条 headline `未找到动图` + `该链接没有动图或视频（推文只含图片）`；失败 headline `解析失败` + URL + 错误摘要（`truncateRunes(msg,200)`，超时文案 `解析超时，请稍后重试`）。点击回调 `p.app.ShowPage("gif")`。旧解析被取代/Stop 时 `gen` 或 `stopped` 守卫提前返回，不发通知；下载完成通知未动。
+- 路由：`app.Hooks` 新增 `ShowPage func(pageID string)` 与 `(*App).ShowPage(id)`（无路由时回退 ShowWindow）；`desktop.run` 注册 `ShowPage: d.showPage`，`d.showPage` = host.Go(id) + showMain()；`desktop.go` 提取 `toastGateOpen(toastEnabled, focused, visible)` 并供 `d.notify` 使用（行为不变；cfg=nil 视为开启）。
+- 测试：新增 `internal/ui/pages/gifpage/notify_test.go` 6 项（成功含 2动图+1视频计数与点击路由、纯动图摘要、未找到（含空标题回退 URL）、失败/超时/超长截断、取代旧解析不通知、Stop 取消不通知）；新增 `desktop_notify_test.go` 2 项（gate 真值表、App.ShowPage 路由/回退）。首轮截断期望少算了 `truncateRunes` 追加的 `…`，改断言后 `go test ./internal/ui/pages/gifpage .` 通过。
+- 文档：新增 docs/decisions/109-gif-parse-result-notifications.md；更新 DEVELOPMENT 决策索引/通知描述/已知边界、FEATURE_PARITY_CHECKLIST (D-09 ✅、D-01 关联验收勾选、D-10 部分更新)、DELIVERY 通知行与限制、progress。未升版（仍 .13）、未重建 dist、未 push。
