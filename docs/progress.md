@@ -126,6 +126,14 @@
 - 滚动条：`contentPanelView` 外层 Padding 改 `(12,0,12,14)`，标签行和默认/表格/字幕三个滚动内容列各 `PaddingRight(14)`，ScrollView 加 `.Key("sniff-scroll")` 并延伸到白卡内右缘，再 `.ScrollbarInsets(s.Pad(0,-3,0,0))` 抵消 MyGo 默认3 DIP拇指内缩；白卡 Overflow Clip 保留。实测 thumb x=846..851→x=849..854，紧邻外卡 border x=855（默认测试主题）：内容卡片右缘距 border 14 DIP 不变。
 - 测试：新增 TestSharedOptionColumnsTakeLargerRuleAcrossGroups、TestSharedColumnsAlignVideoAndAudioCards、TestContentScrollbarFlushWithSharedWhiteCardEdge（880×820/1000，24选项溢出、hover+Wheel、像素扫描）；更新既有测试 buildOptionRows 调用。未构建发布包，版本保持 .13；新增 docs/decisions/102-shared-option-columns-and-flush-scrollbar.md，DEVELOPMENT 索引更新。
 
+## 交付后追加（2026-12-21 00:22，决策 103）
+
+- 用户截图指出表格视图效果差，并澄清要改进而非照搬旧仓。重做 sniffpage 格式表格（page.go）：不再把三类内容塞在同一滚动区；默认/字幕走共享 scrollBody，表格自身为 Grow1 Column：固定自定义格式行 → 动态固定表头（info+格式存在时）→ 自己的行 ScrollView（Key sniff-table-scroll，沿用 -3 inset 贴边），空态/无格式提示保留在滚动区。
+- 表头与行改为同一弹性网格 `sniffTableTracks = s.Tracks(Fixed(42), Fr(2.00), Fr(1.15), Fr(1.15), Fr(1.30), Fr(0.65), Fr(0.60))`（选择/ID/类型/质量/编码/语言/扩展名），铺满可用宽度，替代旧固定 36/80/76/92/88/48/48 常量；表头高40、圆角10、Accent.Alpha(.07) 轻染；行高初44，用户随即要求“表格每行的上下宽度缩小三分之一”改为 `tableRowHeight = 44 * 2.0 / 3.0`≈29.33、斑马行 Background.Alpha(.55)、选中行 Accent.Alpha(.12)；数据文本单行省略+Tooltip，质量 Semibold、ID 等宽、编码/扩展名/空语言(—)弱化。复选框 Key/Label、选中回调、自定义格式 Key、表格数据/排序/预设/动作均不变。
+- 新增 table_ui_test.go（helper 安装 kit 主题、sampleInfo/buildTable/ViewTable）：响应式列测试在930与766宽下验证列不重叠、扩展名列右缘铺到近右边（930约869，width-61）、行与表头 X/W 在0.6 DIP内一致、复选框X对齐；外观/滚动测试验证表头底色非白、奇偶行底色不同（偶行纯白）、滚轮后表头Y不变而行上移且不盖表头。临时探针截图人工检查过布局（.tmp/table-redesign-probe.png），探针文件已删除。
+- 行高收窄后：table_ui_test 增加相邻行 Y 间距=29.333±0.2 断言；固定表头测试先追加 18 条音频格式重建表格以重新产生溢出（6条在29.33行高下不溢出），再对排序后 index4 的行滚轮60 DIP，确认表头 Y 不变、行上移且不盖表头；测试通过。
+- 新决策 docs/decisions/103-modern-format-table.md 并更新 DEVELOPMENT 索引；未构建发布包，版本仍 .13。
+
 ## 最终交付
 
 - 便携目录：dist/Sookit-261220.13-windows-amd64/；zip：dist/Sookit-261220.13-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.13.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.13-amd64.exe）；元数据：dist/build-info.txt。

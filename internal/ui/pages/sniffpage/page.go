@@ -31,13 +31,26 @@ const (
 	defaultSniffTimeout = 60 * time.Second
 	maxLogLines         = 400
 
-	colCheck   = 36
-	colID      = 80
-	colType    = 76
-	colQuality = 92
-	colCodec   = 88
-	colLang    = 48
-	colExt     = 48
+	tableHeaderHeight float32 = 40
+	// Rows started at 44 DIP; a follow-up asked for the vertical row pitch
+	// (and therefore the space above/below each row's cells) to shrink by a
+	// third, leaving 44*2/3 = 29.33 DIP while the text and checkbox still fit.
+	tableRowHeight float32 = 44 * 2.0 / 3.0
+	tableInsetX    float32 = 14
+)
+
+// sniffTableTracks is the single responsive column template shared by the
+// table header and every format row. Only the checkbox column is fixed; the
+// data columns use fractional tracks so the table fills the available width
+// at every window size instead of leaving a large empty area on the right.
+var sniffTableTracks = s.Tracks(
+	s.Fixed(42), // checkbox
+	s.Fr(2.00),  // ID
+	s.Fr(1.15),  // 类型
+	s.Fr(1.15),  // 质量
+	s.Fr(1.30),  // 编码
+	s.Fr(0.65),  // 语言
+	s.Fr(0.60),  // 扩展名
 )
 
 // optionCell is one default-view card: its group, index inside that group and
@@ -424,14 +437,14 @@ func (p *Page) outDirHint() string {
 }
 
 func (p *Page) contentPanelView() {
-	// The panel has no right padding: the ScrollView below runs to the shared
-	// white card's right edge so MyGo paints its vertical scrollbar there.
-	// Right padding lives on the tabs row and each scroll body instead; the
-	// content keeps its 14 DIP inset from the scrollbar and white-card edge.
+	// The panel has no right padding: its scroll areas reach the shared white
+	// card's right edge so MyGo paints their vertical scrollbar there. Right
+	// padding lives on the tabs row and each scroll body instead; content keeps
+	// its 14 DIP inset from the scrollbar and white-card edge.
 	ui.Column().Style(
 		s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Padding(12, 0, 12, 14), s.Gap(10),
 	).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.PaddingRight(14), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.PaddingRight(tableInsetX), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			ui.Segmented(p.contentTab, "音视频", "字幕").Label("内容").Key("sniff-tabs")
 			ui.Spacer()
 			ui.Show(func() bool { return p.contentTab.Get() == 0 }, func() {
@@ -441,22 +454,26 @@ func (p *Page) contentPanelView() {
 				})
 			})
 		})
-		// The scroll bar lives flush against the white card edge: the ScrollView
-		// already reaches it, and a -3 DIP right inset compensates for MyGo's
-		// default 3 DIP thumb inset within the 12 DIP track. The outer card's
-		// rounded clip keeps the bar inside the border.
-		ui.ScrollView().Key("sniff-scroll").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).
-			ScrollbarInsets(s.Pad(0, -3, 0, 0)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.PaddingRight(14)).Hidden(func() bool {
-				return !(p.contentTab.Get() == 0 && p.viewMode.Get() == ViewDefault)
-			}).Children(p.defaultViewBody)
-			ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.PaddingRight(14)).Hidden(func() bool {
-				return !(p.contentTab.Get() == 0 && p.viewMode.Get() == ViewTable)
-			}).Children(p.tableViewBody)
-			ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.PaddingRight(14)).Hidden(func() bool {
-				return p.contentTab.Get() != 1
-			}).Children(p.subtitleBody)
+		ui.Show(func() bool { return p.contentTab.Get() == 0 && p.viewMode.Get() == ViewDefault }, func() {
+			p.scrollBody(p.defaultViewBody)
 		})
+		ui.Show(func() bool { return p.contentTab.Get() == 0 && p.viewMode.Get() == ViewTable }, func() {
+			p.tableViewBody()
+		})
+		ui.Show(func() bool { return p.contentTab.Get() == 1 }, func() {
+			p.scrollBody(p.subtitleBody)
+		})
+	})
+}
+
+// scrollBody is the shared scroll area for the default and subtitle views.
+// The ScrollView itself is flush with the white card right edge, while its
+// content column keeps the 14 DIP right inset. A -3 DIP right scrollbar inset
+// compensates for MyGo's default 3 DIP thumb inset within the 12 DIP track.
+func (p *Page) scrollBody(body func()) {
+	ui.ScrollView().Key("sniff-scroll").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).
+		ScrollbarInsets(s.Pad(0, -3, 0, 0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.PaddingRight(tableInsetX)).Children(body)
 	})
 }
 
@@ -624,82 +641,127 @@ func (p *Page) optionSelectionMark(selected func() bool) {
 	})
 }
 
+// tableViewBody has a fixed custom-format row and a fixed header above its own
+// scroll area, so only the format rows scroll. The header and all rows share
+// sniffTableTracks: fractional data columns fill the card width, and zebra
+// rows + an accent-tinted header keep the list legible without gridline noise.
 func (p *Page) tableViewBody() {
-	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		ui.Text("自定义格式").Style(kit.SmallStyle, s.NoShrink(true))
-		ui.TextInput(p.customSpec).Placeholder("可选：输入 yt-dlp 格式，如 137+140").Label("自定义格式输入").
-			Key("sniff-custom-spec").Style(s.Grow(1))
-	})
-	ui.Dynamic(func() {
-		info := p.info.Get()
-		formats := p.tableFormats.Get()
-		if info == nil {
-			kit.EmptyState("等待嗅探", "粘贴视频链接并点击「嗅探」，这里会列出可选画质")
-			return
-		}
-		if len(formats) == 0 {
-			kit.EmptyState("该视频暂无可用下载格式", "该视频暂无可用下载格式，但仍可下载封面")
-			return
-		}
-		p.tableHeader()
-		ui.Divider()
-		for _, f := range formats {
-			p.tableRow(f)
-		}
-	})
-}
-
-func (p *Page) tableHeader() {
-	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center), s.NoShrink(true),
-		s.Padding(4, 6), s.Radius(6), s.Background(s.Palette.Background)).Children(func() {
-		cell := func(text string, w int) {
-			ui.Box().Style(s.Width(w), s.Shrink(1), s.MinWidth(0)).Children(func() {
-				ui.Text(text).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(10)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.PaddingRight(tableInsetX), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Text("自定义格式").Style(kit.SmallStyle, s.NoShrink(true))
+			ui.TextInput(p.customSpec).Placeholder("可选：输入 yt-dlp 格式，如 137+140").Label("自定义格式输入").
+				Key("sniff-custom-spec").Style(s.Grow(1))
+		})
+		ui.Dynamic(func() {
+			if p.info.Get() == nil || len(p.tableFormats.Get()) == 0 {
+				return
+			}
+			p.tableHeader()
+		})
+		ui.ScrollView().Key("sniff-table-scroll").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).
+			ScrollbarInsets(s.Pad(0, -3, 0, 0)).Children(func() {
+			ui.Dynamic(func() {
+				info := p.info.Get()
+				formats := p.tableFormats.Get()
+				if info == nil {
+					ui.Column().Style(s.Width(s.Fill), s.PaddingRight(tableInsetX)).Children(func() {
+						kit.EmptyState("等待嗅探", "粘贴视频链接并点击「嗅探」，这里会列出可选画质")
+					})
+					return
+				}
+				if len(formats) == 0 {
+					ui.Column().Style(s.Width(s.Fill), s.PaddingRight(tableInsetX)).Children(func() {
+						kit.EmptyState("该视频暂无可用下载格式", "该视频暂无可用下载格式，但仍可下载封面")
+					})
+					return
+				}
+				ui.Column().Style(s.Width(s.Fill), s.PaddingRight(tableInsetX)).Children(func() {
+					for i, f := range formats {
+						p.tableRow(f, i)
+					}
+				})
 			})
-		}
-		cell("选择", colCheck)
-		cell("ID", colID)
-		cell("类型", colType)
-		cell("质量", colQuality)
-		cell("编码", colCodec)
-		cell("语言", colLang)
-		cell("扩展名", colExt)
+		})
 	})
 }
 
-func (p *Page) tableRow(f sniff.Format) {
+// tableHeader is a tinted rounded band that stays above the row scroll area.
+func (p *Page) tableHeader() {
+	ui.Box().Style(s.Width(s.Fill), s.PaddingRight(tableInsetX), s.NoShrink(true)).Children(func() {
+		ui.Box().Style(
+			s.Width(s.Fill), s.Height(tableHeaderHeight), s.Padding(0, tableInsetX), s.Radius(10),
+			s.Columns(sniffTableTracks), s.Align(s.Center),
+			s.Background(s.Palette.Accent.Alpha(0.07)),
+		).Children(func() {
+			cell := func(text string) {
+				ui.Box().Style(s.MinWidth(0), s.PaddingRight(8)).Children(func() {
+					ui.Text(text).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+				})
+			}
+			cell("选择")
+			cell("ID")
+			cell("类型")
+			cell("质量")
+			cell("编码")
+			cell("语言")
+			cell("扩展名")
+		})
+	})
+}
+
+// tableRow is one grid row. Its checkbox + text cells are aligned by the same
+// tracks as the header; even rows get a subtle tint, and a checked row uses an
+// accent wash. Every text cell is single-line with ellipsis and a full tooltip.
+func (p *Page) tableRow(f sniff.Format, index int) {
 	sig := p.tableSignals[f.FormatID]
-	ui.Row().Style(
-		s.Width(s.Fill), s.Gap(6), s.Align(s.Center), s.Padding(2, 6), s.Radius(6),
+	ui.Box().Style(
+		s.Width(s.Fill), s.Height(tableRowHeight), s.Padding(0, tableInsetX),
+		s.Columns(sniffTableTracks), s.Align(s.Center),
 		s.Dynamic(func() s.Attr {
 			if sig != nil && sig.Get() {
 				return s.Background(s.Palette.Accent.Alpha(0.12))
 			}
+			if index%2 == 1 {
+				return s.Background(s.Palette.Background.Alpha(0.55))
+			}
 			return s.Background(s.Transparent)
 		}),
 	).Children(func() {
-		cell := func(text string, w int, mono bool) {
-			ui.Box().Style(s.Width(w), s.Shrink(1), s.MinWidth(0)).Children(func() {
-				style := []s.Attr{s.FontSize(13), s.SingleLine(true)}
-				if mono {
-					style = append(style, s.Font("monospace"), s.FontSize(13))
+		cell := func(text string, mono, muted, emphasize bool) {
+			ui.Box().Style(s.MinWidth(0), s.PaddingRight(8)).Children(func() {
+				color := s.Palette.Text
+				if muted {
+					color = s.Palette.TextMuted
 				}
-				ui.Text(text).Style(style...).Tooltip(text)
+				attrs := []s.Attr{s.FontSize(13), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(color)}
+				if mono {
+					attrs = append(attrs, s.Font("monospace"))
+				}
+				if emphasize {
+					attrs = append(attrs, s.FontWeight(s.Semibold))
+				}
+				ui.Text(text).Style(attrs...).Tooltip(text)
 			})
 		}
-		ui.Box().Style(s.Width(colCheck), s.Shrink(1), s.MinWidth(0)).Children(func() {
+		ui.Box().Style(s.MinWidth(0)).Children(func() {
 			if sig == nil {
 				return
 			}
 			ui.Checkbox(sig, "").Label("选择 " + f.FormatID).Key("fmt-" + f.FormatID).
 				OnChange(func() { p.onFormatToggle(f.FormatID) })
 		})
-		cell(f.FormatID, colID, true)
-		cell(string(f.Type), colType, false)
-		cell(f.Quality, colQuality, false)
-		cell(codecDisplay(f), colCodec, false)
-		cell(f.Language, colLang, false)
-		cell(f.Ext, colExt, false)
+		cell(f.FormatID, true, false, false)
+		cell(string(f.Type), false, false, false)
+		cell(f.Quality, false, false, true)
+		cell(codecDisplay(f), false, true, false)
+		lang := f.Language
+		langMuted := false
+		if lang == "" {
+			lang = "—"
+			langMuted = true
+		}
+		cell(lang, false, langMuted, false)
+		cell(f.Ext, false, true, false)
 	})
 }
 
