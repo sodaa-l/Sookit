@@ -400,7 +400,7 @@ func (p *Page) refreshToolsWorker(c *ui.Context, gen int64) {
 	})
 	p.toolsRefreshing.Store(false)
 
-	if st.Source == "tools" {
+	if st.Source == "tools" && !p.AutoUpdateChecks {
 		res := p.checkToolsYtdlpUpdate(context.Background(), update.ToolsOptions{Dir: st.YTDLPDir})
 		if !alive() {
 			return
@@ -650,6 +650,9 @@ func (p *Page) finishToolsDownload(c *ui.Context, ytStatus update.Status, ytErr 
 		n = notice{kit.ToneInfo, fmt.Sprintf("%s；%s。", ytState, denoState)}
 	}
 	p.ytNotice.Set(n)
+	if anyUpdated && p.app != nil {
+		p.app.Notify("组件更新完成", fmt.Sprintf("yt-dlp：%s；Deno：%s。", ytState, denoState), func() { p.app.ShowPage("settings") })
+	}
 
 	if anyUpdated && p.toolsRefreshing.CompareAndSwap(false, true) {
 		gen := p.refreshGen.Add(1)
@@ -675,6 +678,8 @@ func (p *Page) onCheckSelfUpdate(c *ui.Context) {
 	p.aboutBusy.Set(true)
 	p.aboutResult.Set(notice{kit.ToneInfo, "正在检查 Sookit 的新版本…"})
 	p.releaseURL.Set("")
+	p.aboutLatest.Set("")
+	p.aboutIgnored.Set(false)
 
 	opts := update.SelfCheckOptions{Current: p.version()}
 	if p.app != nil && p.app.Cfg != nil {
@@ -691,8 +696,12 @@ func (p *Page) onCheckSelfUpdate(c *ui.Context) {
 			p.aboutCheckBusy.Store(false)
 			p.aboutBusy.Set(false)
 			p.aboutResult.Set(selfUpdateNotice(res, p.version()))
-			if (res.Status == update.StatusNewer || res.Status == update.StatusIgnored) && res.ReleaseURL != "" {
-				p.releaseURL.Set(res.ReleaseURL)
+			if res.Status == update.StatusNewer || res.Status == update.StatusIgnored {
+				p.aboutLatest.Set(res.Latest)
+				p.aboutIgnored.Set(res.Status == update.StatusIgnored || res.Ignored)
+				if res.ReleaseURL != "" {
+					p.releaseURL.Set(res.ReleaseURL)
+				}
 			}
 		})
 	}()

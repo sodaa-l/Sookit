@@ -4,7 +4,7 @@
 > 新仓基线：D:/project/sookit-mygo，分支 feat/mygo-native-rewrite，提交 69f7561（build.261220.10）
 > 旧仓基线：D:/VideoToolBox，提交 474b574（严格只读，仅作对照）
 > 性质：只读核对后的差异记录与待办清单，不代表已实现修复；外部公网链路（YouTube/X 反爬、真实 UAC、真实 NSIS 安装）未在本次核对中重新实测。
-> 2026-12-21 更新：D-01、D-02 已实现并通过测试（决策 107、108）；D-09 已实现（决策 109）；D-05 仍未做，其余条目未重新复核。
+> 2026-12-21 更新：D-01、D-02 已实现并通过测试（决策 107、108）；D-09 已实现（决策 109）；D-05 已按 MyGo 原生更新路线实现（决策 110）；其余条目未重新复核。
 > 关联文档：docs/DELIVERY.md（已交付能力与已知限制）、docs/MANUAL_FOLLOWUPS.md（人工步骤）、docs/research/old-repo-spec.md（旧仓规格）、docs/decisions/（新仓实现决策）。
 
 ## 0. 状态与优先级
@@ -25,7 +25,7 @@
 | D-02 | 浏览器下载 | download_best 忽略页面保存目录与增强嗅探开关，X 无已知封面时不补抓迟到封面，不预检 yt-dlp | 缩水 | P0 | ✅ 已修复（108） |
 | D-03 | 直播监控 | 监控卡片无旧封面；下载完成后不自动保存 标题_cover.jpg | 缩水 | P1 | 修复 |
 | D-04 | 直播监控 | 队列下载失败后不清理失败项、不自动按间隔重启监控 | 缩水 | P1 | 修复 |
-| D-05 | 自动更新 | 无启动/周期检查、更新红点/提示条/通知、忽略版本按钮、安装器下载与运行入口 | 缩水 | P0 | 修复或确认降级 |
+| D-05 | 自动更新 | 无启动/周期检查、更新红点/提示条/通知、忽略版本按钮、安装器下载与运行入口 | 缩水 | P0 | ✅ 已修复（110，MyGo 原生更新路线） |
 | D-06 | 组件更新 | yt-dlp/Deno 更新不再启动独立提权更新器，无自动 UAC、无更新器取消窗口 | 缩水 | P1 | 修复或确认降级 |
 | D-07 | 文件输入 | 旧版全局文件拖放填入路径未实现 | 缺口 | P1 | 修复 |
 | D-08 | 视频嗅探 | 嗅探进行中无法手动停止，只能等 60 秒超时或退出 | 缩水 | P1 | 修复 |
@@ -99,7 +99,7 @@
   - [ ] 用户删除卡片或改设置/退出时正确取消重试定时器，无 goroutine/子进程残留；建议保留可配置上限或明确无上限，但需与旧仓差异写入决策。
 - **证据位置**：新仓 internal/ui/pages/monitorpage/worker.go（onQueueEvent / applyQueueSnapshot / submitDownload）；旧仓规格 §1.2、§4.5；旧仓 src/sookit/pages/monitor_page.py 的 _on_download_failed。
 
-### D-05 自更新体系缩水（P0，缩水；产品需确认降级是否接受）
+### D-05 自更新体系缩水（P0，缩水）— ✅ 已实现（2026-12-21，决策 110，按 MyGo 原生更新路线替换旧 UX）
 
 - **旧仓**：
   - 启动 2 秒后检查；之后约每 4 小时检查（成功率 ±15% 抖动，失败从 5 分钟指数退避封顶 1 小时）；同时检查 Sookit、PATH yt-dlp、工具目录 yt-dlp/Deno。
@@ -112,12 +112,13 @@
   - 检查到新版本后只显示“手动打开 Release 页面下载并安装更新”；内部 update 包保留了部分安装器下载/检查函数，但当前用户路径未接，不启用原生 updater 插件。
 - **影响**：用户无法及时获知更新；没有一键下载/运行安装器；PATH yt-dlp 与工具目录 yt-dlp/Deno 的自动检查提醒缺失。无签名阶段的降级是有意安全取舍，但功能性缩水客观存在。
 - **验收标准（至少先补检查与提醒，签名更新另立人工任务）**：
-  - [ ] 启动后和周期调度（含退避/抖动）恢复，或明确记录永久取消的决策与用户手动检查入口。
-  - [ ] 手动/自动检查结果统一驱动更新状态；设置页能展示有新版本、PATH yt-dlp 可更新、工具/Deno 可更新。
-  - [ ] 在无签名阶段保留“打开 Release 页面”与“忽略此版本”按钮；ignore_version 只能由用户显式操作写入。
-  - [ ] 不在无签名密钥情况下伪装自动安装；若接入原生签名 updater，单独记录信任根/哈希/回滚测试与 MANUAL_FOLLOWUPS。
-  - [ ] 更新通知遵守 toast_notification 开关和窗口焦点门控，点击能跳转设置页对应项。
-- **证据位置**：新仓 internal/ui/pages/settingspage/deps.go（onCheckSelfUpdate、toolsCheckWorker）、desktop.go（仅任务通知与自动动作，无更新调度）、internal/update/；旧仓规格 §1.8、§6.1；旧仓 src/sookit/core/app_update.py 与 main_window.py 更新调度。
+  - [x] 启动后和周期调度（含退避/抖动）恢复，或明确记录永久取消的决策与用户手动检查入口。（2026-12-21：Sookit 本体由 MyGo updater 插件接管：约 10s 首查、每日检查；工具由 watcher 恢复旧节奏 2s 首查→4h±15%/失败 5m→1h；不再保留旧本体调度）
+  - [x] 手动/自动检查结果统一驱动更新状态；设置页能展示有新版本、PATH yt-dlp 可更新、工具/Deno 可更新。（原生更新状态读插件 AvailableVersion/LastCheck；工具自动检查写 ytNotice，同一状态也供手动刷新）
+  - [x] 在无签名阶段保留“打开 Release 页面”与“忽略此版本”按钮；ignore_version 只能由用户显式操作写入。（仅原生不可用的降级模式；SaveIgnoredUpdateVersion 只在按钮 OnClick 调用）
+  - [x] 不在无签名密钥情况下伪装自动安装；若接入原生签名 updater，单独记录信任根/哈希/回滚测试与 MANUAL_FOLLOWUPS。（已生成 Ed25519 keypair、公钥入 mygo.json，私钥在仓库外/待放 CI Secret；由 MyGo 验签/回滚，未发布前不做真机更新端到端）
+  - [x] 更新通知遵守 toast_notification 开关和窗口焦点门控，点击能跳转设置页对应项。（工具检查/完成通知走 app.Notify；点击 ShowPage("settings")；MyGo 原生更新窗口由插件管理）
+- **证据位置**：新仓 internal/ui/pages/settingspage/deps.go（onCheckSelfUpdate、toolsCheckWorker）、settingspage/selfupdate.go、settingspage/tools_watch.go、internal/update/watch.go、updater_plugin.go、desktop.go、.github/workflows/release.yml；旧仓规格 §1.8、§6.1；旧仓 src/sookit/core/app_update.py 与 main_window.py 更新调度。
+- **2026-12-21 实现（决策 110）**：mygo.json updates（publicKey/github/tagPrefix=build.）；`installNativeUpdater()` 在 Enabled 时 `mygo.Use(updater.New(updater.Options{Language:"zh-Hans"}))`；设置页原生模式两开关+检查按钮+可用版本/上次检查，托盘检查更新；降级手动检查 + Release 页 + 忽略此版本。工具 watcher `WatchPolicy` 2s/4h±15%/5m→1h 退避，去重通知（同版本每会话一次）点击设置页；更新完成通知；release workflow 已准备，tag build.* 由 Actions 构建上传签名更新与规范安装器，**未 push/未打 tag/未发布**。测试：internal/update/watch_test.go、settingspage/selfupdate_test.go、settingspage/tools_watch_test.go；实际无 Release 端到端待用户发版授权。
 
 ### D-06 yt-dlp / Deno 更新不再独立提权与取消（P1，缩水）
 

@@ -10,6 +10,11 @@
     "browser-extension",
     "packaging/sookit-native-host.exe"
   ],
+  "updates": {
+    "publicKey": "NmqpSPNbLD4lyxj3G43nYS4E8Ci766WTaxD7YzegCJ4=",
+    "github": "sodaa-l/Sookit",
+    "tagPrefix": "build."
+  },
   "ios": {
     "minimumSystemVersion": "17.0"
   },

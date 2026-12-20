@@ -47,6 +47,10 @@ type App struct {
 	Queue     *queue.Manager
 	SniffOpts sniff.Options
 
+	// SelfUpdate is the MyGo native updater adapter; nil in builds that
+	// cannot update themselves and in headless tests.
+	SelfUpdate SelfUpdater
+
 	Hooks Hooks
 
 	closeOnce sync.Once

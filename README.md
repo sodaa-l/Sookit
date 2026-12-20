@@ -31,6 +31,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1
 - `dist/Sookit-<YYMMDD.rev>-windows-amd64/` 便携目录与 zip（含 docs/DEVELOPMENT.md 与 docs/decisions/）
 - `dist/Sookit-Setup-<YYMMDD.rev>.exe`（按旧更新资产契约重命名的规范安装器副本，build-info.txt 记录其 SHA-256）
 
+### 线上发布（需先获得明确授权）
+
+推送 `build.<version>` tag 或手动执行 `workflow_dispatch` 会触发 `.github/workflows/release.yml`：云端构建 host → `go tool mygo build -upload` → 创建 draft Release（签名更新清单/归档、增量包、规范安装器与 `.sha256`）。需在仓库 Secret 配置 `MYGO_UPDATER_PRIVATE_KEY`（更新私钥内容，绝不入库）；检查草稿无误后**人工 Publish**。是否触发与发布须先得到维护者明确允许。
+
 ## 目录结构
 
 | 路径 | 内容 |
@@ -57,5 +61,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1
 
 - 所有迁移/E2E/审计使用临时隔离目录 `.tmp/`；未改动真实用户配置或旧仓库。
 - 浏览器桥接仅监听当前用户+SYSTEM 的命名管道，验证固定扩展 origin/URL 白名单，总闸损坏时 fail-closed。
-- 未配置签名密钥的本地构建不启用自动安装更新：设置页仅检查更新并打开 Release 页面（详见决策 79）。
+- Sookit 本体通过 MyGo 原生签名更新器检查/安装更新（需要仓库 Secret 配置更新私钥并由发布流程生成签名 feed）；原生更新器不可用时设置页降级为手动检查、打开 Release 页面与忽略版本（详见决策 110/79）。yt-dlp/Deno 后台检查仍独立可用。
 - 禁止 `ui.WebView`、cgo；`plugins/automation` 仅存在于 `//go:build e2e` 文件，Release 不包含。

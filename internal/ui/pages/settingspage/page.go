@@ -88,6 +88,12 @@ const (
 type Page struct {
 	app *app.App
 
+	// AutoUpdateChecks starts the legacy-timed background tool update check
+	// when View mounts. buildPageSet turns it on for the real app; headless
+	// tests leave it off unless they exercise the watcher.
+	AutoUpdateChecks bool
+	toolsWatch       toolsWatchState
+
 	// Autostart. Nil fields use the real registry implementation.
 	AutostartEnabled func() (bool, string)
 	AutostartEnable  func(exe string) error
@@ -135,6 +141,11 @@ type Page struct {
 	aboutBusy       *ui.Signal[bool]
 	aboutResult     *ui.Signal[notice]
 	releaseURL      *ui.Signal[string]
+	aboutLatest     *ui.Signal[string]
+	aboutIgnored    *ui.Signal[bool]
+	selfUpdateRev   *ui.Signal[int]
+	autoChecks      *ui.Signal[bool]
+	autoDownloads   *ui.Signal[bool]
 	fragments       *ui.Signal[string]
 	useAria2c       *ui.Signal[bool]
 	connections     *ui.Signal[string]
@@ -228,6 +239,16 @@ func (p *Page) initState() {
 	p.aboutBusy = ui.NewSignal(false)
 	p.aboutResult = ui.NewSignal(notice{})
 	p.releaseURL = ui.NewSignal("")
+	p.aboutLatest = ui.NewSignal("")
+	p.aboutIgnored = ui.NewSignal(false)
+	p.selfUpdateRev = ui.NewSignal(0)
+	autoChecks, autoDownloads := false, false
+	if p.app != nil && p.app.SelfUpdate != nil {
+		autoChecks = p.app.SelfUpdate.AutomaticChecks()
+		autoDownloads = p.app.SelfUpdate.AutomaticDownloads()
+	}
+	p.autoChecks = ui.NewSignal(autoChecks)
+	p.autoDownloads = ui.NewSignal(autoDownloads)
 
 	p.fragments = ui.NewSignal(strconv.Itoa(fragmentChoice(fragments)))
 	p.useAria2c = ui.NewSignal(useAria2c)
@@ -403,6 +424,7 @@ func (p *Page) View() {
 	// the view body.
 	p.launchDiagnose(c, false)
 	p.launchToolsRefresh(c)
+	p.startAutoToolsWatch(c)
 }
 
 func (p *Page) applyThemeMode(c *ui.Context, mode int) {
@@ -571,6 +593,24 @@ func (p *Page) installWatchers(c *ui.Context) {
 			p.flash(kit.ToneError, "保存失败", "无法保存主题模式，已恢复原状态："+err.Error())
 		}
 	})
+
+	if su := p.selfUpdater(); su != nil {
+		if off := su.OnChange(p.syncSelfUpdate); off != nil && p.app != nil {
+			p.app.AddCleanup(off)
+		}
+		watchPersist(p.autoChecks, func(v bool) error {
+			su.SetAutomaticChecks(v)
+			return nil
+		}, func(_ bool, err error) {
+			p.flash(kit.ToneError, "保存失败", "无法保存自动检查更新设置："+err.Error())
+		})
+		watchPersist(p.autoDownloads, func(v bool) error {
+			su.SetAutomaticDownloads(v)
+			return nil
+		}, func(_ bool, err error) {
+			p.flash(kit.ToneError, "保存失败", "无法保存自动下载更新设置："+err.Error())
+		})
+	}
 }
 
 // watchPersist saves every user change of sig and rolls the signal back when
@@ -825,31 +865,72 @@ func (p *Page) viewPersonalization(c *ui.Context) {
 
 func (p *Page) viewAbout(c *ui.Context) {
 	sectionTitle("关于")
+	native := p.selfUpdater() != nil
 	kit.Card("", func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 				ui.Text("Sookit  —  "+p.version()).Style(s.FontSize(15), s.FontWeight(s.Semibold)).Key("about-version")
-				ui.Text("本构建未配置自动更新签名：发现新版本时会给出提示，并可打开 Release 页面手动下载更新，不会静默安装。").Style(
+				ui.Text(func() string {
+					if native {
+						return "使用 MyGo 原生更新：启动后自动检查，发现新版本会显示更新说明，由你确认后下载安装。"
+					}
+					return "本构建未配置自动更新签名：发现新版本时会给出提示，并可打开 Release 页面手动下载更新，不会静默安装。"
+				}).Style(
 					s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4), s.BreakAll(true),
-				)
+				).Key("about-update-description")
 			})
 			ui.PrimaryButton("检查更新").Label("检查 Sookit 更新").Key("about-check-update").
-				Disabled(func() bool { return p.aboutBusy.Get() }).
-				OnClick(func() { p.onCheckSelfUpdate(c) })
+				Disabled(func() bool { return !native && p.aboutBusy.Get() }).
+				OnClick(func() {
+					if native {
+						p.selfUpdater().CheckForUpdates()
+						return
+					}
+					p.onCheckSelfUpdate(c)
+				})
 		})
-		ui.Show(func() bool { return p.aboutResult.Get().Text != "" }, func() {
-			coloredAlert(func() string { return p.aboutResult.Get().Text }, func() string { return p.aboutResult.Get().Tone }, "about-update-result")
-		})
-		ui.Show(func() bool { return p.releaseURL.Get() != "" }, func() {
-			ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-				ui.Button("打开 Release 页面").Key("about-open-release").OnClick(func() { p.onOpenRelease() })
+		if native {
+			p.viewNativeSelfUpdate()
+		} else {
+			ui.Show(func() bool { return p.aboutResult.Get().Text != "" }, func() {
+				coloredAlert(func() string { return p.aboutResult.Get().Text }, func() string { return p.aboutResult.Get().Tone }, "about-update-result")
 			})
-		})
+			ui.Show(func() bool { return p.releaseURL.Get() != "" }, func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Button("打开 Release 页面").Key("about-open-release").OnClick(func() { p.onOpenRelease() })
+					ui.Show(func() bool {
+						return p.aboutLatest.Get() != "" && !p.aboutIgnored.Get()
+					}, func() {
+						ui.Button("忽略此版本").Key("about-ignore-update").OnClick(func() { p.onIgnoreSelfUpdate() })
+					})
+				})
+			})
+		}
 		rowDivider()
 		ui.Text(func() string { return p.ffmpegLabel() }).Style(s.FontSize(13), s.FontWeight(s.Medium)).Key("about-ffmpeg")
 		rowDivider()
 		ui.Text(func() string { return p.aria2cLabel() }).Style(s.FontSize(13), s.FontWeight(s.Medium)).Key("about-aria2c")
 	})
+}
+
+// onIgnoreSelfUpdate persists the user's explicit choice to skip the version
+// the last manual check found. Nothing else writes update.ignore_version.
+func (p *Page) onIgnoreSelfUpdate() {
+	latest := strings.TrimSpace(p.aboutLatest.Peek())
+	if latest == "" {
+		return
+	}
+	if p.app == nil || p.app.Cfg == nil {
+		p.flash(kit.ToneError, "无法忽略此版本", "配置存储不可用")
+		return
+	}
+	if err := p.app.Cfg.SaveIgnoredUpdateVersion(latest); err != nil {
+		p.flash(kit.ToneError, "无法忽略此版本", "无法保存忽略设置："+err.Error())
+		return
+	}
+	p.aboutIgnored.Set(true)
+	p.aboutResult.Set(notice{kit.ToneInfo, fmt.Sprintf("已忽略版本 %s；再次检查仍可打开 Release 页面手动更新。", latest)})
+	p.flash(kit.ToneSuccess, "已忽略此版本", latest)
 }
 
 func (p *Page) onOpenRelease() {

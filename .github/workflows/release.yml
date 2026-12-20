@@ -1,0 +1,109 @@
+name: Release
+
+on:
+  push:
+    tags: ["build.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  draft-release:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Resolve tag
+        id: tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(jq -r .version mygo.json)
+          tag="build.$version"
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            if [ "$GITHUB_REF_NAME" != "$tag" ]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match mygo.json version (expected $tag)"
+              exit 1
+            fi
+          else
+            if [ -z "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git tag "$tag"
+              git push origin "refs/tags/$tag"
+            fi
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${{ steps.tag.outputs.tag }}"
+          version=$(echo "$tag" | sed 's/^build\.//')
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exit 0
+          fi
+          awk -v v="$version" '
+            /^## / {
+              if (found) exit
+              found = 0
+              if (index($0, "[" v "]") > 0) found = 1
+              else if ($0 ~ "^## " v "([[:space:]]|$)") found = 1
+              next
+            }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          if [ -s notes.md ]; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$tag" --notes-file notes.md
+          else
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$tag" --generate-notes
+          fi
+
+  build-windows:
+    needs: draft-release
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.draft-release.outputs.tag }}
+      - name: Set up Go (version from go.mod)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build, sign and upload Sookit updates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          TAG: ${{ needs.draft-release.outputs.tag }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ([string]::IsNullOrWhiteSpace($env:MYGO_UPDATER_PRIVATE_KEY)) {
+            throw "Missing repository secret MYGO_UPDATER_PRIVATE_KEY (contents of mygo-update.key)."
+          }
+          $env:CGO_ENABLED = "0"
+          go build -trimpath -ldflags "-s -w" -o packaging/sookit-native-host.exe ./internal/browser/nativehost
+          if ($LASTEXITCODE -ne 0) { throw "native host build failed" }
+          go tool mygo build -upload
+          if ($LASTEXITCODE -ne 0) { throw "mygo build -upload failed" }
+          $version = (Get-Content -LiteralPath mygo.json -Raw -Encoding UTF8 | ConvertFrom-Json).version
+          $raw = "build/windows-amd64/sookit-setup-$version-amd64.exe"
+          if (-not (Test-Path -LiteralPath $raw)) { throw "installer not found: $raw" }
+          $dist = Join-Path (Get-Location) "dist"
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          $canonical = "Sookit-Setup-$version.exe"
+          Copy-Item -LiteralPath $raw -Destination (Join-Path $dist $canonical) -Force
+          $hash = (Get-FileHash -LiteralPath (Join-Path $dist $canonical) -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $canonical" | Set-Content -LiteralPath (Join-Path $dist "$canonical.sha256") -NoNewline -Encoding ascii
+          gh release upload $env:TAG (Join-Path $dist $canonical) (Join-Path $dist "$canonical.sha256") --clobber --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE -ne 0) { throw "canonical installer upload failed" }

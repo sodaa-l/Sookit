@@ -1,6 +1,6 @@
 # Sookit MyGo 重构进度（docs/progress.md）
 
-> 最终更新：2026-12-20 17:35 (Asia/Singapore)（交付后追加：版本号对齐旧规则、旧文档适用部分迁移、新仓决策目录规范化）。
+> 最终更新：2026-12-21 02:40 (Asia/Singapore)（初始交付后追加见文末；最新为决策 110 D-05）。
 
 ## 阶段状态
 
@@ -178,3 +178,13 @@
 - 路由：`app.Hooks` 新增 `ShowPage func(pageID string)` 与 `(*App).ShowPage(id)`（无路由时回退 ShowWindow）；`desktop.run` 注册 `ShowPage: d.showPage`，`d.showPage` = host.Go(id) + showMain()；`desktop.go` 提取 `toastGateOpen(toastEnabled, focused, visible)` 并供 `d.notify` 使用（行为不变；cfg=nil 视为开启）。
 - 测试：新增 `internal/ui/pages/gifpage/notify_test.go` 6 项（成功含 2动图+1视频计数与点击路由、纯动图摘要、未找到（含空标题回退 URL）、失败/超时/超长截断、取代旧解析不通知、Stop 取消不通知）；新增 `desktop_notify_test.go` 2 项（gate 真值表、App.ShowPage 路由/回退）。首轮截断期望少算了 `truncateRunes` 追加的 `…`，改断言后 `go test ./internal/ui/pages/gifpage .` 通过。
 - 文档：新增 docs/decisions/109-gif-parse-result-notifications.md；更新 DEVELOPMENT 决策索引/通知描述/已知边界、FEATURE_PARITY_CHECKLIST (D-09 ✅、D-01 关联验收勾选、D-10 部分更新)、DELIVERY 通知行与限制、progress。未升版（仍 .13）、未重建 dist、未 push。
+
+## 交付后追加（2026-12-21，决策 110）
+
+- 用户确认按 MyGo Music 路线做 D-05（m00613：“发版即推 release，但需要我明确允许后才发版”）。开工时工作区干净、HEAD d66d00c（D-09）领先 origin 19；版本保持 261220.13；本轮未 push/打 tag/触发 workflow/发布，唯一一次发布仍须用户明确允许。
+- 密钥：已用 `CGO_ENABLED=0 go tool mygo keygen -o <仓库外密钥目录>` 生成 Sookit 专用更新密钥对；`mygo.json updates` 写入 publicKey 与实际 `github`、`tagPrefix:"build."`。私钥只在仓库外，绝不入仓库；用户待把私钥内容保存为 GitHub Secret `MYGO_UPDATER_PRIVATE_KEY`。
+- Sookit 本体：`internal/app/selfupdate.go` 新增 `SelfUpdater` 接口与 `App.SelfUpdate`；根包 `updater_plugin.go` 的 `installNativeUpdater()` 在 `mygo.Updater.Enabled()` 时 `mygo.Use(updater.New(updater.Options{Language:"zh-Hans"}))`（纯原生无 WebView）。设置页 viewAbout 原生模式：新版本/上次检查、自动检查/自动下载并安装开关（`ui.Watch`→插件 setter，插件 OnChange 回刷）、检查按钮；托盘加“检查更新…”。原生不可用保留手动检查+打开 Release+忽略版本；新增 `SaveIgnoredUpdateVersion` 按钮（仅点击写 config）与 aboutLatest/aboutIgnored 状态。
+- 工具 watcher：新 `internal/update/watch.go` `WatchPolicy/ToolWatchPolicy` 2s 首查、成功 4h±15% 抖动、失败 5m 起倍增封顶 1h；settingspage/`tools_watch.go` `startAutoToolsWatch`（`AutoUpdateChecks` 仅 desktop.setup 开，tests 关）→ `toolsWatchLoop` 每轮按生效源调 `CheckToolsUpdate`/`CheckPathUpdate`，c.Post 回 UI。自动结果写 ytNotice（不覆盖忙/手动提示），新版本通知去重并遵守 toast 门控，点击设置页；下载成功新增“组件更新完成”通知。`refreshToolsWorker` 在 AutoUpdateChecks 时跳过挂载时的重复网络校验。
+- 发布：新增 CHANGELOG.md（`## 261220.13`）与 `.github/workflows/release.yml`（build.* tag/workflow_dispatch → CHANGELOG draft Release → host 构建 + `go tool mygo build -upload` + 规范 `Sookit-Setup-<version>.exe`/`.sha256` 上传，人工 Publish）；ci.yml 改 `go tool mygo build` 带 NSIS 安装器 artifact，移除对 plugins/updater 的禁止匹配。
+- 测试：新增 `internal/update/watch_test.go` 3 项、settingspage `selfupdate_test.go` 2 项、`tools_watch_test.go` 3 项（tools 源循环/通知/去重/取消，PATH 源通知/去重，更新完成通知点击）。全量 `CGO_ENABLED=0 go test -count=1 ./...` 首次运行 internal/proc TestCaptureBytesContextCancelsProcessTree 与 internal/queue TestCancelKillsRealProcessTreeAndCleansWorkspace 各出现一次旧进程取消超时；单独复跑分别 1.15s/1.76s 通过，随后全量重跑 24 包全部 ok。`CGO_ENABLED=0 go vet ./...`、`go tool mygo vet ./...`、`CGO_ENABLED=0 go build ./...` 通过，gofmt 无差异、git diff --check 通过。`CGO_ENABLED=0 go tool mygo build` 无私钥时成功产出 NSIS 并提示跳过签名更新包（build tags 含 mygo_updates；本地 build/ 未跟踪）。
+- 文档：新增 decisions/110；更新 DEVELOPMENT 索引/发布流程/更新边界、FEATURE_PARITY_CHECKLIST D-05 全部 [x]、DELIVERY、MANUAL_FOLLOWUPS、decisions 79/82、README、本文件。未升版、未重建 dist、未 push；真实 Release 更新/回滚端到端待 Secret + 用户授权发版后验证。

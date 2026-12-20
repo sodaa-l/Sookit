@@ -126,14 +126,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 
 ## 打包与发布（迁移自旧「打包与发布」，适配 MyGo NSIS）
 
-- 旧仓流程（PyInstaller + Inno Setup 7 + updater.exe）**不适用**；新仓由 `scripts/build-release.ps1` 执行：校验版本 → `go test/go vet/mygo vet`（可 `-SkipTests`）→ 编译 `packaging/sookit-native-host.exe`（`-s -w`，CGO_ENABLED=0）→ 清 `build/windows-amd64` → `go tool mygo build`（默认下载/使用 NSIS，`-SkipInstaller` 可跳过）→ 形成 `dist/Sookit-<版本>-windows-amd64/` 便携目录（Sookit.exe、host、browser-extension、图标、LICENSE、README、THIRD_PARTY_NOTICES、docs 三/四件、build-info.txt）→ 规范安装器名复制到 dist → `Compress-Archive` 生成 zip。
+- 新仓由 `scripts/build-release.ps1` 执行：校验版本 → `go test/go vet/mygo vet`（可 `-SkipTests`）→ 编译 `packaging/sookit-native-host.exe`（`-s -w`，CGO_ENABLED=0）→ 清 `build/windows-amd64` → `go tool mygo build`（默认下载/使用 NSIS，`-SkipInstaller` 可跳过）→ 形成 `dist/Sookit-<版本>-windows-amd64/` 便携目录（Sookit.exe、host、browser-extension、图标、LICENSE、README、THIRD_PARTY_NOTICES、docs 三/四件、build-info.txt）→ 规范安装器名复制到 dist → `Compress-Archive` 生成 zip。
+- **线上发布（决策 110，2026-12-21）**：`.github/workflows/release.yml` 由 push tag `build.*` 或手动 workflow_dispatch 触发：ubuntu job 校验/创建 tag 并创建 draft Release（notes 取 `CHANGELOG.md` 的 `## <version>`），windows-latest job 编译 host → `go tool mygo build -upload`（GH_TOKEN + `MYGO_UPDATER_PRIVATE_KEY`）上传安装器/更新归档/`update-windows-amd64.json`/增量包 → 复制规范名 `Sookit-Setup-<version>.exe` + `.sha256` 上传草稿 → 人工 Publish。CI 日常仍只构建/校验/artifact（现为 `go tool mygo build`，不跳过安装器），不自动发布。发版必须用户明确允许。
 - 发布产物绝不包含 `com.sookit.browser.json`（首次启动按机器路径生成）、`.tmp/`、`build/`、e2e 自动化、测试夹具或真实用户数据。
-- 许可与合规：GPL-3.0-or-later、第三方声明 `THIRD_PARTY_NOTICES/` 随包；不得删改旧扩展与原始图标来源声明。无签名/无更新密钥时保持开发构建并在文档标注，CI 只做构建/校验/artifact，不发布/不 push。详见决策 82、84 与 `docs/MANUAL_FOLLOWUPS.md`。
+- 许可与合规：GPL-3.0-or-later、第三方声明 `THIRD_PARTY_NOTICES/` 随包；不得删改旧扩展与原始图标来源声明。无 Authenticode 代码签名时保持未签名构建并在文档标注；CI 日常只做构建/校验/artifact，不自动 push/发布。Release workflow 存在但发布触发与 Publish 都需用户明确允许。详见决策 82、84、110 与 `docs/MANUAL_FOLLOWUPS.md`。
 
 ## 已知边界与上游 beta（发布前复核）
 
 - 无签名：安装器/可执行文件未签名；SmartScreen/企业策略可能需要人工放行。
-- 自更新：设置页检查版本并打开发布页（决策 79）；MyGo 原生签名更新器/updater 插件需密钥与发布源，当前未接入。
+- 自更新（决策 110）：正常构建接 MyGo 原生签名更新器（`plugins/updater`，公钥在 mygo.json，tagPrefix `build.`）；设置页有自动检查/自动下载/检查更新与可用版本，托盘有检查更新。`internal/update` 的手动检查 + Release 页 + 忽略版本仅作开发构建/无更新密钥/只读目录降级。yt-dlp/Deno/PATH yt-dlp 由设置页定时 watcher 检查（2s 首查，4h±15%，失败 5m→1h 退避）；已上线代码未经真实 Release 端到端验证，首次发版需用户允许。
 - 浏览器直推：`status/activate/download_best/download_cover/sniff/parse_gif/monitor` 已接（决策 80/107/108）；直推动作尚无 Chrome 扩展端真机全链路复测（单测覆盖回执与页面状态）；动图解析结果通知已由决策 109 补齐（成功含数量摘要/失败超时/未找到，点击回 gif）。
 - 平台限制：MyGo v1.0.0-beta.14 Windows 原生标题按钮为独立子窗口（截图/自动化可能只捕获客户区）；`Host.dispatch` 以 `ui.Context.Post` 为主，goroutine 判定为兜底，不依赖特定 Go Dump 格式作核心契约。
 - 尚未真机验证：NVENC 硬编码路径、公网 YouTube/X 反爬、NSIS 实际安装/卸载、UAC 提权、真实系统关机与多显示器托盘通知（列为人工/后续验证）。
@@ -180,6 +181,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 | 107 | 浏览器直推三动作接入真实页面 | 扩展 sniff/parse_gif/monitor 经 callOnUI 调页面：嗅探忙/缺 yt-dlp 拒绝；动图在途则代次重启；监控按视频 ID 去重（重复 ok+duplicate）并预填元数据后立即首查；仅成功后切页，不显示/激活窗口；总闸仍拦截业务动作 | [107-browser-direct-page-actions.md](decisions/107-browser-direct-page-actions.md) |
 | 108 | 浏览器 download_best 对齐嗅探页与迟到封面 | download_best 预检 yt-dlp（缺则拒绝不入队）；读取嗅探页保存目录（空回退默认）与增强嗅探开关传 OutputDir/Remote；X 无已知封面后台 FetchXPosterURL（bgCtx+20s）成功后 Queue.UpdateCoverURL 活动/已完成任务并持久化，取消/空结果不写 | [108-browser-download-best-parity.md](decisions/108-browser-download-best-parity.md) |
 | 109 | 动图解析结果系统通知 | `finishParse` 成功（含动图/视频数量摘要）、失败/超时（错误 200 字+省略号）、未找到动图（推文只含图片）经 `app.Notify` 通知，沿用 toast 开关+焦点门控；点击经新增 `Hooks.ShowPage`/`App.ShowPage` 回 gif 页；被取代或 Stop 的旧解析不通知；下载任务通知不变 | [109-gif-parse-result-notifications.md](decisions/109-gif-parse-result-notifications.md) |
+| 110 | D-05 MyGo 原生更新与工具后台检查 | 正常构建 `mygo.Use(updater.New(...))`（Enabled 时）；mygo.json updates.publicKey+github+tagPrefix build.；设置页原生开关/检查/可用版本，托盘检查更新；降级保留手动 Release+忽略版本；工具 watcher 2s→4h±15%/失败 5m→1h，通知去重+门控+点击设置；release.yml 由 tag 触发草稿发布并上传签名更新与规范安装器 | [110-d05-native-updater-and-tool-watch.md](decisions/110-d05-native-updater-and-tool-watch.md) |
 | 旧 01–73 | 旧版行为决策（迁移参考） | 详见适用性矩阵；行为参考不等于当前实现已逐项对齐，具体以代码/交付说明为准 | [README.md](decisions/README.md) |
 
 ## 迁移说明

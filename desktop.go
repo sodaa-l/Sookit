@@ -63,6 +63,10 @@ func newDesktop(a *app.App, silent bool) *desktop {
 }
 
 func (d *desktop) run() {
+	// Register the MyGo updater plugin before App.Run; it only becomes
+	// active when this build carries update keys and the install folder is
+	// writable. Outside that case the settings page keeps the manual check.
+	d.a.SelfUpdate = installNativeUpdater()
 	d.a.Hooks = app.Hooks{
 		Notify:     d.notify,
 		OpenURL:    d.openURL,
@@ -111,6 +115,7 @@ func (d *desktop) setup() {
 		}
 	}
 	d.pages = buildPageSet(d.a)
+	d.pages.settings.AutoUpdateChecks = true
 	d.host = shell.New(d.pages.list)
 	d.host.Current.Set("sniff")
 	// Native chrome (caption buttons, tray menu, dialogs) follows the saved
@@ -134,11 +139,24 @@ func (d *desktop) setup() {
 	})
 	d.win.OnClose(d.onClose)
 
-	menu := mygo.NewMenu([]*mygo.MenuItem{
+	menuItems := []*mygo.MenuItem{
 		{ID: "show", Label: "显示主窗口", Click: func(*mygo.MenuItem, *mygo.Window) { d.showMain() }},
+	}
+	if d.a.SelfUpdate != nil {
+		menuItems = append(menuItems,
+			mygo.Separator(),
+			&mygo.MenuItem{ID: "check-update", Label: "检查更新…", Click: func(*mygo.MenuItem, *mygo.Window) {
+				if d.a.SelfUpdate != nil {
+					d.a.SelfUpdate.CheckForUpdates()
+				}
+			}},
+		)
+	}
+	menuItems = append(menuItems,
 		mygo.Separator(),
-		{ID: "quit", Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { d.quitApp() }},
-	})
+		&mygo.MenuItem{ID: "quit", Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { d.quitApp() }},
+	)
+	menu := mygo.NewMenu(menuItems)
 	tray, err := mygo.NewTray(mygo.TrayOptions{
 		ID:      "sookit-tray",
 		Icon:    trayIcon,
