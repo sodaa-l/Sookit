@@ -64,7 +64,7 @@
 | `go vet ./...`、`go tool mygo vet ./...` | 通过（无输出） |
 | 隐藏自动化 E2E（Lead） | 真实 yt-dlp 本地 HTTP 直链嗅探 → 表格选择 → 下载 mp4 43,151B；真实字幕烧录 → mkv 49,804B；均落盘 completed_tasks |
 | QA 独立 E2E（docs/qa-e2e-report.md） | 8 项通过/0 失败：隐藏启动+8 导航、字幕烧录、音频覆盖、音频提取、队列只读、设置只读、gifconv 真实转换、清理；3 条 ffmpeg 记录与产物齐全；未验证 5 项列于报告 |
-| Release 打包 | `go tool mygo build` 成功（39.9s；自动下载 NSIS 3.13）；输出 Sookit.exe、host、extension、图标、NSIS 安装器；构建后再次最终重建并用脚本产出 dist/zip |
+| Release 打包（.9） | 干净提交 `3ba1737` 重建（`go tool mygo build` 28.9s，含 NSIS 3.13）；vcs.modified=false；产出 Sookit.exe 17,373,696B、host 3,655,680B、extension、图标、NSIS 安装器与 dist 便携目录/zip；SHA-256 见 `dist/build-info.txt` |
 | Release 烟测 | 最终 dist 便携目录内隐藏启动成功；自动写 `com.sookit.browser.json`（指向同目录 host；烟测后已移除，zip 不含）；log 监听命名管道；IPC status/activate(1ms)/status/download_best/parse_gif 回执符合预期；对已 activate 的窗口发送 WM_CLOSE 后 8 秒内优雅退出（日志“退出请求：取消全部任务 / Sookit 退出”，进程 exit 0）；单实例第二实例 0s 退出；go version -m 仅纯 Go 模块，无 automation/WebView/WebView2/updater 标记 |
 | 逐页视觉自检（用户要求） | Lead 逐页截图并查看：嗅探/直播监控/动图/字幕烧录/音频覆盖/音频提取/队列（空态+完成卡片）/设置；去日志、统一页头、圆角卡片、徽标/分段/开关等；另截深色+道奇蓝主题；标题栏融合后截亮/暗两套确认。截图位于 .tmp/shot-*.png（不随 Release 分发） |
 | 独立审计 | Round 1：高 2/中 12/低 8；Round 2 复核确认原高/中已修，但发现 2 项残余中危（R2-1 挂载前 Host.Post 内联；R2-2 退出取消清理仍在 UI 线程）与若干低危；已全部修复 R2-1/R2-2 及 R2-3/4/7（pendingPost 队列+bind 投递、退出清理后台化、关机复检、pendingTaskCount 排除 FAILED、标题栏 b.Left）；新增 post_mount/pending_tasks 等回归测试；Round 3 聚焦复核结论：高危 0 / 中危 0，无新发现（docs/audit-report-round3.md）；残余低危（系统直接退出路径主线程 Queue.Close、动作 2 极窄 TOCTOU、pendingPost 非严格 FIFO、桌面生命周期无真机自动化为人工烟测）已记录。详见 docs/audit-fixes.md |
@@ -73,12 +73,12 @@
 
 | 产物 | 大小 |
 |---|---:|
-| Sookit.exe（Release，无 e2e） | ≈16.4 MiB（约 17.2 MB；精确字节与哈希见发行包 build-info.txt） |
+| Sookit.exe（Release，无 e2e） | 16.57 MiB（17,373,696 bytes；精确哈希见发行包 build-info.txt） |
 | sookit-native-host.exe（stripped） | ≈3.5 MiB（约 3.66 MB） |
 | browser-extension/ | 108 KiB（原样） |
-| Sookit-Setup-261220.9.exe（dist 规范名；raw: sookit-setup-261220.9-amd64.exe） | ≈6.8 MiB（未签名；精确字节/哈希见 build-info.txt） |
-| 便携目录 Sookit-261220.9-windows-amd64/ | ≈20.4 MiB（含许可/文档/图标） |
-| 便携 zip Sookit-261220.9-windows-amd64.zip | ≈8.6 MiB |
+| Sookit-Setup-261220.9.exe（dist 规范名；raw: sookit-setup-261220.9-amd64.exe） | 6.80 MiB（7,130,688 bytes；未签名；精确哈希见 build-info.txt） |
+| 便携目录 Sookit-261220.9-windows-amd64/ | 20.85 MiB（21,865,118 bytes；含许可/文档/图标） |
+| 便携 zip Sookit-261220.9-windows-amd64.zip | 8.89 MiB（9,318,558 bytes） |
 | 构建信息/SHA-256 | dist/build-info.txt |
 | 运行时依赖 | Go 标准库 + MyGo（纯 Go）；无 Node/Bun/Python/.NET/WebView2 必需；外部 FFmpeg/yt-dlp 等按功能调用 |
 
