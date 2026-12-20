@@ -80,9 +80,17 @@
 - 新增/更新队列测试：TestCompletedGridMatchesLegacyLook（720/881/1440 宽 2/3/5 列、封面比例/最小高/元信息）、TestCompletedDeleteCanDeleteDiskFileAndCoverCache、TestCompletedDeleteBatchCleansRecordOnly、TestCompletedThumbnailSourcesAndLateCover（四来源与迟到封面、仅抽帧写缓存）、更新旧完成/删除/缩略图/加载测试；嗅探 TestDownloadEnqueuesYTDLPTask 断言封面字节传递。三页面包与最终全量 CGO_ENABLED=0 go test -count=1 ./...（24 包）、go vet ./...、go tool mygo vet ./... 全通过。
 - 版本三处同步递增为 build.261220.10 / 261220.10；DEVELOPMENT（模块、数据契约、决策索引 94/95）、README、DELIVERY、MANUAL_FOLLOWUPS、progress 已同步；同日由 scripts/build-release.ps1 -SkipTests 从干净提交重建 .10 Release：Sookit.exe 17,427,968B、sookit-native-host.exe 3,655,680B、未签名 Sookit-Setup-261220.10.exe ≈6.82 MiB、便携 zip ≈8.92 MiB，vcs.modified=false、CGO_ENABLED=0，精确哈希/SHA 见 dist/build-info.txt。
 
+## 交付后追加（2026-12-20 21:13，决策 96）
+
+- 用户反馈「title bar 去掉“音视频工具箱”和版本号，同时 logo 不要贴着左侧，要留点空间」。
+- 顶栏（internal/ui/shell/shell.go）：只保留原版 Sookit logo（24 DIP、圆角 6、无障碍标签“Sookit 图标”、Key titlebar-logo）与“Sookit”字标（14 DIP 粗体、Key titlebar-title）；移除竖分隔线、“音视频工具箱”和版本号文本；移除已失效的 shell.Host.Version 字段与 desktop.setup 赋值（版本仍用于窗口标题/设置页“关于”/更新检查）。
+- 留白：新增 titleBarLeadingInset = 16 DIP；Row 左内边距从 b.Left 改为 b.Left + 16，右侧仍为 b.Right；44 DIP 最小高度、Surface 背景、底部 1px Border、DragWindow 拖动/双击最大化、亮暗主题同步均保持不变。
+- 验证：internal/ui/shell/shell_test.go 新增 TestTitleBarShowsBrandOnlyWithLeadingInset（1000×700）：logo X ≥ 16 DIP、位于 44 DIP 顶栏内、Sookit 字标在 logo 右侧留间距，遍历可见文本确认无“音视频工具箱”、build. 版本或“·”，无未跟踪读取/静态副作用；shell 全量测试、最终全量 CGO_ENABLED=0 go test -count=1 ./...（24 包）、go vet ./...、go tool mygo vet ./... 全部通过。
+- 版本三处同步递增为 build.261220.11 / 261220.11；新增决策 96，更新 DEVELOPMENT 索引/版本表、DELIVERY、README、MANUAL_FOLLOWUPS、progress；同日由 scripts/build-release.ps1 -SkipTests 从干净提交重建 .11 Release：Sookit.exe 17,426,944B、sookit-native-host.exe 3,655,680B、未签名 Sookit-Setup-261220.11.exe ≈6.82 MiB、便携目录 ≈20.93 MiB、便携 zip ≈8.92 MiB（9,351,926B），vcs.modified=false、CGO_ENABLED=0，精确哈希/SHA 见 dist/build-info.txt。
+
 ## 最终交付
 
-- 便携目录：dist/Sookit-261220.10-windows-amd64/；zip：dist/Sookit-261220.10-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.10.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.10-amd64.exe）；元数据：dist/build-info.txt。
+- 便携目录：dist/Sookit-261220.11-windows-amd64/；zip：dist/Sookit-261220.11-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.11.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.11-amd64.exe）；元数据：dist/build-info.txt。
 - 分支 feat/mygo-native-rewrite 本地提交；无 remote、未 push、未对外发布。旧仓未改，真实用户数据未触碰（全部测试使用 .tmp 隔离目录）。
 
 ## 已知限制/人工后续

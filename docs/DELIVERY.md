@@ -65,7 +65,7 @@
 | `go vet ./...`、`go tool mygo vet ./...` | 通过（无输出） |
 | 隐藏自动化 E2E（Lead） | 真实 yt-dlp 本地 HTTP 直链嗅探 → 表格选择 → 下载 mp4 43,151B；真实字幕烧录 → mkv 49,804B；均落盘 completed_tasks |
 | QA 独立 E2E（docs/qa-e2e-report.md） | 8 项通过/0 失败：隐藏启动+8 导航、字幕烧录、音频覆盖、音频提取、队列只读、设置只读、gifconv 真实转换、清理；3 条 ffmpeg 记录与产物齐全；未验证 5 项列于报告 |
-| Release 打包（.11） | 由 scripts/build-release.ps1 -SkipTests 在最终干净提交重建（`go tool mygo build` 约 28.7s，含 NSIS 3.13；脚本先做版本三处同步校验并重建 host）；`go version -m` 确认 vcs.modified=false、CGO_ENABLED=0、仅 stdlib+纯 Go 模块、无 automation/inspector/updater/WebView 标记；产出 Sookit.exe 17,427,968B、host 3,655,680B、extension/图标/文档/许可、未签名 NSIS 安装器、dist 便携目录与 zip（zip 102 个条目，未含生成式 com.sookit.browser.json 或 e2e）；最终 vcs.revision 与 SHA-256 见 `dist/build-info.txt` |
+| Release 打包（.11） | 由 scripts/build-release.ps1 -SkipTests 在最终干净提交重建（`go tool mygo build` 约 32s，含 NSIS 3.13；脚本先做版本三处同步校验并重建 host）；`go version -m` 确认 vcs.modified=false、CGO_ENABLED=0、仅 stdlib+纯 Go 模块、无 automation/inspector/updater/WebView 标记；产出 Sookit.exe 17,426,944B、host 3,655,680B、extension/图标/文档/许可、未签名 NSIS 安装器、dist 便携目录与 zip（zip 102 个条目，未含生成式 com.sookit.browser.json 或 e2e）；最终 vcs.revision 与 SHA-256 见 `dist/build-info.txt` |
 | Release 烟测 | 最终 dist 便携目录内隐藏启动成功；自动写 `com.sookit.browser.json`（指向同目录 host；烟测后已移除，zip 不含）；log 监听命名管道；IPC status/activate(1ms)/status/download_best/parse_gif 回执符合预期；对已 activate 的窗口发送 WM_CLOSE 后 8 秒内优雅退出（日志“退出请求：取消全部任务 / Sookit 退出”，进程 exit 0）；单实例第二实例 0s 退出；go version -m 仅纯 Go 模块，无 automation/WebView/WebView2/updater 标记 |
 | 逐页视觉自检（用户要求） | Lead 逐页截图并查看：嗅探/直播监控/动图/字幕烧录/音频覆盖/音频提取/队列（空态+完成卡片）/设置；去日志、统一页头、圆角卡片、徽标/分段/开关等；另截深色+道奇蓝主题；标题栏融合后截亮/暗两套确认。截图位于 .tmp/shot-*.png（不随 Release 分发） |
 | 本轮 UI 回归（决策 94/95，.10） | 动图页新增 `TestGifSelectionMatchesLegacyCardLook`（881×900 五张卡：封面 228×135、徽标 22×22 精确位置、三列间距、按钮 180/96、点击切换徽标且矩形不变）；队列页新增 `TestCompletedGridMatchesLegacyLook`（720/881/1440 三档宽度 2/3/5 列、封面比例与最小高、meta 空格格式）、`TestCompletedDeleteCanDeleteDiskFileAndCoverCache`、`TestCompletedDeleteBatchCleansRecordOnly`、`TestCompletedThumbnailSourcesAndLateCover`（五级来源、仅抽帧回写缓存、迟到 URL 重试），并更新旧完成/删除/缩略图测试；嗅探 `TestDownloadEnqueuesYTDLPTask` 断言 `coverData` 与 `metadata.cover_data` 字节一致；三个页面包全绿 |
@@ -76,7 +76,7 @@
 
 | 产物 | 大小 |
 |---|---:|
-| Sookit.exe（Release，无 e2e） | 16.62 MiB（17,427,968 bytes；精确哈希见发行包 build-info.txt） |
+| Sookit.exe（Release，无 e2e） | 16.62 MiB（17,426,944 bytes；精确哈希见发行包 build-info.txt） |
 | sookit-native-host.exe（stripped） | 3,655,680 bytes（≈3.49 MiB） |
 | browser-extension/ | 108 KiB（原样） |
 | Sookit-Setup-261220.11.exe（dist 规范名；raw: sookit-setup-261220.11-amd64.exe） | ≈6.82 MiB（未签名；内嵌构建时间戳使字节数随构建略变，精确字节/哈希见 build-info.txt） |
