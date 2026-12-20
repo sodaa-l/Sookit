@@ -88,10 +88,20 @@
 - 验证：internal/ui/shell/shell_test.go 新增 TestTitleBarShowsBrandOnlyWithLeadingInset（1000×700）：logo X ≥ 16 DIP、位于 44 DIP 顶栏内、Sookit 字标在 logo 右侧留间距，遍历可见文本确认无“音视频工具箱”、build. 版本或“·”，无未跟踪读取/静态副作用；shell 全量测试、最终全量 CGO_ENABLED=0 go test -count=1 ./...（24 包）、go vet ./...、go tool mygo vet ./... 全部通过。
 - 版本三处同步递增为 build.261220.11 / 261220.11；新增决策 96，更新 DEVELOPMENT 索引/版本表、DELIVERY、README、MANUAL_FOLLOWUPS、progress；同日由 scripts/build-release.ps1 -SkipTests 从干净提交重建 .11 Release：Sookit.exe 17,426,944B、sookit-native-host.exe 3,655,680B、未签名 Sookit-Setup-261220.11.exe ≈6.82 MiB、便携目录 ≈20.93 MiB、便携 zip ≈8.92 MiB（9,351,926B），vcs.modified=false、CGO_ENABLED=0，精确哈希/SHA 见 dist/build-info.txt。
 
+## 交付后追加（2026-12-20 22:14，决策 97）
+
+- 用户要求「学 mygo-music 的做法，但 logo 以及软件名不要丢」。只读核对 https://github.com/egoist/mygo-music （commit e8b9ef8faf0a8e5deebc556013de92ddeb2b103b）后，按相同思路重做标题栏：不再自绘全宽不透明 titleBar，侧栏全高贯穿窗口顶部，主内容区域仅保留可拖动悬浮玻璃条。
+- internal/ui/shell/shell.go：移除 titleBar()/titleBarLeadingInset；sidebar() 的 Column 设置 DragWindow()，普通桌面顶部 12 DIP；新增 sidebarBrand()，原版 24 DIP logo（圆角 6、Label Sookit 图标、Key titlebar-logo）和 14 DIP 粗体 Sookit（Key titlebar-title）常驻侧栏顶部，左 16/右 14、行高 24、底边距 8（12+24+8=44，导航起点与旧布局一致）。TitleBar.Left>0 时侧栏顶距改为 kit.WindowTopInset()+4，先避开系统交通灯。
+- desktop.go：TitleBarHidden + kit.WindowTitleBarHeight(46) + TrafficLightPosition(20,20) + VibrancySidebar；TitleBarHeight 原 44→46。c.Vibrancy() 仅在系统材质可用时让 root/外层/侧栏透明，主内容区保持不透明背景；Win10/不支持材质时侧栏回退实色 Surface。
+- mainPane：Box 内先放告警/Notice/页面流式内容（从窗口顶部开始），最后叠放 Key page-top-edge、Label「窗口顶部拖动区」的绝对定位 DragWindow Box，高度跟随 kit.WindowTopInset()，Material 使用 beta.14 已有 glass.ScrollEdge{Hard:true, Background:Palette.Background}；菜单按钮仍由 MyGo 系统层覆盖。
+- internal/ui/kit/theme.go：新增 WindowTitleBarHeight=46、WindowTopInset()、PageTop(base)；PageStyle 改为响应式 PaddingTop(PageTop(20))。WindowTopInset 读取 ui.Context.TitleBar().Get()：全屏/无控件/直接页面测试=0，macOS=max(Height,40)+6，其他有控件时 max(Height,46)。监控页/动图页/队列页的整块 Padding 覆盖改为 PaddingTop(kit.PageTop(各自原顶距))+PaddingX/PaddingBottom；其余页继续用 PageStyle；宿主提示也加 PageTop(12)。因此 46 DIP 安全区+原顶部留白，滚动内容经过玻璃条下方。mygo-music 有滚动/悬停淡入淡出，本仓暂无统一滚动信号，采用存在控件时常显的玻璃边缘并记录差异。
+- 新增测试：shell TestSidebarBrandAndFloatingTitleBar（真实模拟 TitleBar 46/Right138：logo X≈16/Y≈12 在 250 DIP 侧栏；字标间距；拖动条 x≥250、y=0/h=46；页头 Y≥66）。TestTitleBarDragRegionsAndTrafficLightInset（品牌/拖动条 DragRegionAt=true、ClickAt 增加 WindowDrags、双击增加 TitleBarDoubleClicks、Left=80 后 logo Y≥46、零控件回 12 且拖动条高 0）。TestHostPageScrollsInsideMainPane 增加标题栏模拟并断言滚动后顶部上移 >80 而拖动条 Rect 不变且仍可拖动。kit TestPageTopFollowsTitleBarInset 断言页头 Y 20→66→20。全量 CGO_ENABLED=0 go test -count=1 ./...（24 包）、go vet ./...、go tool mygo vet ./... 全部通过。
+- 版本三处同步递增为 build.261220.12 / 261220.12；新增 docs/decisions/97-blended-titlebar-sidebar-brand-glass-edge.md；更新 DEVELOPMENT 标题栏架构/索引、README、DELIVERY、MANUAL_FOLLOWUPS、progress；docs/MANUAL/DELIVERY 的“无 remote/未 push”过时说明同步为 origin 已配置且功能分支已推送、未创建 GitHub Release。
+
 ## 最终交付
 
-- 便携目录：dist/Sookit-261220.11-windows-amd64/；zip：dist/Sookit-261220.11-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.11.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.11-amd64.exe）；元数据：dist/build-info.txt。
-- 分支 feat/mygo-native-rewrite 本地提交；无 remote、未 push、未对外发布。旧仓未改，真实用户数据未触碰（全部测试使用 .tmp 隔离目录）。
+- 便携目录：dist/Sookit-261220.12-windows-amd64/；zip：dist/Sookit-261220.12-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.12.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.12-amd64.exe）；元数据：dist/build-info.txt。
+- 分支 feat/mygo-native-rewrite；origin 已配置、功能分支已推送；未创建 GitHub Release、未对外发布。旧仓未改，真实用户数据未触碰（全部测试使用 .tmp 隔离目录）。
 
 ## 已知限制/人工后续
 

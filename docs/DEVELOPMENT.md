@@ -55,7 +55,7 @@ automation_e2e.go       仅 //go:build e2e：导入 MyGo plugins/automation 供�
 - **无 WebView**：禁止 `ui.WebView` 与任何 WebView2 运行时依赖；UI 只用 MyGo 原生控件。
 - **自动化隔离**：`plugins/automation` 仅允许出现在 `//go:build e2e` 的独立文件 `automation_e2e.go`；Release（无 e2e tag）不得链接 automation/inspector/updater/webview。禁止反射 `reflect.Type.Method`/`Value.Method`/`MethodByName` 出现在核心可达路径。
 - **旧仓只读**：`D:/VideoToolBox` 仅作行为参考；禁止改旧仓或真实 `%APPDATA%/Sookit` 数据；测试/迁移/E2E 只用 `.tmp/` 隔离目录与克隆夹具。
-- **不 push 远端**（当前仓库无 remote）；发布动作由人工按 `docs/MANUAL_FOLLOWUPS.md` 执行。
+- **远端与发布**：`origin` 为 `https://github.com/sodaa-l/Sookit.git`，功能分支已推送；仅在用户明确要求时 push。创建 GitHub Release/tag、签名上传、商店发布仍按 `docs/MANUAL_FOLLOWUPS.md` 由人工执行。
 - 工具链：Go 1.27.5+；MyGo 由 `go.mod` 的 `tool` + `require` 锁定 v1.0.0-beta.14；API 以本地参考源码/`go tool mygo skills` 为准，不凭记忆编造。
 
 ```powershell
@@ -73,7 +73,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 - **跨页面任务由队列统一调度**：页面不要把长任务塞进按钮回调；通过 `app.EnqueueYTDLP` 或 `queue.Manager.AddTask(TaskSpec{... Executor})` 入队，队列负责并发上限、暂停/恢复/取消、workspace、进程树终止、进度事件、持久化与清理。不要把后台 goroutine 的生命周期交给页面控件。
 - **可测试性**：页面依赖通过字段注入（`SniffFunc`、`FetchFunc`、`ConvertFunc`、`CheckSelfUpdate`、`Now` 等），使用 `ui.NewTester(view, w, h)` 做无头交互断言；按钮/输入框使用稳定且唯一的 `.Key("...")`（自动化测试与真实用户都依赖）。
 - **陈旧异步结果防护**：嗅探/封面/解析等异步回调必须校验请求代际或归属 ID，旧结果不得覆盖当前面板（旧决策 7/18/35/40、新实现代次校验）。
-- **主题与标题栏**：启动时 `kit.ApplyAccent(LoadThemeColor())`、`mygo.Theme.SetSource(savedThemeSource(cfg))`；设置页通过 `App.Hooks.SetThemeSource` 在主线程切换主题。标题栏见决策 83，使用 `c.TitleBar()` 动态右/左 padding，勿用固定像素占用系统按钮区域。
+- **主题与融合标题栏**：启动时 `kit.ApplyAccent(LoadThemeColor())`、`mygo.Theme.SetSource(savedThemeSource(cfg))`；设置页通过 `App.Hooks.SetThemeSource` 在主线程切换主题。窗口 `TitleBarHidden`、`TitleBarHeight=kit.WindowTitleBarHeight`(46)、`TrafficLightPosition=(20,20)`、`VibrancySidebar`，系统按钮仍由 MyGo 保留。侧栏为全高 250 DIP Column（`DragWindow`），顶部保留原版 logo + Sookit 字标（决策 96/97）；`c.TitleBar().Left>0` 时品牌区下移避开交通灯。主区域 `mainPane` 最后绘制绝对定位的 `page-top-edge` 玻璃拖动条（`glass.ScrollEdge`，高度 `kit.WindowTopInset()`，Label“窗口顶部拖动区”）；页面用 `kit.PageTop(base)` 或 `kit.PageStyle` 响应式预留安全区，使内容从窗口顶部开始、滚动时经过玻璃条下方。不要恢复全宽不透明 titleBar；不要用固定像素覆盖系统按钮区域。详见决策 97（布局取代决策 83/96 的全宽顶栏部分；品牌精简规则继续有效）。
 - **字号下限 13 DIP**（决策 88）：全站所有界面文字（顶栏/侧栏/页头/卡片/表头/提示/徽标/底栏）显式 `FontSize` 不得低于 13 DIP；主题基准保持 14 DIP。`internal/ui/kit/font_floor_test.go` 的 `TestFontFloor13DIP` 守护该规则。长格式规格在 13 DIP 下允许最多两行换行并保留 Tooltip。
 - **路径与输入清洗**（旧决策 32）：路径输入框需 `.strip()` 清洗首尾引号并规范化，再进行 `preflight`（拒绝输出与任一输入同绝对路径、大小写不敏感/`os.SameFile` 同文件）；URL 输入框禁止用路径规范化（含 `://`）。
 
@@ -111,13 +111,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 
 ## 版本号规范（旧 PyQt6 规则，决策 85）
 
-格式 `YYMMDD.N`：日期 + 当天递增序号（当天首个版本 N=1），例如 `261220.11`。**三处同步**：
+格式 `YYMMDD.N`：日期 + 当天递增序号（当天首个版本 N=1），例如 `261220.12`。**三处同步**：
 
 | 位置 | 形式 | 当前值 |
 |---|---|---|
-| `main.go` `appVersion`（窗口标题/设置页/托盘） | 带 `build.` 前缀：`build.YYMMDD.N` | `build.261220.11` |
-| `mygo.json` `version`（MyGo 打包/安装器元数据） | 不带前缀：`YYMMDD.N` | `261220.11` |
-| `internal/update/version.go` `DefaultCurrentVersion`（空 Current 的更新检查缺省） | 带 `build.` 前缀 | `build.261220.11` |
+| `main.go` `appVersion`（窗口标题/设置页/托盘） | 带 `build.` 前缀：`build.YYMMDD.N` | `build.261220.12` |
+| `mygo.json` `version`（MyGo 打包/安装器元数据） | 不带前缀：`YYMMDD.N` | `261220.12` |
+| `internal/update/version.go` `DefaultCurrentVersion`（空 Current 的更新检查缺省） | 带 `build.` 前缀 | `build.261220.12` |
 
 - 根包 `version_test.go` 强制校验三处同步、日期合法性、语义化/日期解析及更新资产名；`scripts/build-release.ps1` 构建前再次校验。升版时三处一起改并运行测试，禁止只改一处。
 - **Release tag**：必须带前缀 `build.YYMMDD.N`（与 `APP_VERSION` 一致）；纯数字 `YYMMDD.N` 会被旧比较规则视为语义化。
@@ -167,6 +167,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 | 88 | 全站最小字号下限 13 DIP | 57 处 11/12 DIP 显式字号提高到 13 DIP，原 13+ 保留层级；主题基准固定 14 DIP；默认视图长规格最多两行换行+Tooltip；`TestFontFloor13DIP` 扫描源码与主题；逐页截图验证 | [88-minimum-font-size-13dip.md](decisions/88-minimum-font-size-13dip.md) |
 | 94 | 动图页选择区回归原仓 | 去掉独立卡片底色/描边/「✓ 已选」/meta 与计数徽标；240 DIP 固定宽平铺网格，228×135 圆角 8 封面 + 15 DIP 标题，选中仅显示右上角 22×22 主题色圆形对勾且标题变强调色；悬停半透明遮罩；操作行 96 DIP 全选 + 180 DIP 带图标主按钮；选择/全选作用域/计数/入队逻辑不变 | [94-gif-page-legacy-selection-ui.md](decisions/94-gif-page-legacy-selection-ui.md) |
 | 96 | 顶栏精简为原版 logo + Sookit 并增加左侧留白 | 顶栏移除“音视频工具箱”、分隔线与版本号及 Host.Version；仅保留 24 DIP 原版 logo 与 14 DIP 粗体 Sookit；左内边距 b.Left + 16 DIP（右仍 b.Right），44 DIP 拖动/双击最大化、主题同步不变；shell 新增几何/文本测试 | [96-simplify-titlebar-brand-and-inset.md](decisions/96-simplify-titlebar-brand-and-inset.md) |
+| 97 | 融合标题栏（借鉴 mygo-music）：全高侧栏品牌 + 悬浮玻璃拖动条 | 移除全宽 titleBar；250 DIP 全高侧栏 `DragWindow`，原版 24 DIP logo + 14 DIP 粗体 Sookit 常驻顶部（左 16 DIP、底距 8 DIP，12+24+8=44 保持旧导航起点）；macOS `TitleBar.Left>0` 时品牌下移。Window TitleBarHeight 46 + TrafficLightPosition(20,20)+VibrancySidebar（仅材质可用时透明，其余实色回退）。mainPane `page-top-edge` 绝对定位、`glass.ScrollEdge{Hard:true}`、`DragWindow`，高度 `kit.WindowTopInset()`；页面 `kit.PageStyle`/`kit.PageTop(base)` 响应式顶部安全区，内容从顶部滚动经过玻璃条下方；全屏/无控件为零。替代决策 83/96 的全宽顶栏布局，保留原版 logo/软件名 | [97-blended-titlebar-sidebar-brand-glass-edge.md](decisions/97-blended-titlebar-sidebar-brand-glass-edge.md) |
 | 95 | 已完成页原仓缩略图网格、命令条与缩略图来源链 | 已完成列表改为 RepeatAutoFill(250–500) 自适应网格；卡片仅封面(16:9、MinHeight140、Contain、圆角8)+两行粗体标题+频道/时长单行 meta；封面点击 Popover 命令条（打开文件/文件夹/删除文件）；删除支持默认仅删记录与勾选同时删本地文件（批任务无确认），新增 Hooks.OpenFile；缩略图按 covers 缓存→cover_data→input_img→input_video 抽帧并回写缓存→cover_url 下载，迟到封面重试；嗅探成功封面写入 metadata.cover_data；与旧记录兼容 | [95-completed-page-legacy-thumbnail-grid.md](decisions/95-completed-page-legacy-thumbnail-grid.md) |
 | 旧 01–73 | 旧版行为决策（迁移参考） | 详见适用性矩阵；行为参考不等于当前实现已逐项对齐，具体以代码/交付说明为准 | [README.md](decisions/README.md) |
 

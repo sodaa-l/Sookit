@@ -1,5 +1,8 @@
-// Package shell is Sookit's native main-window shell: a fixed 250 DIP
-// navigation sidebar and a state-preserving page host.
+// Package shell is Sookit's native main-window shell: a fixed 250 DIP,
+// full-height branded navigation sidebar and a state-preserving page host.
+// Its chrome follows mygo-music's hidden-title-bar composition: the native
+// buttons stay above the view, the sidebar and a floating glass strip are
+// the drag handles, and page content scrolls under the strip.
 package shell
 
 import (
@@ -9,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -93,11 +97,25 @@ func (h *Host) View() func() {
 			h.NoticeSignal = ui.NewSignal(Notice{})
 		}
 
+		// With VibrancySidebar the window material shows through wherever the
+		// view draws no background. Keep the root/sidebar transparent there;
+		// the main pane stays opaque so text and controls keep their contrast.
+		vib := c.Vibrancy()
+		c.Root().Style(s.Dynamic(func() s.Attr {
+			if vib.Get() {
+				return s.Background(s.Transparent)
+			}
+			return s.Attr{}
+		}))
 		ui.Column().Style(
 			s.Width(s.Fill), s.Height(s.Fill),
-			s.Background(s.Palette.Background),
+			s.Dynamic(func() s.Attr {
+				if vib.Get() {
+					return s.Background(s.Transparent)
+				}
+				return s.Background(s.Palette.Background)
+			}),
 		).Children(func() {
-			h.titleBar(c)
 			ui.Row().Style(
 				s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Align(s.Stretch),
 			).Children(func() {
@@ -196,42 +214,33 @@ func (h *Host) dispatch(fn func()) {
 	ctx.Post(fn)
 }
 
-// titleBarLeadingInset is the breathing room between the window's left edge
-// and the brand mark. The right padding still comes from MyGo's TitleBar
-// reader so the system caption buttons never overlap the bar.
-const titleBarLeadingInset = 16
+const (
+	// sidebarTopInset + brand height + brand gap = 44 DIP, the same vertical
+	// budget the old standalone title bar took before the navigation begins.
+	sidebarTopInset    float32 = 12
+	sidebarBrandHeight float32 = 24
+	sidebarBrandGap    float32 = 8
+	sidebarBrandLeft   float32 = 16
+	sidebarBrandRight  float32 = 14
+)
 
-// titleBar draws the app's own chrome under the native window controls of
-// a TitleBarHidden window. It merges with the sidebar surface, carries the
-// original Sookit mark and the Sookit wordmark (no tagline or version), and
-// doubles as the drag handle (double click still maximizes). The right
-// padding reserves the exact room the system caption buttons take, reported
-// by MyGo's TitleBar reader.
-func (h *Host) titleBar(c *ui.Context) {
-	bar := c.TitleBar()
-	ui.Column().Style(
-		s.Width(s.Fill), s.NoShrink(true), s.Background(s.Palette.Surface),
+// sidebarBrand keeps the original Sookit artwork and wordmark at the top of
+// the now full-height sidebar (the old title bar's brand was not dropped).
+// It is not its own drag handle: sidebar's Column is the DragWindow region,
+// so presses on the non-interactive mark/wordmark move the window too.
+func (h *Host) sidebarBrand() {
+	ui.Row().Key("sidebar-brand").Style(
+		s.Width(s.Fill), s.Height(sidebarBrandHeight), s.NoShrink(true),
+		s.Gap(8), s.Align(s.Center),
+		s.Padding(0, sidebarBrandRight, 0, sidebarBrandLeft),
+		s.Margin(0, 0, sidebarBrandGap, 0),
 	).Children(func() {
-		ui.Row().Key("titlebar").DragWindow().Style(s.Of(
-			s.Width(s.Fill), s.NoShrink(true), s.Background(s.Palette.Surface),
-			s.Gap(8), s.Align(s.Center),
-			s.Dynamic(func() s.Attr {
-				b := bar.Get()
-				height := float32(44)
-				if b.Height > height {
-					height = b.Height
-				}
-				return s.Of(s.Height(height), s.Padding(0, b.Right, 0, b.Left+titleBarLeadingInset))
-			}),
-		)).Children(func() {
-			if bmp, err := ui.DecodeBitmap(shellLogoPNG); err == nil && bmp != nil {
-				ui.Image(bmp).Style(s.Width(24), s.Height(24), s.NoShrink(true), s.Radius(6)).
-					Label("Sookit 图标").Key("titlebar-logo")
-			}
-			ui.Text("Sookit").Style(s.Of(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))).
-				Key("titlebar-title")
-		})
-		ui.Box().Style(s.Width(s.Fill), s.NoShrink(true), s.Height(1), s.Background(s.Palette.Border))
+		if bmp, err := ui.DecodeBitmap(shellLogoPNG); err == nil && bmp != nil {
+			ui.Image(bmp).Style(s.Width(24), s.Height(24), s.NoShrink(true), s.Radius(6)).
+				Label("Sookit 图标").Key("titlebar-logo")
+		}
+		ui.Text("Sookit").Style(s.Of(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))).
+			Key("titlebar-title")
 	})
 }
 
@@ -266,6 +275,9 @@ func (h *Host) findPage(id string) (Page, bool) {
 }
 
 func (h *Host) sidebar() {
+	c := ui.Current()
+	bar := c.TitleBar()
+	vib := c.Vibrancy()
 	mainCount := 0
 	for _, p := range h.Pages {
 		if !isPinned(p.ID) {
@@ -274,8 +286,25 @@ func (h *Host) sidebar() {
 	}
 	ui.Column().Style(
 		s.Width(250), s.Height(s.Fill), s.NoShrink(true),
-		s.Background(s.Palette.Surface), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border),
-	).Children(func() {
+		s.Dynamic(func() s.Attr {
+			if vib.Get() {
+				return s.Attr{}
+			}
+			return s.Background(s.Palette.Surface)
+		}),
+		s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border),
+		// On macOS the traffic lights sit above the sidebar, so the brand
+		// starts below them (mygo-music's sidebar rule). Elsewhere the brand
+		// takes the same 44 DIP band as the old title bar.
+		s.Dynamic(func() s.Attr {
+			top := sidebarTopInset
+			if bar.Get().Left > 0 {
+				top = kit.WindowTopInset() + 4
+			}
+			return s.PaddingTop(top)
+		}),
+	).DragWindow().Children(func() {
+		h.sidebarBrand()
 		if mainCount > 0 {
 			ui.Sidebar(h.Current, func() {
 				for _, p := range h.Pages {
@@ -324,40 +353,55 @@ func (h *Host) sidebarItem(p Page) {
 }
 
 func (h *Host) mainPane() {
-	ui.Column().Style(
-		s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0),
+	ui.Box().Style(
+		s.Grow(1), s.MinWidth(0), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0),
 		s.Background(s.Palette.Background),
 	).Children(func() {
-		if h.AlertSlot != nil {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(12, 24, 0), s.Gap(8)).Children(h.AlertSlot)
-		}
-		ui.Dynamic(func() {
-			n := h.NoticeSignal.Get()
-			if n.Text == "" {
-				return
+		// Flow content starts at the window top. Pages add WindowTopInset()
+		// to their own top padding, so at rest they clear the window buttons
+		// and while scrolling their content passes under the glass strip.
+		ui.Column().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0),
+		).Children(func() {
+			if h.AlertSlot != nil {
+				ui.Column().Style(s.Width(s.Fill), s.PaddingTop(kit.PageTop(12)), s.PaddingX(24), s.Gap(8)).Children(h.AlertSlot)
 			}
-			ui.Column().Style(s.Width(s.Fill), s.Padding(12, 24, 0)).Children(func() {
-				kit.Alert(n.Text, n.Tone, "host-alert")
+			ui.Dynamic(func() {
+				n := h.NoticeSignal.Get()
+				if n.Text == "" {
+					return
+				}
+				ui.Column().Style(s.Width(s.Fill), s.PaddingTop(kit.PageTop(12)), s.PaddingX(24)).Children(func() {
+					kit.Alert(n.Text, n.Tone, "host-alert")
+				})
+			})
+			// Pages are all mounted once and hidden with Element.Hidden. Hidden
+			// takes no space/input and keeps signals, inputs and scroll state.
+			// Each page owns its scrolling (usually ScrollView with kit.PageStyle);
+			// the shell only clips this viewport and never adds a nested scroller.
+			ui.Box().Style(
+				s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Overflow(s.Clip),
+			).Children(func() {
+				for _, p := range h.Pages {
+					page := p
+					ui.Box().Style(
+						s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip),
+					).Hidden(func() bool { return h.Current.Get() != page.ID }).Children(func() {
+						if page.View != nil {
+							page.View()
+						}
+					})
+				}
 			})
 		})
-		// Pages are all mounted once and hidden with Element.Hidden. Hidden
-		// takes no space/input and keeps signals, inputs and scroll state.
-		// Each page owns its scrolling (usually ScrollView with kit.PageStyle);
-		// the shell only clips this viewport and never adds a nested scroller.
-		ui.Box().Style(
-			s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Overflow(s.Clip),
-		).Children(func() {
-			for _, p := range h.Pages {
-				page := p
-				ui.Box().Style(
-					s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip),
-				).Hidden(func() bool { return h.Current.Get() != page.ID }).Children(func() {
-					if page.View != nil {
-						page.View()
-					}
-				})
-			}
-		})
+		// A floating, draggable strip over the page's first row: MyGo keeps
+		// the native minimize/maximize/close controls above it. The hard
+		// scroll edge frosts what scrolls beneath; with no controls (full
+		// screen or a headless Tester) its height is zero and takes no input.
+		ui.Box().Key("page-top-edge").Label("窗口顶部拖动区").DragWindow().Style(
+			s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0),
+			s.Height(func() float32 { return kit.WindowTopInset() }),
+		).Material(glass.ScrollEdge{Hard: true, Background: s.Palette.Background})
 	})
 }
 

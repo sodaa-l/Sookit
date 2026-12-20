@@ -37,38 +37,132 @@ func cleanShellTester(t *testing.T, tt *ui.Tester) {
 	}
 }
 
-// TestTitleBarShowsBrandOnlyWithLeadingInset locks the simplified title bar:
-// just the original mark and "Sookit", with breathing room on the left and
-// no tagline, version or separator.
-func TestTitleBarShowsBrandOnlyWithLeadingInset(t *testing.T) {
+// TestSidebarBrandAndFloatingTitleBar locks the mygo-music-style chrome:
+// the sidebar fills the window from the top and keeps the original mark and
+// Sookit wordmark, while the main pane has no opaque brand row: only a
+// draggable glass strip sits over the top of the page and its controls room
+// pushes the first page heading down.
+func TestSidebarBrandAndFloatingTitleBar(t *testing.T) {
 	h := New([]Page{statePage("alpha", "Alpha", "Alpha 页面", "sniff")})
 	tt := ui.NewTester(h.View(), 1000, 700)
 	t.Cleanup(tt.Close)
+	// The production window reports its 46 DIP hidden title bar and the
+	// Windows/Linux buttons on the right. The headless Tester starts at zero.
+	tt.SetTitleBar(ui.TitleBar{Height: 46, Right: 138})
 
 	logo, ok := tt.Find("Sookit 图标")
 	if !ok {
-		t.Fatalf("title bar logo not found; texts=%q", tt.Texts())
+		t.Fatalf("sidebar brand logo not found; texts=%q", tt.Texts())
 	}
 	title, ok := tt.Find("Sookit")
 	if !ok {
-		t.Fatalf("title bar Sookit wordmark not found; texts=%q", tt.Texts())
+		t.Fatalf("sidebar Sookit wordmark not found; texts=%q", tt.Texts())
 	}
-	if logo.X < titleBarLeadingInset-0.01 {
-		t.Fatalf("logo X = %.2f, want at least %d DIP leading inset", logo.X, titleBarLeadingInset)
+	if logo.X < 15.5 || logo.X+logo.W > 250 {
+		t.Fatalf("logo rect = %v, want inside the 250 DIP sidebar with a 16 DIP leading inset", logo)
 	}
 	if title.X < logo.X+logo.W+4 {
 		t.Fatalf("wordmark X = %.2f, logo right = %.2f: expected clear spacing", title.X, logo.X+logo.W)
 	}
-	if logo.Y < 0 || logo.Y+logo.H > 44.5 {
-		t.Fatalf("logo Y range = %.2f..%.2f, want inside the 44 DIP title bar", logo.Y, logo.Y+logo.H)
+	if logo.Y < 11.5 || logo.Y+logo.H > 36.5 {
+		t.Fatalf("logo Y range = %.2f..%.2f, want in the top brand row of the full-height sidebar", logo.Y, logo.Y+logo.H)
+	}
+	// The floating drag strip is only over the main pane (x >= 250), lays
+	// over the page rather than pushing it down, and leaves the page heading
+	// below it plus the normal 20 DIP page padding.
+	edge, ok := tt.Find("窗口顶部拖动区")
+	if !ok {
+		t.Fatalf("floating top drag strip not found; texts=%q", tt.Texts())
+	}
+	if edge.X < 250-0.01 {
+		t.Errorf("drag strip X = %.2f, want inside the main pane (>= 250)", edge.X)
+	}
+	if edge.W < 1000-250-1 {
+		t.Errorf("drag strip width = %.2f, want full main-pane width", edge.W)
+	}
+	if edge.Y < -0.01 || edge.Y+edge.H < 45.99 || edge.Y+edge.H > 46.01 {
+		t.Errorf("drag strip Y/height = %v, want the 46 DIP title-band starting at the window top", edge)
+	}
+	heading, ok := tt.Find("Alpha 页面")
+	if !ok {
+		t.Fatal("page heading not found")
+	}
+	if heading.Y < 46+20-0.01 {
+		t.Errorf("page heading Y = %.2f, want below the 46 DIP drag strip plus 20 DIP page padding", heading.Y)
+	}
+	if heading.X < 250 {
+		t.Errorf("main content starts at x=%.2f, want >= 250 (sidebar width)", heading.X)
 	}
 	for _, text := range tt.Texts() {
 		if strings.Contains(text, "音视频工具箱") {
-			t.Errorf("title bar still shows tagline, texts=%q", tt.Texts())
+			t.Errorf("title area still shows tagline, texts=%q", tt.Texts())
 		}
 		if strings.Contains(text, "build.") || strings.HasPrefix(strings.TrimSpace(text), "·") {
-			t.Errorf("title bar still shows version/separator text %q, texts=%q", text, tt.Texts())
+			t.Errorf("title area still shows version/separator text %q, texts=%q", text, tt.Texts())
 		}
+	}
+	cleanShellTester(t, tt)
+}
+
+// TestTitleBarDragRegionsAndTrafficLightInset checks the two drag handles
+// added by the mygo-music-style layout: the sidebar brand (the whole
+// full-height sidebar column is a DragWindow region) and the floating strip
+// over the main pane. It also checks macOS/Linux traffic-light padding:
+// when controls sit on the left, the brand moves below them; full screen
+// (all TitleBar fields zero) returns to the compact top inset.
+func TestTitleBarDragRegionsAndTrafficLightInset(t *testing.T) {
+	h := New([]Page{statePage("alpha", "Alpha", "Alpha 页面", "sniff")})
+	tt := ui.NewTester(h.View(), 1000, 700)
+	t.Cleanup(tt.Close)
+	tt.SetTitleBar(ui.TitleBar{Height: 46, Right: 138})
+	edge, ok := tt.Find("窗口顶部拖动区")
+	if !ok {
+		t.Fatal("floating top drag strip not found")
+	}
+	logo, ok := tt.Find("Sookit 图标")
+	if !ok {
+		t.Fatal("sidebar brand logo not found")
+	}
+	if !tt.DragRegionAt(edge.Center()) {
+		t.Fatalf("main-pane top strip center %v is not a window drag region", edge.Center())
+	}
+	if !tt.DragRegionAt(logo.Center()) {
+		t.Fatalf("sidebar brand logo center %v is not a window drag region", logo.Center())
+	}
+	drags := tt.WindowDrags()
+	tt.ClickAt(edge.Center())
+	if tt.WindowDrags() <= drags {
+		t.Errorf("pressing the floating strip did not move the window (drags=%d)", tt.WindowDrags())
+	}
+	drags = tt.WindowDrags()
+	tt.ClickAt(logo.Center())
+	if tt.WindowDrags() <= drags {
+		t.Errorf("pressing the sidebar brand did not move the window (drags=%d)", tt.WindowDrags())
+	}
+	doubles := tt.TitleBarDoubleClicks()
+	tt.ClickCount(edge.Center(), 2)
+	if tt.TitleBarDoubleClicks() != doubles+1 {
+		t.Errorf("double click on floating strip: TitleBarDoubleClicks=%d, want %d", tt.TitleBarDoubleClicks(), doubles+1)
+	}
+	// On macOS (or a left-button desktop) TitleBar.Left reports room for the
+	// controls over the sidebar; the brand row starts below that band.
+	tt.SetTitleBar(ui.TitleBar{Height: 40, Left: 80, Right: 138})
+	below, ok := tt.Find("Sookit 图标")
+	if !ok {
+		t.Fatal("brand logo disappeared with left title-bar controls")
+	}
+	if below.Y < 45.99 {
+		t.Errorf("logo Y = %.2f with 80 DIP left controls, want below the title-bar room (>= 46)", below.Y)
+	}
+	// In full screen ui.TitleBar is zero: the strip collapses and the page
+	// no longer reserves an inset.
+	tt.SetTitleBar(ui.TitleBar{})
+	full, ok := tt.Find("Sookit 图标")
+	if !ok || full.Y > 12.5 {
+		t.Errorf("logo Y in full screen = %v (ok=%v), want compact 12 DIP top inset", full, ok)
+	}
+	if e, ok := tt.Find("窗口顶部拖动区"); !ok || e.H > 0.01 {
+		t.Errorf("drag strip in full screen = %v (ok=%v), want zero height", e, ok)
 	}
 	cleanShellTester(t, tt)
 }
@@ -254,6 +348,11 @@ func TestHostPageScrollsInsideMainPane(t *testing.T) {
 	h := New([]Page{page, simplePage("other", "Other", "Other 页面", "settings")})
 	tt := ui.NewTester(h.View(), 900, 520)
 	t.Cleanup(tt.Close)
+	tt.SetTitleBar(ui.TitleBar{Height: 46, Right: 138})
+	edgeBefore, hasEdge := tt.Find("窗口顶部拖动区")
+	if !hasEdge || edgeBefore.H < 45.99 {
+		t.Fatalf("floating drag strip missing before scrolling: %v (ok=%v)", edgeBefore, hasEdge)
+	}
 	topBefore, ok := tt.Find("顶部")
 	if !ok {
 		t.Fatal("top text not found")
@@ -285,6 +384,16 @@ func TestHostPageScrollsInsideMainPane(t *testing.T) {
 	}
 	if bottomAfter.Y+bottomAfter.H > 520 {
 		t.Errorf("bottom text still outside viewport after scroll: %v", bottomAfter)
+	}
+	if topAfter.Y >= topBefore.Y-80 {
+		t.Errorf("top content did not scroll under the floating strip: %v -> %v", topBefore, topAfter)
+	}
+	edgeAfter, _ := tt.Find("窗口顶部拖动区")
+	if edgeAfter != edgeBefore {
+		t.Errorf("floating drag strip moved with page content: %v -> %v", edgeBefore, edgeAfter)
+	}
+	if !tt.DragRegionAt(edgeAfter.Center()) {
+		t.Errorf("floating strip lost the drag region after scrolling")
 	}
 	cleanShellTester(t, tt)
 }

@@ -110,17 +110,19 @@ func (d *desktop) setup() {
 	mygo.Theme.SetSource(savedThemeSource(d.a.Cfg))
 
 	d.win = mygo.NewWindow(mygo.WindowOptions{
-		Title:           "Sookit " + appVersion,
-		Width:           1131,
-		Height:          731,
-		MinWidth:        966,
-		MinHeight:       644,
-		StateKey:        "main",
-		Hidden:          d.silent,
-		TitleBarStyle:   mygo.TitleBarHidden,
-		TitleBarHeight:  44,
-		BackgroundColor: "light-dark(#F1F5F4, #0F1315)",
-		Content:         ui.View(d.host.View()),
+		Title:                "Sookit " + appVersion,
+		Width:                1131,
+		Height:               731,
+		MinWidth:             966,
+		MinHeight:            644,
+		StateKey:             "main",
+		Hidden:               d.silent,
+		TitleBarStyle:        mygo.TitleBarHidden,
+		TitleBarHeight:       kit.WindowTitleBarHeight,
+		TrafficLightPosition: &mygo.Point{X: 20, Y: 20},
+		Vibrancy:             mygo.VibrancySidebar,
+		BackgroundColor:      "light-dark(#F1F5F4, #0F1315)",
+		Content:              ui.View(d.host.View()),
 	})
 	d.win.OnClose(d.onClose)
 
