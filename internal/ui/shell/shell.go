@@ -1,5 +1,6 @@
-// Package shell is Sookit's native main-window shell: a fixed 250 DIP,
-// full-height branded navigation sidebar and a state-preserving page host.
+// Package shell is Sookit's native main-window shell: a fixed full-height
+// branded navigation sidebar (two thirds of the old 250 DIP width, about
+// 166.67 DIP) and a state-preserving page host.
 // Its chrome follows mygo-music's hidden-title-bar composition: the native
 // buttons stay above the view, the sidebar and a floating glass strip are
 // the drag handles, and page content scrolls under the strip.
@@ -216,6 +217,9 @@ func (h *Host) dispatch(fn func()) {
 }
 
 const (
+	// sidebarWidth is the 250 DIP sidebar reduced by one third: 250 × 2/3.
+	sidebarWidth float32 = 250 * 2 / 3
+
 	// sidebarTopInset + brand height + brand gap = 44 DIP, the same vertical
 	// budget the old standalone title bar took before the navigation begins.
 	sidebarTopInset    float32 = 12
@@ -290,7 +294,7 @@ func (h *Host) sidebar() {
 		}
 	}
 	ui.Column().Style(
-		s.Width(250), s.Height(s.Fill), s.NoShrink(true),
+		s.Width(sidebarWidth), s.Height(s.Fill), s.NoShrink(true),
 		// The sidebar is always opaque; in the light palette Surface is the
 		// requested #FFFFFF (dark appearance keeps its #181E21 Surface).
 		s.Background(s.Palette.Surface),

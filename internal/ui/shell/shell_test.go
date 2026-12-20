@@ -58,8 +58,8 @@ func TestSidebarBrandAndFloatingTitleBar(t *testing.T) {
 	if !ok {
 		t.Fatalf("sidebar Sookit wordmark not found; texts=%q", tt.Texts())
 	}
-	if logo.X < 15.5 || logo.X+logo.W > 250 {
-		t.Fatalf("logo rect = %v, want inside the 250 DIP sidebar with a 16 DIP leading inset", logo)
+	if logo.X < 15.5 || logo.X+logo.W > sidebarWidth {
+		t.Fatalf("logo rect = %v, want inside the sidebar with a 16 DIP leading inset", logo)
 	}
 	if title.X < logo.X+logo.W+4 {
 		t.Fatalf("wordmark X = %.2f, logo right = %.2f: expected clear spacing", title.X, logo.X+logo.W)
@@ -67,17 +67,17 @@ func TestSidebarBrandAndFloatingTitleBar(t *testing.T) {
 	if logo.Y < 11.5 || logo.Y+logo.H > 36.5 {
 		t.Fatalf("logo Y range = %.2f..%.2f, want in the top brand row of the full-height sidebar", logo.Y, logo.Y+logo.H)
 	}
-	// The floating drag strip is only over the main pane (x >= 250), lays
+	// The floating drag strip is only over the main pane (x >= sidebarWidth), lays
 	// over the page rather than pushing it down, and leaves the page heading
 	// below it plus the normal 20 DIP page padding.
 	edge, ok := tt.Find("窗口顶部拖动区")
 	if !ok {
 		t.Fatalf("floating top drag strip not found; texts=%q", tt.Texts())
 	}
-	if edge.X < 250-0.01 {
-		t.Errorf("drag strip X = %.2f, want inside the main pane (>= 250)", edge.X)
+	if edge.X < sidebarWidth-0.01 {
+		t.Errorf("drag strip X = %.2f, want inside the main pane (>= %.2f)", edge.X, sidebarWidth)
 	}
-	if edge.W < 1000-250-1 {
+	if edge.W < 1000-sidebarWidth-1 {
 		t.Errorf("drag strip width = %.2f, want full main-pane width", edge.W)
 	}
 	if edge.Y < -0.01 || edge.Y+edge.H < 45.99 || edge.Y+edge.H > 46.01 {
@@ -90,8 +90,8 @@ func TestSidebarBrandAndFloatingTitleBar(t *testing.T) {
 	if heading.Y < 46+20-0.01 {
 		t.Errorf("page heading Y = %.2f, want below the 46 DIP drag strip plus 20 DIP page padding", heading.Y)
 	}
-	if heading.X < 250 {
-		t.Errorf("main content starts at x=%.2f, want >= 250 (sidebar width)", heading.X)
+	if heading.X < sidebarWidth {
+		t.Errorf("main content starts at x=%.2f, want >= %.2f (sidebar width)", heading.X, sidebarWidth)
 	}
 	for _, text := range tt.Texts() {
 		if strings.Contains(text, "音视频工具箱") {
@@ -131,7 +131,7 @@ func TestSidebarWhiteMainVibrancyAndFallback(t *testing.T) {
 	}
 	// Without material: opaque #F3F3F3 page fallback on both the main pane
 	// and the top strip; the opaque sidebar remains #FFFFFF.
-	requirePixel("fallback", "sidebar", 220, 420, 255, 255, 255, 255)
+	requirePixel("fallback", "sidebar", 150, 420, 255, 255, 255, 255)
 	requirePixel("fallback", "main", 900, 600, 243, 243, 243, 255)
 	requirePixel("fallback", "top strip", 900, 20, 243, 243, 243, 255)
 
@@ -140,7 +140,7 @@ func TestSidebarWhiteMainVibrancyAndFallback(t *testing.T) {
 	// The top strip must not have its own tinted background/bar.
 	tt.SetVibrancy(true)
 	img = tt.Image()
-	requirePixel("vibrancy", "sidebar", 220, 420, 255, 255, 255, 255)
+	requirePixel("vibrancy", "sidebar", 150, 420, 255, 255, 255, 255)
 	requirePixel("vibrancy", "main", 900, 600, 0, 0, 0, 0)
 	requirePixel("vibrancy", "top strip", 900, 20, 0, 0, 0, 0)
 
@@ -154,7 +154,7 @@ func TestSidebarWhiteMainVibrancyAndFallback(t *testing.T) {
 	// is unavailable: sidebar #181E21 and page/top-strip fallback #0F1315.
 	tt.SetDark(true)
 	img = tt.Image()
-	requirePixel("dark fallback", "sidebar", 220, 420, 24, 30, 33, 255)
+	requirePixel("dark fallback", "sidebar", 150, 420, 24, 30, 33, 255)
 	requirePixel("dark fallback", "main", 900, 600, 15, 19, 21, 255)
 	requirePixel("dark fallback", "top strip", 900, 20, 15, 19, 21, 255)
 	cleanShellTester(t, tt)
@@ -349,8 +349,8 @@ func TestHostPinnedNavigationBadgeAndLayout(t *testing.T) {
 	if !ok {
 		t.Fatal("page heading not found")
 	}
-	if mainRect.X < 250 {
-		t.Errorf("main content starts at x=%v, want >= 250 (sidebar width)", mainRect.X)
+	if mainRect.X < sidebarWidth {
+		t.Errorf("main content starts at x=%v, want >= %.2f (sidebar width)", mainRect.X, sidebarWidth)
 	}
 	if err := tt.Click("任务队列"); err != nil {
 		t.Fatal(err)
