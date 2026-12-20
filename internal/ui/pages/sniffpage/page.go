@@ -492,19 +492,24 @@ func (p *Page) optionCard(cell optionCell) {
 	selected := func() bool {
 		return p.selKind.Get() == cell.Kind && p.selIndex.Get() == cell.Index
 	}
+	// Keep the border width and title-row height constant across selection
+	// states. MyGo draws borders inside the element, so switching 1px -> 2px
+	// changed the card's outer width/height on every click; the badge also
+	// made a selected row taller than an unselected one. Selection is shown
+	// with color/background and the badge only, never by changing geometry.
 	ui.Column().Style(
 		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(10, 12), s.Gap(3), s.Radius(10),
 		s.Cursor(s.CursorPointer), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Background(s.Palette.Surface),
 		s.Dynamic(func() s.Attr {
 			if selected() {
-				return s.Of(s.BorderWidth(2), s.BorderColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(0.10)))
+				return s.Of(s.BorderColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(0.10)))
 			}
-			return s.Of(s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface))
+			return s.Of(s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface))
 		}),
 	).Key("opt-" + opt.ID).Label(opt.Title + " · " + opt.Subtitle).
 		OnClick(func() { p.selectOption(cell.Kind, cell.Index) }).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(22), s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Text(opt.Title).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1)).
 				Tooltip(opt.Title)
 			ui.Show(selected, func() { kit.Badge("已选") })

@@ -1273,6 +1273,87 @@ func TestDefaultViewThreeColumnsFillRow(t *testing.T) {
 	}
 }
 
+func TestOptionCardsKeepGeometryWhenSelectionChanges(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	// Three video and three audio cards with long HLS specs like the real
+	// X/live formats: selecting a card must not change any card's box.
+	p.info.Set(&sniff.Info{Title: "测试视频", Channel: "测试频道", Duration: 3725, ID: "abc123DEF45"})
+	p.videoRows.Set(buildOptionRows(sniff.OptionKindVideo, []sniff.ViewOption{
+		{ID: "v1", Kind: sniff.OptionKindVideo, Title: "1280p", Subtitle: "avc1+音频 · mp4", Spec: "hls-1131+hls-audio-128000-Audio"},
+		{ID: "v2", Kind: sniff.OptionKindVideo, Title: "852p", Subtitle: "avc1+音频 · mp4", Spec: "hls-561+hls-audio-128000-Audio"},
+		{ID: "v3", Kind: sniff.OptionKindVideo, Title: "568p", Subtitle: "avc1+音频 · mp4", Spec: "hls-285+hls-audio-128000-Audio"},
+	}))
+	p.audioRows.Set(buildOptionRows(sniff.OptionKindAudio, []sniff.ViewOption{
+		{ID: "a1", Kind: sniff.OptionKindAudio, Title: "128kbps", Subtitle: "mp4", Spec: "hls-audio-128000-Audio"},
+		{ID: "a2", Kind: sniff.OptionKindAudio, Title: "64kbps", Subtitle: "mp4", Spec: "hls-audio-64000-Audio"},
+		{ID: "a3", Kind: sniff.OptionKindAudio, Title: "32kbps", Subtitle: "mp4", Spec: "hls-audio-32000-Audio"},
+	}))
+	p.selKind.Set(sniff.OptionKindVideo)
+	p.selIndex.Set(0)
+	tt := ui.NewTester(p.View, 880, 820)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	tt.Frame()
+	// Card containers carry the Label "Title · Subtitle"; titles alone are
+	// the click targets found by Tester.Click.
+	cardLabels := []string{
+		"1280p · avc1+音频 · mp4", "852p · avc1+音频 · mp4", "568p · avc1+音频 · mp4",
+		"128kbps · mp4", "64kbps · mp4", "32kbps · mp4",
+	}
+	baseline := make(map[string]ui.Rect, len(cardLabels))
+	for _, label := range cardLabels {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("card %q not found; texts=%q", label, tt.Texts())
+		}
+		if r.W <= 0 || r.H <= 0 {
+			t.Fatalf("card %q has invalid size %+v", label, r)
+		}
+		baseline[label] = r
+	}
+	// Before the fix, the selected card's dynamic 2px border made it 2 DIP
+	// wider and taller, shifting the neighbouring cards; the appearing badge
+	// also made rows with a selected card taller.
+	steps := []struct {
+		click  string
+		kind   string
+		index  int
+		reason string
+	}{
+		{"852p", sniff.OptionKindVideo, 1, "select a sibling in the same row"},
+		{"852p", sniff.OptionKindVideo, 1, "click the already selected card again"},
+		{"64kbps", sniff.OptionKindAudio, 1, "select a card in the audio row"},
+		{"32kbps", sniff.OptionKindAudio, 2, "select another audio card"},
+		{"1280p", sniff.OptionKindVideo, 0, "return to the first video card"},
+	}
+	for _, step := range steps {
+		if err := tt.Click(step.click); err != nil {
+			t.Fatalf("click %s: %v", step.click, err)
+		}
+		tt.Frame()
+		tt.Frame()
+		if p.selKind.Peek() != step.kind || p.selIndex.Peek() != step.index {
+			t.Fatalf("%s: selection = (%q,%d), want (%q,%d)", step.reason, p.selKind.Peek(), p.selIndex.Peek(), step.kind, step.index)
+		}
+		for _, label := range cardLabels {
+			r, ok := tt.Find(label)
+			if !ok {
+				t.Fatalf("%s: card %q disappeared; texts=%q", step.reason, label, tt.Texts())
+			}
+			if want := baseline[label]; r != want {
+				t.Errorf("%s: card %q moved/resized: got %+v, want %+v", step.reason, label, r, want)
+			}
+		}
+	}
+	if got := countExact(tt.Texts(), "已选"); got != 1 {
+		t.Fatalf("selected badge count = %d, want exactly 1", got)
+	}
+	if u := tt.Untracked(); len(u) != 0 {
+		t.Fatalf("untracked reads: %v", u)
+	}
+}
+
 func TestDarkThemeRenders(t *testing.T) {
 	env := newTestEnv(t)
 	p := env.page
