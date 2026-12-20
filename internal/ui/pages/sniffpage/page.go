@@ -31,7 +31,8 @@ const (
 	defaultSniffTimeout = 60 * time.Second
 	maxLogLines         = 400
 
-	tableHeaderHeight float32 = 40
+	// Header started at 40 DIP; a follow-up asked to shrink the "选择/ID/..." header row by a quarter, leaving 40*3/4 = 30 DIP.
+	tableHeaderHeight float32 = 40 * 3.0 / 4.0
 	// Rows started at 44 DIP; a follow-up asked for the vertical row pitch
 	// (and therefore the space above/below each row's cells) to shrink by a
 	// third, leaving 44*2/3 = 29.33 DIP while the text and checkbox still fit.

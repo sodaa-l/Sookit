@@ -123,9 +123,24 @@ func TestTableStickyHeaderZebraAndFill(t *testing.T) {
 	if !ok {
 		t.Fatalf("ID header not found; texts=%q", tt.Texts())
 	}
-	headerPixel := img.RGBAAt(int(headerID.X+headerID.W-4), int(headerID.Y+headerID.H/2))
+	headerProbeX := int(headerID.X + headerID.W - 4)
+	headerProbeY := int(headerID.Y + headerID.H/2)
+	headerPixel := img.RGBAAt(headerProbeX, headerProbeY)
 	if headerPixel == white {
 		t.Fatalf("header band is plain white, expected an accent-tinted fill: %v", headerPixel)
+	}
+	// Header height: the tinted band was 40 DIP and must now be 40*3/4=30
+	// DIP after the follow-up. Scan a blank column inside the band (near the
+	// right of the ID header cell, away from rounded corners and glyphs).
+	top, bottom := headerProbeY, headerProbeY
+	for top > 0 && img.RGBAAt(headerProbeX, top-1) != white {
+		top--
+	}
+	for bottom+1 < 820 && img.RGBAAt(headerProbeX, bottom+1) != white {
+		bottom++
+	}
+	if got := float32(bottom - top + 1); math.Abs(float64(got-tableHeaderHeight)) > 1.0 {
+		t.Fatalf("header band painted height=%.2f DIP, want %.2f (three quarters of the original 40 DIP)", got, tableHeaderHeight)
 	}
 	formats := p.tableFormats.Peek()
 	if len(formats) < 3 {
