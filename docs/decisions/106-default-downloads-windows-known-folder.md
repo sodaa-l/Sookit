@@ -27,5 +27,5 @@
 - `internal/paths/downloads_windows_test.go TestDownloadsDirUsesWindowsKnownFolder`：直接调用 `windows.KnownFolderPath(FOLDERID_Downloads,0)` 取独立期望值，断言 `DownloadsDir()` 返回同一 Clean 路径；若该 KnownFolder 与 home/Downloads 不同（本机 D:\Downloads ≠ C:\Users\ZIJIAN\Downloads），断言结果不是 legacy home join。
 - `internal/app/downloads_windows_test.go TestAppDownloadsDirMatchesWindowsKnownFolder`：`(&App{}).DownloadsDir()==paths.DownloadsDir()` 且是绝对路径。
 - `internal/queue/downloads_windows_test.go TestDefaultDownloadsDirMatchesWindowsKnownFolder`：queue.defaultDownloadsDir()==paths.DownloadsDir()。
-- 定向 `CGO_ENABLED=0 go test ./internal/paths ./internal/app ./internal/queue -count=1` 全部 ok；全量无 CGO 测试与 vet 结果见 progress/提交。已有页面测试使用临时 DownloadsDir 或 app override，路径优先级未变，全部通过。
+- 定向 `CGO_ENABLED=0 go test ./internal/paths ./internal/app ./internal/queue -count=1` 全部 ok；全量 `CGO_ENABLED=0 go test -count=1 ./...` 首轮因高负载导致 internal/download 与 internal/proc 的两个进程树取消时序测试超时（与路径无关），单独复测分别 1.85s/1.33s 通过，随后全量复跑 24 个包全部 ok；`CGO_ENABLED=0 go vet ./...`、`go tool mygo vet ./...` 通过。已有页面测试使用临时 DownloadsDir 或 app override，路径优先级未变，全部通过。
 

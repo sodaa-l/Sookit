@@ -151,7 +151,7 @@
 - 用户提醒本机 Downloads 不在 C 盘。实测 Shell KnownFolder Downloads=D:\Downloads（注册表 User Shell Folders/Shell Folders 同步），C:\Users\ZIJIAN\Downloads 仍存在但只是残留目录；旧 DownloadsDir 用 os.UserHomeDir()+Downloads 会静默保存到错误位置，确认为 bug。
 - 新增 internal/paths/downloads_windows.go：DownloadsDir() 调 golang.org/x/sys/windows.KnownFolderPath(windows.FOLDERID_Downloads,0)，清路径返回；仅 API 出错才回退 fallbackDownloadsDir()（downloads.go）；downloads_other.go 非 Windows fallback。go.mod x/sys v0.50.0 变为直接依赖（纯 Go，无 cgo）。
 - 统一调用：App.DownloadsDir()→paths.DownloadsDir()；queue.defaultDownloadsDir()→paths.DownloadsDir()；sniff resolveOutDir app==nil 回退→paths.DownloadsDir()；gif defaultOutDir app==nil 回退→paths.DownloadsDir()。保存目录输入/app override/任务 out_dir/queue 测试临时 DownloadsDir 优先级均不变。本机默认定位到 D:\Downloads。
-- 新增测试 paths/downloads_windows_test.go（与 Windows KnownFolderPath 独立对比、重定向时排除 legacy）、app/downloads_windows_test.go、queue/downloads_windows_test.go；定向 paths/app/queue 测试通过；全量测试/vet 见提交。新增 docs/decisions/106-default-downloads-windows-known-folder.md，DEVELOPMENT 索引更新；未构建发布包（源码重启生效，旧 dist 不含修复）。
+- 新增测试 paths/downloads_windows_test.go（与 Windows KnownFolderPath 独立对比、重定向时排除 legacy）、app/downloads_windows_test.go、queue/downloads_windows_test.go；定向 paths/app/queue 测试通过。全量 CGO_ENABLED=0 go test -count=1 ./... 首轮在重负载下 internal/download TestContextCancellationKillsProcessTree（11.36s>10s）与 internal/proc TestCaptureBytesContextCancelsProcessTree（9.3s）超时，均非路径相关；单独复测两项分别 1.85s/1.33s 通过，随后全量复跑 24 包全部 ok；CGO_ENABLED=0 go vet ./...、go tool mygo vet ./... 通过。新增 docs/decisions/106-default-downloads-windows-known-folder.md，DEVELOPMENT 索引更新；未构建发布包（源码重启生效，旧 dist 不含修复）。
 
 ## 最终交付
 
