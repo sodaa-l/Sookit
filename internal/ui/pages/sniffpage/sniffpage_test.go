@@ -120,6 +120,26 @@ func waitFor(t *testing.T, tt *ui.Tester, what string, cond func() bool) {
 	}
 }
 
+// waitTestChannel waits for a callback channel while still pumping the UI
+// context. Cover fallbacks start from a c.Post callback; blocking on a select
+// without tt.Frame would leave that callback queued indefinitely.
+func waitTestChannel(t *testing.T, tt *ui.Tester, ch <-chan struct{}, failure string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		tt.Frame()
+		select {
+		case <-ch:
+			return
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(failure)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func settle(tt *ui.Tester) {
 	tt.Frame()
 	runtime.Gosched()
