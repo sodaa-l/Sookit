@@ -1124,6 +1124,22 @@ func TestSniffLayoutIsVerticalWithBottomActionBar(t *testing.T) {
 	if title.Y+title.H > tabs.Y {
 		t.Fatalf("info card must be above the media panel: title=%+v tabs=%+v", title, tabs)
 	}
+	// The info area and the formats panel share one continuous white surface:
+	// scan a blank column at the right inside edge from the cover top to the
+	// tabs row. Before the merge the 16 DIP gap showed the page background here;
+	// any leftover border or radius seam would also break the surface-colour run.
+	// This page-level Tester has no shell/kit theme installed, so its light
+	// surface is MyGo's default #F4F4F5 (the real app's kit theme is #FFFFFF).
+	// Stop at the top of the content panel's controls: its top padding is 12
+	// DIP below the cover bottom + 12 DIP info padding, so everything before
+	// that is blank surface. The former gap sat right in this range.
+	img := tt.Image()
+	scanEnd := int(cover.Y+cover.H+24) - 1
+	for y := int(math.Ceil(float64(cover.Y))); y <= scanEnd; y++ {
+		if c := img.RGBAAt(834, y); c.R != 244 || c.G != 244 || c.B != 245 || c.A != 255 {
+			t.Fatalf("gap in shared media surface at (834,%d) = rgba(%d,%d,%d,%d), want opaque #F4F4F5", y, c.R, c.G, c.B, c.A)
+		}
+	}
 	formatHeading, ok := tt.Find("视频画质")
 	if !ok {
 		t.Fatalf("format heading not found; texts=%q", tt.Texts())

@@ -228,18 +228,32 @@ func New(a *app.App) *Page {
 
 // View builds the page. It is called once by the shell and kept mounted.
 //
-// Layout (top to bottom, matching the reference): page header, URL bar,
-// full-width video info card, full-width media/subtitle panel that takes the
-// remaining height and scrolls internally, then a fixed bottom bar with the
-// save directory and the primary download action.
+// Layout (top to bottom, matching the reference): page header, URL bar, one
+// full-width white media surface (video info area joined to the media/subtitle
+// panel, which takes the remaining height and scrolls internally), then a
+// fixed bottom bar with the save directory and the primary download action.
 func (p *Page) View() {
 	ui.Column().Style(kit.PageStyle).Children(func() {
 		p.headerView()
 		p.urlBarView()
-		p.infoCardView()
-		p.contentPanelView()
+		p.mediaSurfaceView()
 		p.bottomBarView()
 		p.confirmDialog()
+	})
+}
+
+// mediaSurfaceView is the shared white card behind the info block and the
+// formats/subtitles panel. Neither inner block paints its own background,
+// border or rounded corners, so their white areas are continuous instead of
+// being two cards separated by the page background.
+func (p *Page) mediaSurfaceView() {
+	ui.Column().Style(
+		s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(0), s.Radius(14),
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Overflow(s.Clip),
+	).Children(func() {
+		p.infoCardView()
+		p.contentPanelView()
 	})
 }
 
@@ -338,8 +352,7 @@ func (p *Page) urlBarView() {
 
 func (p *Page) infoCardView() {
 	ui.Column().Style(
-		s.Width(s.Fill), s.Padding(12, 14), s.Gap(10), s.Radius(14), s.NoShrink(true),
-		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Width(s.Fill), s.Padding(12, 14), s.Gap(10), s.NoShrink(true),
 	).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Center)).Children(func() {
 			// Cover stays on the left of the info card; the title, metadata and
@@ -412,8 +425,7 @@ func (p *Page) outDirHint() string {
 
 func (p *Page) contentPanelView() {
 	ui.Column().Style(
-		s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Padding(12, 14), s.Gap(10), s.Radius(14),
-		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Padding(12, 14), s.Gap(10),
 	).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			ui.Segmented(p.contentTab, "音视频", "字幕").Label("内容").Key("sniff-tabs")

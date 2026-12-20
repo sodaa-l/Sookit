@@ -114,6 +114,12 @@
 - 测试：新增 internal/ui/shell/sidebar_style_test.go 的 TestSidebarItemLookAndHoverTransition（1000×700 Tester 像素断言）：34 DIP 高；Alpha 选中且点击聚焦后 SurfacePressed 精确 rgba(220,237,232,255)，文字暗色像素/薄荷图标像素仍在；选中行悬停 200ms 不变色；Beta 未选中悬停 16ms 与 56ms 为中间色、150ms 后到 SurfaceHover rgba(239,246,244,255)；SetWindowActive(false) 选中背景变 rgba(221,221,225,255)，重新激活恢复；ApplyAccent(DodgeBlue) 后选中背景 rgba(210,236,255,255)、图标 #0098ff 像素仍在，失焦同样变中性灰。
 - 全量 `CGO_ENABLED=0 go test -count=1 ./...`（24 个包）、`CGO_ENABLED=0 go vet ./...`、`go tool mygo vet ./...` 通过。未构建发布包，dist 仍为之前的 .13；源码版本未递增（仍 .13）。新增 docs/decisions/100-sidebar-200-and-item-states.md，更新 DEVELOPMENT 的侧栏架构/索引；DELIVERY 保留 .13 历史实测不改。
 
+## 交付后追加（2026-12-20 23:53，决策 101）
+
+- 用户截图中嗅探页上方封面信息卡和下方格式/字幕面板之间隔着页面背景，要求“将这两个卡片的白色区域连一起”。
+- sniffpage：新增 `mediaSurfaceView()` 外卡（Grow1、WidthFill、MinHeight0、Gap0、Radius14、Background Surface、1px Border、Overflow Clip），把 `infoCardView` 与 `contentPanelView` 包在同一白色圆角表面内；两内层移除各自的 Background/Border/Radius，保留 Padding 12/14、Gap 10、Grow/NoShrink；中间无分隔线；URL 卡/底栏与页面间距 16 不变，底栏仍独立圆角12。页面 Key、控件、顺序、滚动、封面与空态内容均未改。
+- 验证：扩展 TestSniffLayoutIsVerticalWithBottomActionBar，用 Tester.Image 扫描 x=834 从封面顶到内容控件顶之前（scanEnd=cover.Y+cover.H+24-1），要求连续为当前测试主题 Surface（默认 MyGo 浅色 #F4F4F5, rgba244,244,245,255；真实 kit 主题为 #FFFFFF），覆盖原 16 DIP 缝隙区间；嗅探页全量测试通过。未构建发布包，版本保持 .13。新增 docs/decisions/101-sniff-shared-white-surface.md，DEVELOPMENT 索引 86 标注表面合并并新增 101。
+
 ## 最终交付
 
 - 便携目录：dist/Sookit-261220.13-windows-amd64/；zip：dist/Sookit-261220.13-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.13.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.13-amd64.exe）；元数据：dist/build-info.txt。
