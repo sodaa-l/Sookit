@@ -1,0 +1,37 @@
+# Sookit MyGo 重构进度（docs/progress.md）
+
+> 最终更新：2026-12-20 16:24 (Asia/Singapore)。
+
+## 阶段状态
+
+| 阶段 | 状态 | 摘要 |
+|---|---|---|
+| Phase 0 环境与基线 | 已完成 | Go 1.27.5 windows/amd64、MyGo v1.0.0-beta.14 native 模板（go tool 锁定，无 Bun）；旧仓 D:/VideoToolBox 严格只读、基线 commit 474b574；mygo-automation 在 Windows AF_UNIX 实测可用；图标/托盘/扩展/GPL 许可均沿用原仓 |
+| Phase 1 规格冻结 | 已完成 | old-repo-spec.md、migration-spec.md、mygo-ui-cheatsheet.md、mygo-capabilities.md、decisions.md、progress.md |
+| Phase 2 纯 Go 核心 | 已完成 | CGO_ENABLED=0 go test ./... 全部包通过（最终构建脚本内记录）；无 ui.WebView、无 cgo、无注入自动化/updater |
+| Phase 3 UI Shell 与 8 页 | 已完成 | kit/shell + sniff/monitor/gif/toolspages(烧录/覆盖/提取)/queue/settings 全部真实接入；逐页截图自检+用户反馈迭代：原版图标、MyGo 原生控件现代化视觉、无每页日志、一体化自定义标题栏 |
+| Phase 4 E2E 与视觉 | 已完成（含诚实未覆盖项） | Lead 真实本地直链嗅探/下载、字幕烧录、隐藏自动化、主题/标题栏/Release 烟测；独立 QA 8/0 通过（docs/qa-e2e-report.md）；QA/Lead 截屏与深色/主题色验证 |
+| Phase 5 审计与 Release | 已完成 | 独立 Auditor Round1 2 高/12 中/8 低；Round2 确认原问题已修并发现 2 残余中危 R2-1/R2-2 与低危 R2-3/4/5/6/7；R2-1（挂载前 Host.Post 改 pendingPost 队列，bind 后 Context.Post）与 R2-2（quitApp 清理后台 goroutine、只置状态在 UI 线程）及 R2-3/4/7 已修复并加测试；Round3 聚焦复核；build-release.ps1 产出 dist/便携目录/zip/NSIS；CI、LICENSE、THIRD_PARTY_NOTICES、DELIVERY、MANUAL_FOLLOWUPS 完成 |
+
+## 已完成模块（全部 CGO_ENABLED=0 测试通过）
+
+- internal/paths, config, proc, autostart, applog, app：路径/配置兼容/原子写/进程树/中止/提交日志；配置尾随 JSON fail-closed、下载配置锁内读取、proc CaptureBytesContext 取消、日志 Close 后只读内存。
+- internal/media（burn/replace/extract/frame；真实 ffmpeg 测试）、sniff（90.2% 覆盖，YouTube 元数据回退 ctx+上限）、subtitle（86.9%）、gifconv（25 项测试约 26s，真实 0.8s 素材及 QA 真实 4s 素材转换；分析帧支持 ctx 取消杀进程）、queue（真实 PowerShell 进程树/暂停/取消；严格工作区 ULID/taskID 校验）、browser（51 项测试，94 旧向量差分，命名管道仅当前用户+SYSTEM DACL，Native host/诊断/修复）、update（44 测试，下载校验/zip-slip）、download（参数序列/进度/产物/取消）。
+- internal/ui/kit + shell：自定义调色板/字体/圆角/微阴影；一体化 TitleBarHidden 自绘 44px 顶栏 + 原生按钮占位 + DragWindow；Host.Post；亮暗主题原生外观同步。
+- internal/ui/pages：sniffpage 16 测试；toolspages 三页；queuepage 测试（含新增 coverDir 回归）；settingspage 27 测试（含探测超时/刷新恢复）；monitorpage 17 测试；gifpage 17 测试。
+- 根包：main/desktop/desktop_browser/pages + main_test.go；Release 探针验证单实例、自动 manifest、IPC、关闭无死锁。
+- 文档：README、DELIVERY、MANUAL_FOLLOWUPS、audit-report、audit-fixes、audit-report-round2（审计员生成）、qa-e2e-report、decisions、research/*。
+
+## 团队
+
+- Lead：架构/契约/共享包、app/desktop/main/pages/主题与标题栏、审计修复、QA 独立任务、发布脚本/CI/许可证/交付文档、最终构建与烟测。
+- 子智能体：scout-old（旧仓规格）、scout-mygo/scout-mygo2（MyGo 能力/速查）、core-media/sniff/subtitle/browser/queue/update/download/gif（领域包）、ui-shell、sniffpage/toolspage/queuepage/settingspage/monitorpage/gifpage（页面）、auditor（独立两轮只读审计）、qa-e2e（独立隐藏窗口真实 E2E）。
+
+## 最终交付
+
+- 便携目录：dist/Sookit-0.1.0-windows-amd64/；zip：dist/Sookit-0.1.0-windows-amd64.zip；未签名安装器副本：dist/sookit-setup-0.1.0-amd64.exe；元数据：dist/build-info.txt。
+- 分支 feat/mygo-native-rewrite 本地提交；无 remote、未 push、未对外发布。旧仓未改，真实用户数据未触碰（全部测试使用 .tmp 隔离目录）。
+
+## 已知限制/人工后续
+
+见 docs/DELIVERY.md 第 7 节与 docs/MANUAL_FOLLOWUPS.md：无签名更新降级（仅检查/打开 Release）、Chrome 商店/代码签名/更新密钥、公网 YouTube/X 反爬限制、托盘/通知/自动关机差异、浏览器直推三动作未接入、NVENC 未实测、无 -race 环境、NSIS 安装器未在系统实际安装等。

@@ -1,8 +1,19 @@
 {
   "name": "Sookit",
-  "identifier": "com.example.sookit",
+  "identifier": "com.sookit.desktop",
   "version": "0.1.0",
+  "copyright": "GPL-3.0-or-later · Sookit contributors",
+  "publisher": "Sookit",
+  "license": "GPL-3.0-or-later",
   "out": "build",
-  "ios": { "minimumSystemVersion": "17.0" },
-  "android": { "minSdk": 26 }
+  "resources": [
+    "browser-extension",
+    "packaging/sookit-native-host.exe"
+  ],
+  "ios": {
+    "minimumSystemVersion": "17.0"
+  },
+  "android": {
+    "minSdk": 26
+  }
 }

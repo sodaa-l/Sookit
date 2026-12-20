@@ -1,0 +1,124 @@
+// Package app holds the process-wide services shared by the native UI pages:
+// the configuration store, the rotating application log, the background task
+// queue and hooks into the desktop shell (tray, notifications, windows).
+//
+// Nothing in this package imports a UI package, so every service can be
+// exercised headlessly with temporary data directories.
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"sync"
+
+	"sookit/internal/applog"
+	"sookit/internal/config"
+	"sookit/internal/paths"
+	"sookit/internal/queue"
+	"sookit/internal/sniff"
+)
+
+// Hooks are the desktop-shell callbacks pages use. The root main package
+// installs them before the window view runs; tests may leave them nil.
+type Hooks struct {
+	// Notify shows a system notification (already gated by user settings).
+	Notify     func(title, body string, onClick func())
+	OpenURL    func(url string) error
+	OpenFolder func(path string) error
+	ShowWindow func()
+	Quit       func()
+	// SetThemeSource forwards the saved appearance ("light", "dark", or
+	// "system") to the desktop shell's native chrome. Nil in headless tests.
+	SetThemeSource func(source string)
+}
+
+// App is the process-wide service container.
+type App struct {
+	Version   string
+	Root      string
+	DataDir   string
+	CoverDir  string
+	Cfg       *config.Store
+	Log       *applog.Logger
+	Queue     *queue.Manager
+	SniffOpts sniff.Options
+
+	Hooks Hooks
+
+	closeOnce sync.Once
+}
+
+// New opens the legacy data locations (or the VIDEOTOOLBOX_* overrides),
+// rotates logs, loads the task queue and returns the services.
+func New(version string) (*App, error) {
+	a := &App{Version: version, Root: paths.AppRoot(), DataDir: paths.DataDir(), CoverDir: paths.CoverDir()}
+	_ = paths.EnsureDataDirs()
+	a.Log = applog.New(paths.LogFile())
+	a.Cfg = config.New(a.DataDir)
+	dl := a.DownloadsDir()
+	a.Queue = queue.NewManager(queue.Options{
+		MaxConcurrent:        queue.DefaultMaxConcurrent,
+		CompletedFile:        paths.CompletedTasksFile(),
+		ActiveWorkspacesFile: paths.ActiveWorkspacesFile(),
+		CoverDir:             paths.CoverDir(),
+		DownloadsDir:         dl,
+	})
+	a.Log.Infof("[app] Sookit %s 启动，数据目录 %s", version, a.DataDir)
+	return a, nil
+}
+
+// DownloadsDir is the user's Downloads folder used as final fallback when a
+// task's output directory is not writable.
+func (a *App) DownloadsDir() string {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, "Downloads")
+	}
+	return paths.AppRoot()
+}
+
+// Close stops the queue (killing running process trees) and flushes logs.
+func (a *App) Close() {
+	a.closeOnce.Do(func() {
+		if a.Queue != nil {
+			_ = a.Queue.Close()
+		}
+		if a.Log != nil {
+			a.Log.Infof("[app] Sookit 退出")
+			a.Log.Close()
+		}
+	})
+}
+
+// ToolStatus reports how yt-dlp will be invoked with the current config.
+func (a *App) ToolStatus() sniff.Status {
+	opts := a.SniffOpts
+	return sniff.YTDLPStatus(&opts)
+}
+
+// Notify forwards to the shell notification hook when installed.
+func (a *App) Notify(title, body string, onClick func()) {
+	if a.Hooks.Notify != nil {
+		a.Hooks.Notify(title, body, onClick)
+	}
+}
+
+// OpenURL opens an external URL through the shell hook.
+func (a *App) OpenURL(url string) {
+	if a.Hooks.OpenURL != nil {
+		_ = a.Hooks.OpenURL(url)
+	}
+}
+
+// OpenFolder reveals a folder (or a file's parent folder) through the shell hook.
+func (a *App) OpenFolder(path string) {
+	if a.Hooks.OpenFolder != nil {
+		_ = a.Hooks.OpenFolder(path)
+	}
+}
+
+// ShowMain brings the main window back from the tray.
+func (a *App) ShowMain() {
+	if a.Hooks.ShowWindow != nil {
+		a.Hooks.ShowWindow()
+	}
+}

@@ -1,0 +1,88 @@
+name: ci
+
+on:
+  push:
+    branches: [main, feat/mygo-native-rewrite]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CGO_ENABLED: "0"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go (version from go.mod)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Show toolchain
+        run: go version
+
+      - name: Pure Go tests (CGO disabled)
+        run: go test -count=1 ./...
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: MyGo vet
+        run: go tool mygo vet ./...
+
+      - name: Verify no cgo, WebView or default automation import
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $files = Get-ChildItem -Recurse -Filter *.go -File | Where-Object { -not $_.FullName.Contains('\.tmp\') -and $_.Name -ne 'automation_e2e.go' }
+          $bad = $files | Select-String -Pattern 'import "C"|#cgo|ui\.WebView|plugins/(automation|inspector|updater)' -ErrorAction SilentlyContinue
+          if ($bad) {
+            $bad | ForEach-Object { Write-Host $_.ToString() }
+            throw "Forbidden dependency marker found"
+          }
+          Write-Host "Dependency marker check passed"
+
+      - name: Check license and notices files
+        shell: pwsh
+        run: |
+          $required = @("LICENSE", "README.md", "THIRD_PARTY_NOTICES/README.md", "THIRD_PARTY_NOTICES/github.com-egoist-mygo/LICENSE", "docs/DELIVERY.md", "docs/MANUAL_FOLLOWUPS.md")
+          foreach ($f in $required) { if (-not (Test-Path -LiteralPath $f)) { throw "Missing required file: $f" } }
+
+      - name: Build native browser host (Go, no cgo)
+        run: go build -trimpath -ldflags "-s -w" -o packaging/sookit-native-host.exe ./internal/browser/nativehost
+
+      - name: Build MyGo Windows release (unsigned CI artifact, no installer)
+        run: go tool mygo build -skip-installer
+
+      - name: Inspect release binaries and embedded modules
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Get-ChildItem -LiteralPath build/windows-amd64 | Select-Object Name, Length
+          $info = go version -m build/windows-amd64/Sookit.exe | Out-String
+          $info
+          if ($info -match 'plugins/automation|plugins/inspector|plugins/updater|webview') { throw "Unexpected module in release binary" }
+          if ($info -match 'build\s+-tags|tags=e2e') { throw "Release binary must not be built with e2e tag" }
+          Write-Host "Release binary module check passed"
+
+      - name: Upload Windows release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sookit-windows-amd64-ci
+          path: |
+            build/windows-amd64/Sookit.exe
+            build/windows-amd64/sookit-native-host.exe
+            build/windows-amd64/browser-extension
+            build/windows-amd64/icon.png
+            build/windows-amd64/sookit.ico
+            build/windows-amd64/tray.png
+          if-no-files-found: error
+          retention-days: 7

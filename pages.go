@@ -1,0 +1,32 @@
+package main
+
+import (
+	"sookit/internal/app"
+	"sookit/internal/ui/kit"
+	"sookit/internal/ui/pages/gifpage"
+	"sookit/internal/ui/pages/monitorpage"
+	"sookit/internal/ui/pages/queuepage"
+	"sookit/internal/ui/pages/settingspage"
+	"sookit/internal/ui/pages/sniffpage"
+	"sookit/internal/ui/pages/toolspages"
+	"sookit/internal/ui/shell"
+)
+
+// buildPages mounts every native page once; the shell keeps hidden pages
+// alive so inputs and scroll positions survive navigation.
+func buildPages(a *app.App) []shell.Page {
+	sniffP := sniffpage.New(a)
+	gifP := gifpage.New(a)
+	monitorP := monitorpage.New(a)
+	settingsP := settingspage.New(a)
+	return []shell.Page{
+		{ID: "sniff", Title: "视频嗅探", Icon: kit.Get("sniff"), View: sniffP.View},
+		{ID: "monitor", Title: "直播监控", Icon: kit.Get("monitor"), View: monitorP.View},
+		{ID: "gif", Title: "动图下载", Icon: kit.Get("gif"), View: gifP.View},
+		{ID: "subtitle", Title: "字幕烧录", Icon: kit.Get("subtitle"), View: toolspages.NewBurn(a).View},
+		{ID: "replace", Title: "音频覆盖", Icon: kit.Get("replace"), View: toolspages.NewReplace(a).View},
+		{ID: "extract", Title: "音频提取", Icon: kit.Get("extract"), View: toolspages.NewExtract(a).View},
+		{ID: "queue", Title: "任务队列", Icon: kit.Get("queue"), View: queuepage.New(a).View},
+		{ID: "settings", Title: "设置", Icon: kit.Get("settings"), View: settingsP.View},
+	}
+}

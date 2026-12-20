@@ -1,0 +1,901 @@
+package sniffpage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"sookit/internal/config"
+	"sookit/internal/download"
+	"sookit/internal/queue"
+	"sookit/internal/sniff"
+	"sookit/internal/ui/kit"
+)
+
+// doneContext adapts queue.TaskContext.Done to context.Context without an
+// extra goroutine, so download.DownloadVideo observes the queue cancellation.
+type doneContext struct{ done <-chan struct{} }
+
+func (c doneContext) Deadline() (time.Time, bool) { return time.Time{}, false }
+func (c doneContext) Done() <-chan struct{}       { return c.done }
+func (c doneContext) Err() error {
+	select {
+	case <-c.done:
+		return context.Canceled
+	default:
+		return nil
+	}
+}
+func (c doneContext) Value(any) any { return nil }
+
+func (p *Page) sniffTimeout() time.Duration {
+	if p.SniffTimeout > 0 {
+		return p.SniffTimeout
+	}
+	return defaultSniffTimeout
+}
+
+func sniffErrorText(err error) string {
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "嗅探超时，请检查网络或链接有效（60 秒内未返回视频信息）"
+	}
+	return err.Error()
+}
+
+func (p *Page) callSniff(ctx context.Context, rawURL string) (*sniff.Info, error) {
+	var opts *sniff.Options
+	if p.app != nil {
+		opts = &p.app.SniffOpts
+	}
+	if p.SniffFunc != nil {
+		return p.SniffFunc(ctx, rawURL, opts)
+	}
+	return sniff.Sniff(ctx, rawURL, opts)
+}
+
+// startSniff is the 嗅探 handler. It clears the previous result, starts a new
+// generation, and calls SniffFunc/sniff.Sniff in a goroutine.
+func (p *Page) startSniff() {
+	rawURL := strings.TrimSpace(p.url.Peek())
+	if rawURL == "" {
+		p.setAlert("请先输入视频链接", kit.ToneWarn)
+		p.appendLog("请输入视频链接")
+		return
+	}
+	if p.sniffing.Peek() {
+		return
+	}
+	gen := p.gen.Add(1)
+	ctx, cancel := context.WithTimeout(context.Background(), p.sniffTimeout())
+	p.cancelMu.Lock()
+	if p.cancel != nil {
+		p.cancel()
+	}
+	p.cancel = cancel
+	p.cancelMu.Unlock()
+
+	p.sniffing.Set(true)
+	p.failed.Set(false)
+	p.sniffErr.Set("")
+	p.clearAlert()
+	p.info.Set(nil)
+	p.sniffedURL.Set("")
+	p.viewOpts.Set(sniff.ViewOptions{})
+	p.videoRows.Set(nil)
+	p.audioRows.Set(nil)
+	p.selKind.Set("")
+	p.selIndex.Set(-1)
+	p.tableFormats.Set(nil)
+	p.tableSignals = map[string]*ui.Signal[bool]{}
+	p.tableSel.Set(nil)
+	p.customSpec.Set("")
+	p.resetTracks()
+	p.contentTab.Set(0)
+	p.cover.Set(nil)
+	p.coverLoading.Set(false)
+	p.lastKey, p.lastTaskID = "", ""
+
+	// Like the legacy page, a YouTube id lets us fetch the best thumbnail
+	// before yt-dlp returns.
+	if thumbs := sniff.GetThumbnailsList(rawURL); len(thumbs) > 0 {
+		p.setCoverThumbs(thumbs)
+		p.appendLog(fmt.Sprintf("找到 %d 个封面分辨率", len(thumbs)))
+		p.startCoverLoad(gen, thumbs)
+	} else {
+		p.setCoverThumbs(nil)
+	}
+	p.appendLog("▶ 正在嗅探视频信息...")
+
+	c := ui.Current()
+	go func() {
+		info, err := p.callSniff(ctx, rawURL)
+		c.Post(func() { p.finishSniff(gen, rawURL, info, err) })
+	}()
+}
+
+func (p *Page) finishSniff(gen uint64, rawURL string, info *sniff.Info, err error) {
+	if p.gen.Load() != gen {
+		return
+	}
+	p.sniffing.Set(false)
+	if err != nil {
+		msg := sniffErrorText(err)
+		p.failed.Set(true)
+		p.sniffErr.Set(msg)
+		p.info.Set(nil)
+		p.sniffedURL.Set("")
+		p.setAlert("嗅探失败: "+truncateRunes(msg, 300), kit.ToneError)
+		p.appendLog("嗅探失败: " + msg)
+		p.notify("嗅探失败", rawURL+"\n"+truncateRunes(msg, 200))
+		return
+	}
+	if info == nil {
+		info = &sniff.Info{}
+	}
+	p.failed.Set(false)
+	p.sniffErr.Set("")
+	p.info.Set(info)
+	p.sniffedURL.Set(rawURL)
+	p.buildOptions(info)
+	p.buildTable(info)
+	p.buildTracks(info)
+	count := len(info.Formats)
+	p.appendLog(fmt.Sprintf("嗅探完成，共 %d 个格式", count))
+	if count == 0 {
+		p.setAlert("该视频暂无可用下载格式，但仍可下载封面", kit.ToneWarn)
+	} else {
+		p.clearAlert()
+	}
+	if len(info.Thumbnails) > 0 {
+		p.setCoverThumbs(info.Thumbnails)
+	}
+	if p.cover.Peek() == nil && !p.coverLoading.Peek() && len(p.coverThumbs) > 0 {
+		p.startCoverLoad(gen, p.coverThumbs)
+	}
+	title := info.Title
+	if title == "" {
+		title = rawURL
+	}
+	p.notify("嗅探成功", fmt.Sprintf("%s\n频道: %s · 时长: %s · 可用格式 %d 个", title, displayChannel(info), formatDuration(info.Duration), count))
+}
+
+func (p *Page) buildOptions(info *sniff.Info) {
+	opts := sniff.BuildViewOptions(info)
+	p.viewOpts.Set(opts)
+	p.videoRows.Set(buildOptionRows(sniff.OptionKindVideo, opts.Video))
+	p.audioRows.Set(buildOptionRows(sniff.OptionKindAudio, opts.Audio))
+	if kind, idx, ok := opts.DefaultSelection(); ok {
+		p.selKind.Set(kind)
+		p.selIndex.Set(idx)
+	} else {
+		p.selKind.Set("")
+		p.selIndex.Set(-1)
+	}
+}
+
+func (p *Page) buildTable(info *sniff.Info) {
+	sorted := sortFormats(info.Formats)
+	signals := make(map[string]*ui.Signal[bool], len(sorted))
+	for _, f := range sorted {
+		signals[f.FormatID] = ui.NewSignal(false)
+	}
+	firstVA, firstVideo, firstAudio := -1, -1, -1
+	for i, f := range sorted {
+		switch f.Type {
+		case sniff.TypeVideoAudio:
+			if firstVA < 0 {
+				firstVA = i
+			}
+		case sniff.TypeVideoOnly:
+			if firstVideo < 0 {
+				firstVideo = i
+			}
+		case sniff.TypeAudioOnly:
+			if firstAudio < 0 {
+				firstAudio = i
+			}
+		}
+	}
+	if firstVA >= 0 {
+		signals[sorted[firstVA].FormatID].Set(true)
+	} else {
+		if firstVideo >= 0 {
+			signals[sorted[firstVideo].FormatID].Set(true)
+		}
+		if firstAudio >= 0 {
+			signals[sorted[firstAudio].FormatID].Set(true)
+		}
+	}
+	p.tableSignals = signals
+	p.tableFormats.Set(sorted)
+	p.customSpec.Set("")
+	p.syncTableSel()
+}
+
+func (p *Page) setViewMode(mode string) {
+	if mode != ViewDefault && mode != ViewTable {
+		return
+	}
+	if p.viewMode.Peek() == mode {
+		return
+	}
+	p.viewMode.Set(mode)
+	if p.app != nil && p.app.Cfg != nil {
+		if err := p.app.Cfg.SaveSniffView(mode); err != nil {
+			p.appendLog("保存视图偏好失败: " + err.Error())
+		}
+	}
+}
+
+func (p *Page) selectOption(kind string, index int) {
+	p.selKind.Set(kind)
+	p.selIndex.Set(index)
+}
+
+func (p *Page) selectedOption() (sniff.ViewOption, bool) {
+	opts := p.viewOpts.Get()
+	kind := p.selKind.Get()
+	idx := p.selIndex.Get()
+	if kind == sniff.OptionKindVideo && idx >= 0 && idx < len(opts.Video) {
+		return opts.Video[idx], true
+	}
+	if kind == sniff.OptionKindAudio && idx >= 0 && idx < len(opts.Audio) {
+		return opts.Audio[idx], true
+	}
+	return sniff.ViewOption{}, false
+}
+
+func (p *Page) selectedOptionPeek() (sniff.ViewOption, bool) {
+	opts := p.viewOpts.Peek()
+	kind := p.selKind.Peek()
+	idx := p.selIndex.Peek()
+	if kind == sniff.OptionKindVideo && idx >= 0 && idx < len(opts.Video) {
+		return opts.Video[idx], true
+	}
+	if kind == sniff.OptionKindAudio && idx >= 0 && idx < len(opts.Audio) {
+		return opts.Audio[idx], true
+	}
+	return sniff.ViewOption{}, false
+}
+
+func (p *Page) onFormatToggle(id string) {
+	sig := p.tableSignals[id]
+	if sig == nil {
+		return
+	}
+	if sig.Peek() {
+		f, ok := p.formatByID(id)
+		if ok && (f.Type == sniff.TypeVideoAudio || f.Type == sniff.TypeAudioOnly || f.Type == sniff.TypeVideoOnly) {
+			for otherID, otherSig := range p.tableSignals {
+				if otherID == id || otherSig == nil || !otherSig.Peek() {
+					continue
+				}
+				if other, ok := p.formatByID(otherID); ok && other.Type == f.Type {
+					otherSig.Set(false)
+				}
+			}
+		}
+	}
+	p.syncTableSel()
+}
+
+func (p *Page) formatByID(id string) (sniff.Format, bool) {
+	for _, f := range p.tableFormats.Peek() {
+		if f.FormatID == id {
+			return f, true
+		}
+	}
+	return sniff.Format{}, false
+}
+
+func (p *Page) syncTableSel() {
+	ids := make([]string, 0)
+	for _, f := range p.tableFormats.Peek() {
+		if sig := p.tableSignals[f.FormatID]; sig != nil && sig.Peek() {
+			ids = append(ids, f.FormatID)
+		}
+	}
+	p.tableSel.Set(ids)
+}
+
+func (p *Page) predictedExt(ids []string) string {
+	byID := map[string]sniff.Format{}
+	for _, f := range p.tableFormats.Get() {
+		byID[f.FormatID] = f
+	}
+	if len(ids) == 1 {
+		if f, ok := byID[ids[0]]; ok {
+			return f.Ext
+		}
+		return ""
+	}
+	if len(ids) == 2 {
+		a, okA := byID[ids[0]]
+		b, okB := byID[ids[1]]
+		if okA && okB {
+			if a.Type == sniff.TypeVideoOnly && b.Type == sniff.TypeAudioOnly {
+				return sniff.MergedExt(a.VCodec, b.ACodec, a.Ext, b.Ext)
+			}
+			if b.Type == sniff.TypeVideoOnly && a.Type == sniff.TypeAudioOnly {
+				return sniff.MergedExt(b.VCodec, a.ACodec, b.Ext, a.Ext)
+			}
+		}
+	}
+	if len(ids) > 1 {
+		ext := ""
+		for _, id := range ids {
+			f, ok := byID[id]
+			if !ok || f.Ext == "" {
+				return ""
+			}
+			if ext == "" {
+				ext = f.Ext
+			} else if ext != f.Ext {
+				return ""
+			}
+		}
+		return ext
+	}
+	return ""
+}
+
+// needsMergeWarning mirrors the legacy _predict_mkv_merge: only exactly one
+// video-only plus one audio-only stream can trigger the mkv warning.
+func (p *Page) needsMergeWarning(ids []string) bool {
+	if len(ids) != 2 {
+		return false
+	}
+	byID := map[string]sniff.Format{}
+	for _, f := range p.tableFormats.Peek() {
+		byID[f.FormatID] = f
+	}
+	a, okA := byID[ids[0]]
+	b, okB := byID[ids[1]]
+	if !okA || !okB {
+		return false
+	}
+	var v, aFmt sniff.Format
+	switch {
+	case a.Type == sniff.TypeVideoOnly && b.Type == sniff.TypeAudioOnly:
+		v, aFmt = a, b
+	case b.Type == sniff.TypeVideoOnly && a.Type == sniff.TypeAudioOnly:
+		v, aFmt = b, a
+	default:
+		return false
+	}
+	return !sniff.IsStandardPair(v.VCodec, aFmt.ACodec)
+}
+
+// specForSelection joins the selected format ids. When exactly one audio-only
+// and one video-only stream are selected the video stream is put first
+// (yt-dlp's conventional "video+audio" spelling) even though the table lists
+// audio-only rows first.
+func (p *Page) specForSelection(ids []string) string {
+	if len(ids) == 2 {
+		a, okA := p.formatByID(ids[0])
+		b, okB := p.formatByID(ids[1])
+		if okA && okB && a.Type == sniff.TypeAudioOnly && b.Type == sniff.TypeVideoOnly {
+			return b.FormatID + "+" + a.FormatID
+		}
+	}
+	return strings.Join(ids, "+")
+}
+
+func (p *Page) mediaSummary() string {
+	if p.info.Get() == nil {
+		return "尚未嗅探"
+	}
+	if p.viewMode.Get() == ViewDefault {
+		if opt, ok := p.selectedOption(); ok {
+			return fmt.Sprintf("已选: %s · 格式 %s", opt.Title, opt.Spec)
+		}
+		return "请先选择一个画质或音质"
+	}
+	if spec := strings.TrimSpace(p.customSpec.Get()); spec != "" {
+		return "使用自定义格式: " + spec
+	}
+	ids := p.tableSel.Get()
+	if len(ids) == 0 {
+		return "请至少勾选一个格式"
+	}
+	out := "已选: " + strings.Join(ids, " + ")
+	if ext := p.predictedExt(ids); ext != "" {
+		out += " · 预测合并扩展名: " + ext
+	}
+	return out
+}
+
+// onDownloadClick validates the current selection and either enqueues or asks
+// for confirmation of a non-standard merge.
+func (p *Page) onDownloadClick() {
+	if p.submitting.Peek() {
+		return
+	}
+	if p.info.Peek() == nil {
+		p.setAlert("请先嗅探视频链接", kit.ToneWarn)
+		return
+	}
+	var spec string
+	if p.viewMode.Peek() == ViewDefault {
+		opt, ok := p.selectedOptionPeek()
+		if !ok {
+			p.setAlert("请先选择一个画质或音质", kit.ToneWarn)
+			p.appendLog("请先选择一个画质或音质")
+			return
+		}
+		spec = strings.TrimSpace(opt.Spec)
+	} else if custom := strings.TrimSpace(p.customSpec.Peek()); custom != "" {
+		spec = custom
+	} else {
+		ids := p.tableSel.Peek()
+		if len(ids) == 0 {
+			p.setAlert("请至少勾选一个格式", kit.ToneWarn)
+			p.appendLog("请至少勾选一个格式")
+			return
+		}
+		if p.needsMergeWarning(ids) {
+			p.pendingSpec = p.specForSelection(ids)
+			p.confirmOpen.Set(true)
+			return
+		}
+		spec = p.specForSelection(ids)
+	}
+	if spec == "" {
+		p.setAlert("请先选择一个画质或音质", kit.ToneWarn)
+		return
+	}
+	p.enqueueDownload(spec)
+}
+
+func (p *Page) downloadConfig() config.DownloadConfig {
+	if p.app != nil && p.app.Cfg != nil {
+		return p.app.Cfg.LoadDownloadConfig()
+	}
+	return config.DownloadConfig{ConcurrentFragments: config.FragmentDefault, UseAria2c: true, Aria2cConnections: 16}
+}
+
+func (p *Page) resolveOutDir() string {
+	if dir := strings.TrimSpace(p.outDir.Peek()); dir != "" {
+		return dir
+	}
+	if p.app != nil {
+		return p.app.DownloadsDir()
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, "Downloads")
+	}
+	return "."
+}
+
+func (p *Page) bestCoverURL() string {
+	if len(p.coverThumbs) > 0 && p.coverThumbs[0].URL != "" {
+		return p.coverThumbs[0].URL
+	}
+	if info := p.info.Peek(); info != nil && len(info.Thumbnails) > 0 {
+		return info.Thumbnails[0].URL
+	}
+	if id := sniff.ExtractYouTubeID(p.url.Peek()); id != "" {
+		if thumbs := sniff.BuildThumbnails(id); len(thumbs) > 0 {
+			return thumbs[0].URL
+		}
+	}
+	return ""
+}
+
+// enqueueDownload builds the TaskSpec with the real download.DownloadVideo
+// executor and submits it through EnqueueFunc/app.Queue in a goroutine.
+func (p *Page) enqueueDownload(spec string) {
+	info := p.info.Peek()
+	if info == nil {
+		p.setAlert("请先嗅探视频链接", kit.ToneWarn)
+		return
+	}
+	rawURL := strings.TrimSpace(p.sniffedURL.Peek())
+	if rawURL == "" {
+		rawURL = strings.TrimSpace(p.url.Peek())
+	}
+	if rawURL == "" {
+		p.setAlert("请先输入视频链接", kit.ToneWarn)
+		return
+	}
+	key := rawURL + "|" + spec
+	if p.lastTaskID != "" && p.lastKey == key {
+		active := true
+		if p.app != nil && p.app.Queue != nil {
+			if snap, ok := p.app.Queue.Get(p.lastTaskID); ok {
+				active = snap.Status == queue.TaskStatusWaiting || snap.Status == queue.TaskStatusRunning || snap.Status == queue.TaskStatusPaused
+			} else {
+				active = false
+			}
+		}
+		if active {
+			p.setAlert("相同下载任务已在队列中，请勿重复提交", kit.ToneInfo)
+			p.appendLog("相同下载任务已在队列中，请勿重复提交")
+			return
+		}
+	}
+	outDir := p.resolveOutDir()
+	cfg := p.downloadConfig()
+	remote := p.remote.Peek()
+	title := strings.TrimSpace(info.Title)
+	if title == "" {
+		if id := sniff.ExtractYouTubeID(rawURL); id != "" {
+			title = "视频下载 - " + id
+		} else {
+			title = "视频下载"
+		}
+	}
+	metadata := map[string]any{
+		"title":       title,
+		"channel":     info.Channel,
+		"duration":    info.Duration,
+		"cover_url":   p.bestCoverURL(),
+		"url":         rawURL,
+		"format_spec": spec,
+		"out_dir":     outDir,
+	}
+	task := queue.TaskSpec{
+		TaskType:  queue.TaskTypeYTDLP,
+		Title:     title,
+		Metadata:  metadata,
+		OutputDir: outDir,
+		Executor:  p.downloadExecutor(rawURL, spec, outDir, remote, cfg),
+	}
+	p.appendLog("下载格式: " + spec)
+	p.appendLog("保存到: " + outDir)
+	p.submitting.Set(true)
+	p.setAlert("正在加入下载队列…", kit.ToneInfo)
+	c := ui.Current()
+	go func() {
+		var snap queue.TaskSnapshot
+		var err error
+		switch {
+		case p.EnqueueFunc != nil:
+			snap, err = p.EnqueueFunc(task)
+		case p.app != nil && p.app.Queue != nil:
+			snap, err = p.app.Queue.AddTask(task)
+		default:
+			err = errors.New("任务队列不可用")
+		}
+		c.Post(func() {
+			p.submitting.Set(false)
+			if err != nil {
+				p.setAlert("加入下载队列失败: "+err.Error(), kit.ToneError)
+				p.appendLog("加入下载队列失败: " + err.Error())
+				return
+			}
+			p.lastKey, p.lastTaskID = key, snap.TaskID
+			p.setAlert("任务已加入队列: "+title, kit.ToneSuccess)
+			p.appendLog("任务已加入队列: " + title)
+		})
+	}()
+}
+
+// downloadExecutor wires queue.TaskContext to download.DownloadVideo.
+func (p *Page) downloadExecutor(rawURL, spec, outDir string, remote bool, cfg config.DownloadConfig) queue.Executor {
+	return func(ctx *queue.TaskContext) error {
+		res, err := download.DownloadVideo(download.Options{
+			URL:                 rawURL,
+			FormatSpec:          spec,
+			OutputDir:           outDir,
+			Workspace:           ctx.WorkspaceDir(),
+			RemoteComponents:    remote,
+			ConcurrentFragments: cfg.ConcurrentFragments,
+			UseAria2c:           cfg.UseAria2c,
+			Aria2cConnections:   cfg.Aria2cConnections,
+			Ctx:                 doneContext{done: ctx.Done()},
+			Log:                 ctx.Log,
+			OnProcess:           ctx.SetProcess,
+		})
+		if err != nil {
+			return err
+		}
+		ctx.SetOutputs(res.Files)
+		return nil
+	}
+}
+
+func (p *Page) browseOutDir() {
+	if p.browsing.Peek() {
+		return
+	}
+	start := p.resolveOutDir()
+	c := ui.Current()
+	if p.PickDirFunc != nil {
+		pick := p.PickDirFunc
+		p.browsing.Set(true)
+		go func() {
+			dir, err := pick(start)
+			c.Post(func() {
+				p.browsing.Set(false)
+				p.applyPickedDir(dir, err)
+			})
+		}()
+		return
+	}
+	// Build dialog options on the UI thread; Dialog.Open blocks so it runs in
+	// a goroutine and writes the result back through Post.
+	opts := mygo.OpenDialogOptions{Title: "选择下载保存目录", DefaultPath: start, Directory: true}
+	p.browsing.Set(true)
+	go func() {
+		dirs, err := mygo.Dialog.Open(opts)
+		var dir string
+		if err == nil && len(dirs) > 0 {
+			dir = dirs[0]
+		}
+		c.Post(func() {
+			p.browsing.Set(false)
+			p.applyPickedDir(dir, err)
+		})
+	}()
+}
+
+func (p *Page) applyPickedDir(dir string, err error) {
+	if err != nil {
+		p.setAlert("选择目录失败: "+err.Error(), kit.ToneError)
+		p.appendLog("选择目录失败: " + err.Error())
+		return
+	}
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return
+	}
+	p.outDir.Set(dir)
+	p.appendLog("保存目录: " + dir)
+}
+
+func (p *Page) setCoverThumbs(thumbs []sniff.Thumbnail) {
+	kept := make([]sniff.Thumbnail, 0, len(thumbs))
+	for _, t := range thumbs {
+		if strings.TrimSpace(t.URL) != "" {
+			kept = append(kept, t)
+		}
+	}
+	p.coverThumbs = kept
+	labels := coverLabels(kept)
+	if len(labels) == 0 {
+		p.coverOptions.Set([]string{"无可用封面"})
+		p.coverChoice.Set("无可用封面")
+		return
+	}
+	p.coverOptions.Set(labels)
+	p.coverChoice.Set(labels[0])
+}
+
+func (p *Page) selectedCoverIndex() int {
+	if len(p.coverThumbs) == 0 {
+		return -1
+	}
+	choice := p.coverChoice.Peek()
+	for i, label := range coverLabels(p.coverThumbs) {
+		if label == choice {
+			return i
+		}
+	}
+	return 0
+}
+
+func (p *Page) defaultThumb(ctx context.Context, rawURL string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0")
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 {
+		return nil, errors.New("封面数据为空")
+	}
+	return data, nil
+}
+
+func (p *Page) fetchThumb(ctx context.Context, rawURL string) ([]byte, error) {
+	if p.ThumbFunc != nil {
+		return p.ThumbFunc(ctx, rawURL)
+	}
+	return p.defaultThumb(ctx, rawURL)
+}
+
+// startCoverLoad tries the thumbnail URLs in order (best first, then the
+// legacy fallback tiers). Bytes are decoded on the UI thread and stale
+// generations are discarded.
+func (p *Page) startCoverLoad(gen uint64, thumbs []sniff.Thumbnail) {
+	urls := make([]string, 0, len(thumbs))
+	for _, t := range thumbs {
+		if strings.TrimSpace(t.URL) != "" {
+			urls = append(urls, t.URL)
+		}
+	}
+	if len(urls) == 0 {
+		return
+	}
+	p.coverLoading.Set(true)
+	c := ui.Current()
+	go func() {
+		var data []byte
+		var lastErr error
+		for _, rawURL := range urls {
+			if p.gen.Load() != gen {
+				return
+			}
+			b, err := p.fetchThumb(context.Background(), rawURL)
+			if err == nil && len(b) > 0 {
+				data = b
+				break
+			}
+			if err == nil {
+				err = errors.New("封面数据为空")
+			}
+			lastErr = err
+			u, e := rawURL, err
+			c.Post(func() {
+				if p.gen.Load() == gen {
+					p.appendLog(fmt.Sprintf("封面加载失败（%s）: %v；尝试下一档", u, e))
+				}
+			})
+		}
+		if len(data) == 0 {
+			c.Post(func() {
+				if p.gen.Load() != gen {
+					return
+				}
+				p.coverLoading.Set(false)
+				if lastErr != nil {
+					p.appendLog("封面加载失败: " + lastErr.Error())
+				}
+			})
+			return
+		}
+		c.Post(func() {
+			if p.gen.Load() != gen {
+				return
+			}
+			p.coverLoading.Set(false)
+			bmp, err := ui.DecodeBitmap(data)
+			if err != nil {
+				p.appendLog("封面解码失败: " + err.Error())
+				return
+			}
+			p.cover.Set(bmp)
+		})
+	}()
+}
+
+func (p *Page) reserveCoverPath(outDir, base, ext string) (string, error) {
+	p.coverMu.Lock()
+	defer p.coverMu.Unlock()
+	for i := 0; i < 10000; i++ {
+		suffix := ""
+		if i > 0 {
+			suffix = fmt.Sprintf("_%d", i)
+		}
+		name := base + "_cover" + suffix + ext
+		path := filepath.Join(outDir, name)
+		key := strings.ToLower(filepath.Clean(path))
+		if p.coverPaths[key] {
+			continue
+		}
+		if _, err := os.Stat(path); err == nil {
+			continue
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		p.coverPaths[key] = true
+		return path, nil
+	}
+	return "", errors.New("无法生成不重复的封面文件名")
+}
+
+func (p *Page) releaseCoverPath(path string) {
+	if path == "" {
+		return
+	}
+	p.coverMu.Lock()
+	delete(p.coverPaths, strings.ToLower(filepath.Clean(path)))
+	p.coverMu.Unlock()
+}
+
+// startCoverSave downloads the chosen thumbnail tier to outDir with a unique
+// {safeTitle}_cover{ext} file name, like the legacy 下载封面 button.
+func (p *Page) startCoverSave() {
+	if p.coverSaving.Peek() {
+		return
+	}
+	idx := p.selectedCoverIndex()
+	if idx < 0 || idx >= len(p.coverThumbs) {
+		p.setAlert("请先选择一个封面分辨率", kit.ToneWarn)
+		return
+	}
+	rawURL := p.coverThumbs[idx].URL
+	outDir := p.resolveOutDir()
+	base := coverBaseName(p.info.Peek(), p.url.Peek())
+	ext := coverExtension(rawURL)
+	p.coverSaving.Set(true)
+	c := ui.Current()
+	go func() {
+		path, err := p.reserveCoverPath(outDir, base, ext)
+		if err == nil {
+			if mkErr := os.MkdirAll(outDir, 0o755); mkErr != nil {
+				err = mkErr
+			}
+		}
+		if err == nil {
+			p.logFrom(c, "▶ 开始下载封面: "+filepath.Base(path))
+			var data []byte
+			data, err = p.fetchThumb(context.Background(), rawURL)
+			if err == nil && len(data) == 0 {
+				err = errors.New("封面数据为空")
+			}
+			if err == nil {
+				err = os.WriteFile(path, data, 0o644)
+			}
+		}
+		c.Post(func() {
+			p.coverSaving.Set(false)
+			p.releaseCoverPath(path)
+			if err != nil {
+				p.setAlert("封面下载失败: "+err.Error(), kit.ToneError)
+				p.appendLog("封面下载失败: " + err.Error())
+				return
+			}
+			p.setAlert("封面下载完成，已保存到: "+path, kit.ToneSuccess)
+			p.appendLog("✓ 封面下载完成: " + path)
+		})
+	}()
+}
+
+func (p *Page) logFrom(c *ui.Context, line string) {
+	c.Post(func() { p.appendLog(line) })
+}
+
+func (p *Page) setAlert(text, tone string) {
+	p.alertText.Set(text)
+	p.alertTone.Set(tone)
+}
+
+func (p *Page) clearAlert() {
+	p.alertText.Set("")
+	p.alertTone.Set("")
+}
+
+func (p *Page) appendLog(line string) {
+	line = logTimestamp() + " " + line
+	cur := p.logs.Peek()
+	next := make([]string, 0, len(cur)+1)
+	if len(cur) >= maxLogLines {
+		next = append(next, cur[len(cur)-maxLogLines+1:]...)
+	} else {
+		next = append(next, cur...)
+	}
+	next = append(next, line)
+	p.logs.Set(next)
+}
+
+func (p *Page) notify(title, body string) {
+	if p.app != nil {
+		p.app.Notify(title, body, nil)
+	}
+}

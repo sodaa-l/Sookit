@@ -1,0 +1,105 @@
+# Sookit MyGo 重构交付说明（DELIVERY）
+
+> 版本：0.1.0（应用内显示 0.1.0-mygo）｜平台：Windows 10/11 x64｜框架：MyGo v1.0.0-beta.14 Native｜Go 1.27.5｜CGO_ENABLED=0
+> 本文件在最终验证后更新；实际二进制哈希与模块清单见发行包内 `build-info.txt`。
+
+## 1. 交付物位置
+
+| 类别 | 路径 |
+|---|---|
+| 源代码仓库 | `D:/project/sookit-mygo`，分支 `feat/mygo-native-rewrite`（本地提交，未 push） |
+| 旧仓库（严格只读，未改） | `D:/VideoToolBox` |
+| 便携目录（最终） | `D:/project/sookit-mygo/dist/Sookit-0.1.0-windows-amd64/` |
+| 便携 zip | `D:/project/sookit-mygo/dist/Sookit-0.1.0-windows-amd64.zip` |
+| 未签名安装器（开发/本地验证，不随仓库追踪） | `dist/sookit-setup-0.1.0-amd64.exe`；原始输出在 `build/windows-amd64/` |
+| 构建元数据 | `dist/build-info.txt`（Go 版本、嵌入模块、SHA-256） |
+| 发布脚本 | `scripts/build-release.ps1`（可选 `-SkipTests`/`-SkipInstaller`） |
+| CI | `.github/workflows/ci.yml`（windows-latest：CGO=0 测试、vet、mygo vet、依赖标记、许可文件、纯 Go Release 构建、产物校验） |
+| 许可证/第三方声明 | `LICENSE`（GPL-3.0-or-later）、`THIRD_PARTY_NOTICES/`（MyGo MIT、Go、purego、typesetting、x/* 等原文） |
+| 文档 | `docs/`（规格、决策、进度、交付、人工步骤、审计、QA、调研） |
+
+## 2. 运行与重建
+
+- 直接运行：解压便携目录，双击 `Sookit.exe`。首次启动会在可写的程序目录旁生成 `com.sookit.browser.json`（Chrome 宿主清单，指向同目录 `sookit-native-host.exe`）。不要把便携目录放进只读位置。
+- 静默后台启动：`Sookit.exe --silent`（不显示主窗，驻留托盘）。
+- 数据：默认沿用 `%APPDATA%\Sookit`（config / completed_tasks / active_workspaces）与 `%LOCALAPPDATA%\Sookit\{covers,log}`；支持 `VIDEOTOOLBOX_DATA_DIR`/`_COVER_DIR`/`_LOG_DIR`/`_TOOLS_DIR`/`_YTDLP_DIR` 隔离。首次运行不会导入/修改旧版真实数据以外的文件；旧格式可直接读取。
+- 重建：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1`（tests → host exe → `go tool mygo build` → dist/zip）。只测/构建前端：`$env:CGO_ENABLED='0'; go test ./...`。
+- 外部工具：FFmpeg/ffprobe、yt-dlp、可选 aria2c/Deno 由运行环境或 Sookit 工具目录提供；未捆绑在 Release 中（沿用旧版查找/下载语义）。
+
+## 3. 功能对照表（旧 PyQt6 → 新纯 Go + MyGo Native）
+
+| 功能 | 新实现/状态 | 验证与备注 |
+|---|---|---|
+| 视频嗅探：输入/Enter/超时取消、封面回退、标题/格式、默认双列卡片与表格视图、互斥单选、扩展名预测、非标准组合确认、自定义格式 | 完成（internal/sniff + sniffpage） | 真实 yt-dlp 对本地直链嗅探 E2E；“已嗅探 · 1 个格式/标题 test/表格格式行”；YouTube 公网被本机反爬阻断，底层用单元/夹具测试覆盖 |
+| 嗅探字幕：轨道/自动字幕/评论、语言/格式选择、进度、严格清单下载 | 完成（internal/subtitle + sniffpage） | 单测 86.9% 覆盖；真实公网字幕下载受反爬限制未跑 |
+| 嗅探下载：精确格式入队、真实 download.DownloadVideo、配置并发/aria2c、元数据/封面、防重入 | 完成 | 真实链路：嗅探 → 表格选 mp4 → 填入输出目录 → 任务入队 → 本地 `test.mp4` 43,151B → completed_tasks 记录 |
+| 直播/首映自动监控：YouTube 视频/频道/@handle、30/60s 轮询、is_upcoming 倒计时+立即开始、was_live/live 自动入队 bestvideo+bestaudio/best、防重复、状态/进度/移除取消、设置热更新、连续 3 次失败 | 完成（internal/sniff + monitorpage） | 17 项 UI 测试（注入时钟/检查函数）；未对真实公网直播跑整链路；差异：无旧封面加载/完成后自动封面下载，队列失败不自动重启轮询，未接浏览器直推 |
+| X 动图/视频解析：条目分类、选择、质量五档/自定义参数、封面、转 GIF 任务（不建 workspace） | 完成（internal/gifconv + gifpage） | 真实 gifconv 标准质量转换 2.886s → 1,299,179B、640×360/25fps/100 帧；核心 25 测试覆盖预设、预算、宽度/色数升级、取消杀进程、路径含中文/空格；UI 17 项测试注入 Fetch/Convert；未联网真实 X 解析 |
+| 字幕烧录：软编 libx265 slow crf18 / NVENC、`{base}_sub.mkv`、输出目录默认同视频、进度/取消/入队 | 完成（internal/media + toolspages） | 真实 E2E 两次：Lead srt+mp4 → `test_sub.mkv` 49,804B hevc/aac；QA → `qa_sub.mkv` 77,083B hevc/aac 640×360；NVENC 未在 NVIDIA GPU 上实测 |
+| 音频覆盖：直接 copy / 转 FLAC 48k s32 再封装、输出 `{base}_newaudio.mkv` | 完成（internal/media + toolspages） | QA 真实直接覆盖：`qa_newaudio.mkv` 287,033B，h264+pcm_s16le（3s 音频 -shortest → 3s/73 帧与旧参数一致）；FLAC 模式单测/ffmpeg 参数覆盖，真实 UI E2E 仅默认直接覆盖 |
+| 音频提取：`-vn -c:a copy` → `{base}.m4a` | 完成（internal/media + toolspages） | QA 真实：`qa.m4a` 36,560B，aac 48kHz 单声道 4s |
+| 任务队列：默认 3 并发、等待/运行/暂停/恢复/取消/完成/失败、移除记录、进度/速度/ETA/大小、进度解析（yt-dlp/HLS/aria2c/ffmpeg）、完成记录、workspace 隐藏临时目录、成功移出重名 _N/失败清理、启动只清登记项 | 完成（internal/queue + queuepage） | 队列测试用真实 PowerShell→ping 验证进程树、暂停恢复、取消；UI 测试异步取消；旧 completed_tasks.json/active_workspaces.json 形状兼容；PowerShell/自带 CLI 解析表驱动测试 |
+| 关闭行为：隐藏到托盘/直接退出（有活跃任务先确认）；托盘菜单显示/退出；单实例；–silent | 完成（root desktop/main） | 实测 Release 隐藏启动、第二实例 0s 返回 0；关闭确认现在覆盖 RUNNING+WAITING；task_complete_action 1 可取消定时器；动作 2 结束后弹关机确认并 `shutdown /s /t 20`（未实际执行关机测试）；托盘左键在 MyGo 显示菜单而非双击切换（差异已记） |
+| 系统通知：任务完成/失败/浏览器下载开始/浏览器封面下载完成（开关+仅窗口非焦点） | 完成 | 设置开关默认开；MyGo 原生通知无自定义按钮（点击打开队列/文件夹），与旧 Fluent 通知样式不同；测试未在真机通知中心逐个点验 |
+| 设置：开机自启(HKCU Run, --silent)、关闭行为、任务完成动作、通知、浏览器扩展总闸/诊断/修复/安装引导、yt-dlp/Deno 版本与更新、下载分片/aria2c 连接与缺失保留、外观主题/强调色、检查 Sookit 更新 | 完成（settingspage + config/proc/autostart/update/browser） | 27 项 UI 测试（-count=3 稳定）；开机自启只在 scratch 注册表键测试；真实 UI 只读验证+截图；检查更新为无签名降级（只提示/打开 Release）；yt-dlp/Deno 下载工具已实现但未在 E2E 真下载；UAC 提权仅返回 ErrNeedsElevation 并提示 |
+| 浏览器桥接：Native Messaging 宿主（stdio 4 字节帧+JSON≤16KiB）、本地命名管道（当前用户+SYSTEM DACL）、5s/单消息、URL 白名单、错误回执、status/activate/download_best/download_cover | 完成（internal/browser + nativehost + desktop_browser） | 51 测试含 94 旧向量差分；Release 本地 IPC 探针：status ok/enabled/theme_color，非法 download_best 拒绝；activate 改为 Context.Post 异步避免退出死锁；download_cover 恢复旧版异步“封面下载已开始”并由通知回报（不返回路径）；sniff/parse_gif/monitor 直推诚实回执未接入（限制） |
+| Chrome 扩展、原始图标、GPL 许可 | 完成 | `browser-extension/` 原样；`resources/icon.png` 与旧 960x960.png 同 SHA1；LICENSE 与旧仓同文件；附 THIRD_PARTY_NOTICES |
+| Firefox/其他旧平台/旧安装器协议 | 不适用/替换 | 保留 MyGo 官方 NSIS 安装器（未签名、仅本地验证），不携带旧 Python/Inno updater.exe；不发布到远端 |
+
+## 4. 架构变化
+
+- **纯 Go 分层**：领域包不依赖 UI；`internal/proc` 统一隐藏窗口、合并输出、进程组、`taskkill /T /F` 树终止、NtSuspend/NtResume 暂停（仅主 PID，旧限制一致）；核心不引 SQLite（沿用 JSON 配置/状态），零 cgo、零 ui.WebView、无 Bun/Python 运行时。
+- **MyGo Native UI**：应用壳 `internal/ui/shell` + 设计套件 `internal/ui/kit`（MyGo 真实控件，自定义调色板/字体/圆角/微阴影，亮暗两套）；8 页在启动时挂载并隐藏保活，切换不丢状态；每页移除了日志面板（日志仅内部/队列诊断），使用稳定 Key 驱动 `ui.NewTester` 无头测试与 `mygo-automation` E2E。
+- **一体化自定义标题栏（用户反馈）**：`WindowOptions.TitleBarStyle=TitleBarHidden`、`TitleBarHeight=44`、`BackgroundColor=light-dark(#F1F5F4,#0F1315)`；`shell.titleBar` 自绘 44px 顶栏（原始 Sookit 图标 24px + Sookit + 音视频工具箱 + 版本），`DragWindow` 支持拖动/双击最大化，`c.TitleBar()` 动态读取系统按钮占位并在右侧留白；侧栏品牌区合并进顶栏。`mygo.Theme.SetSource` 启动读持久化 ThemeMode，设置页切换时通过 `app.Hooks.SetThemeSource` 同步，原生最小化/最大化/关闭按钮与托盘菜单跟随应用内深浅主题。
+- **线程与生命周期**：所有外部进程/磁盘/网络在 goroutine；UI 回写走 `ui.Context.Post` / `Host.Post`；挂载前来自后台的 Host.Post 进入 pendingPost 队列，首次 bind 时经 Context.Post 投递（绝不在调用者内联）；浏览器 activate 异步回 UI 线程，download_cover 立即返回并后台下载，bgCtx 关闭时取消。退出：UI 线程只置 quitting、取消自动定时器并记日志，后台 goroutine 顺序执行 closeBrowserBridge（Close 等短 handler 结束；bgCtx 取消封面任务）→ Queue.CancelAll(true)（杀进程树/清 workspace）→ App.Quit；App.Quit 完成后 OnQuit/App.Close 在主线程关闭队列与日志。Running/Waiting/Paused 任务触发关闭确认，FAILED 卡片不触发；动作 2 关机确认返回后复检设置/任务/ quitting 并使用 SystemRoot\System32\shutdown.exe。
+- **健壮化（审计修复）**：配置读取锁内快照、JSON 尾随内容判损坏 fail-closed；设置工具探测统一 20s 超时+25s 恢复刷新；YouTube HTML 回退带 ctx/4MiB 上限/状态检查；GIF 帧分析进程支持 ctx 取消并杀树（最多 5s 等退出）；自动退出 2s 定时器可取消并复检设置/队列；队列工作区仅清理绝对路径+合法 ULID，封面 task_id 限制单文件名；队列取消移出 UI 线程；applog Close 后不再重开文件；队列封面使用 App.CoverDir 与写入目录一致。详见 docs/audit-fixes.md 与 docs/audit-report-round2.md。
+- **更新策略**：旧 Inno/updater.exe 协议不沿用；新版本检查保留，无签名密钥时不下载安装自更新，仅提示并打开 Release 页面；组件下载（yt-dlp/Deno，含 zip-slip/sha 校验）继续可用。
+
+## 5. 验证记录（均在 2026-12-20 本机 Windows 实测）
+
+| 验证 | 结果 |
+|---|---|
+| 纯 Go 全量测试 `CGO_ENABLED=0 go test -count=1 ./...` | 通过（build-release.ps1 内执行，所有包 ok；之后新增的封面目录/路径安全/进程取消回归测试也单独通过） |
+| `go vet ./...`、`go tool mygo vet ./...` | 通过（无输出） |
+| 隐藏自动化 E2E（Lead） | 真实 yt-dlp 本地 HTTP 直链嗅探 → 表格选择 → 下载 mp4 43,151B；真实字幕烧录 → mkv 49,804B；均落盘 completed_tasks |
+| QA 独立 E2E（docs/qa-e2e-report.md） | 8 项通过/0 失败：隐藏启动+8 导航、字幕烧录、音频覆盖、音频提取、队列只读、设置只读、gifconv 真实转换、清理；3 条 ffmpeg 记录与产物齐全；未验证 5 项列于报告 |
+| Release 打包 | `go tool mygo build` 成功（39.9s；自动下载 NSIS 3.13）；输出 Sookit.exe、host、extension、图标、NSIS 安装器；构建后再次最终重建并用脚本产出 dist/zip |
+| Release 烟测 | 最终 dist 便携目录内隐藏启动成功；自动写 `com.sookit.browser.json`（指向同目录 host；烟测后已移除，zip 不含）；log 监听命名管道；IPC status/activate(1ms)/status/download_best/parse_gif 回执符合预期；对已 activate 的窗口发送 WM_CLOSE 后 8 秒内优雅退出（日志“退出请求：取消全部任务 / Sookit 退出”，进程 exit 0）；单实例第二实例 0s 退出；go version -m 仅纯 Go 模块，无 automation/WebView/WebView2/updater 标记 |
+| 逐页视觉自检（用户要求） | Lead 逐页截图并查看：嗅探/直播监控/动图/字幕烧录/音频覆盖/音频提取/队列（空态+完成卡片）/设置；去日志、统一页头、圆角卡片、徽标/分段/开关等；另截深色+道奇蓝主题；标题栏融合后截亮/暗两套确认。截图位于 .tmp/shot-*.png（不随 Release 分发） |
+| 独立审计 | Round 1：高 2/中 12/低 8；Round 2 复核确认原高/中已修，但发现 2 项残余中危（R2-1 挂载前 Host.Post 内联；R2-2 退出取消清理仍在 UI 线程）与若干低危；已全部修复 R2-1/R2-2 及 R2-3/4/7（pendingPost 队列+bind 投递、退出清理后台化、关机复检、pendingTaskCount 排除 FAILED、标题栏 b.Left）；新增 post_mount/pending_tasks 等回归测试；Round 3 聚焦复核见 docs/audit-report-round3.md；详 docs/audit-fixes.md |
+
+## 6. 实测体积与运行时（当前 Windows amd64）
+
+| 产物 | 大小 |
+|---|---:|
+| Sookit.exe（Release，无 e2e） | 17,230,848 B（≈16.4 MiB） |
+| sookit-native-host.exe（stripped） | 3,655,680 B（≈3.5 MiB） |
+| browser-extension/ | 108 KiB（原样） |
+| sookit-setup-0.1.0-amd64.exe | 7,085,694 B（≈6.8 MiB，未签名） |
+| 便携目录 Sookit-0.1.0-windows-amd64/ | 20.4 MiB（含许可/文档/图标） |
+| 便携 zip Sookit-0.1.0-windows-amd64.zip | 9,057,395 B（≈8.6 MiB） |
+| 构建信息/SHA-256 | dist/build-info.txt |
+| 运行时依赖 | Go 标准库 + MyGo（纯 Go）；无 Node/Bun/Python/.NET/WebView2 必需；外部 FFmpeg/yt-dlp 等按功能调用 |
+
+## 7. 已知限制与上游 beta 绕行
+
+1. **无签名自更新**：缺少代码签名/更新私钥；不启用 MyGo updater。设置页自更新降级为检查+打开 Release；人工步骤见 MANUAL_FOLLOWUPS。
+2. **浏览器直推页面**：download_best/download_cover/status/activate 已接入；sniff/parse_gif/monitor 在本地 IPC 返回“尚未接入页面，请在对应页面粘贴链接”，不伪造成功；设置页仍完整管理扩展/宿主/诊断/修复。回退：手动在对应页粘贴 URL（嗅探/直播监控/动图解析均可用页面流程）。
+3. **托盘交互差异**：MyGo 托盘带菜单时左键弹菜单；旧版双击切换显示/隐藏。提供“显示主窗口/退出”菜单与二次启动唤起。
+4. **通知与自动动作**：MyGo 通知不可自定义按钮；task_complete_action=2 在整个队列清空后询问关机（而非单页完成）；=1 的 2s 定时器可被新任务/设置取消；dialog 文案明确等待任务也会取消。
+5. **监控/动图/字幕联网依赖**：本机公网 YouTube/X 访问受反爬/登录限制，未做真实公网站点全链路；对应模块由大量单测+夹具+本地直链真实 E2E 覆盖。联网可用性取决于用户网络/yt-dlp 版本/Deno。
+6. **媒体编码**：HEVC 软件/NVENC 逻辑与参数对齐旧版；NVENC 需 NVIDIA GPU+驱动，本机未实测；音频覆盖 FLAC 模式仅单测覆盖 ffmpeg 参数；`-shortest` 行为沿用旧版可能按较短音频截断视频。
+7. **gifconv 算法细节**：Go 中位切/MAE 为近似 Pillow 的实现，起始色数/MAE 边界可能略异；预设与预算/升级/取消/原子替换均已真实验证；BEST/CUSTOM 直接编码。
+8. **无 -race 检测**：环境无 gcc/cgo，不能运行 Go race detector；通过锁语义审查与并发读写功能测试（config/queue 等）缓解。
+9. **仅 Windows 桌面**：Windows 专有注册表/命名管道/进程树/tray；非 Windows 不在此次范围。安装器为 MyGo NSIS 未签名开发版，未在该机器实际安装（避免修改系统）；推荐便携目录。若安装到只读目录，首启写 manifest 可能失败，需管理员或改用可写目录/手动注册（MANUAL_FOLLOWUPS）。
+10. **上游 beta.14**：Window.SetWindowButtonsTheme 已具备；隐藏标题栏的系统按钮由 MyGo 子窗口绘制（自动化截图仅捕获客户区，按钮在屏幕实际可见）。版本号 mygo.json=0.1.0、应用内=0.1.0-mygo（开发标识），发布标签需统一策略。
+11. **低风险未完全处理项**：暂停仅挂起主 PID（旧版一致）；sniffpage 卸载取消/封面原子写未做（页面常驻）；更新安装器未来如需自动安装必须内置哈希/签名与名称清洗（当前未接自动安装）；部分低风险已修：taskkill 绝对路径、applog Close 后不重开、关闭确认含等待任务、输出路径防覆盖输入、主题色/打开链接校验。详见 docs/audit-fixes.md 与 Round 2。
+
+## 8. 质量门禁结论
+
+- Phase 0 环境/基线：完成（MyGo v1.0.0-beta.14；旧仓只读）。
+- Phase 1 规格冻结：完成（old-repo-spec、migration-spec、decisions）。
+- Phase 2 纯 Go 核心：完成（各领域包测试全绿，CGO=0）。
+- Phase 3 UI Shell/8 页：完成（真实页面接入、Tester 测试全绿、逐页截图自检）。
+- Phase 4 真实 E2E：真实媒体/嗅探/队列/设置/浏览器 IPC 已实测；公网反爬项与未覆盖差异已诚实记录；QA 8/0。
+- Phase 5 审计与 Release：高/中危修复并复核；Release、脚本、CI、许可声明、DELIVERY/MANUAL 交付；无 push/对外发布。

@@ -1,0 +1,1092 @@
+package sniffpage
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"image"
+	"image/color"
+	"image/png"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"sookit/internal/app"
+	"sookit/internal/config"
+	"sookit/internal/queue"
+	"sookit/internal/sniff"
+	"sookit/internal/subtitle"
+)
+
+const testVideoURL = "https://www.youtube.com/watch?v=abc123DEF45"
+
+type testEnv struct {
+	page *Page
+	app  *app.App
+	png  []byte
+}
+
+func testPNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	for y := 0; y < 8; y++ {
+		for x := 0; x < 8; x++ {
+			img.Set(x, y, color.RGBA{R: 40, G: 120, B: 220, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func newTestEnv(t *testing.T) *testEnv {
+	t.Helper()
+	dir := t.TempDir()
+	a := &app.App{Cfg: config.New(dir), DataDir: dir, Root: dir}
+	p := New(a)
+	pngBytes := testPNG(t)
+	p.ThumbFunc = func(ctx context.Context, rawURL string) ([]byte, error) {
+		return pngBytes, nil
+	}
+	return &testEnv{page: p, app: a, png: pngBytes}
+}
+
+func (e *testEnv) mount(t *testing.T) *ui.Tester {
+	t.Helper()
+	tt := ui.NewTester(e.page.View, 880, 640)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	return tt
+}
+
+func sampleInfo() *sniff.Info {
+	return &sniff.Info{
+		Title: "测试视频", Channel: "测试频道", Duration: 3725, ID: "abc123DEF45", Extractor: "youtube",
+		Formats: []sniff.Format{
+			{FormatID: "18", Ext: "mp4", Type: sniff.TypeVideoAudio, Quality: "360p", VCodec: "avc1", ACodec: "mp4a", Height: 360, Filesize: 20 << 20},
+			{FormatID: "137", Ext: "mp4", Type: sniff.TypeVideoOnly, Quality: "1080p", VCodec: "avc1", Height: 1080, FPS: 30, Filesize: 80 << 20},
+			{FormatID: "247", Ext: "webm", Type: sniff.TypeVideoOnly, Quality: "720p", VCodec: "vp9", Height: 720, FPS: 30, Filesize: 40 << 20},
+			{FormatID: "140", Ext: "m4a", Type: sniff.TypeAudioOnly, Quality: "128kbps", ACodec: "mp4a", Abr: 128, Language: "en", Filesize: 4 << 20},
+			{FormatID: "251", Ext: "webm", Type: sniff.TypeAudioOnly, Quality: "160kbps", ACodec: "opus", Abr: 160, Language: "en", Filesize: 5 << 20},
+			{FormatID: "248", Ext: "webm", Type: sniff.TypeVideoOnly, Quality: "1080p", VCodec: "vp9", Height: 1080, FPS: 30, Filesize: 70 << 20},
+		},
+	}
+}
+
+func sampleSubtitleInfo() *sniff.Info {
+	info := sampleInfo()
+	info.Raw = map[string]any{"language": "en"}
+	info.Subtitles = map[string][]sniff.SubtitleEntry{
+		"en":        {{Ext: "vtt", Name: "English", URL: "https://example.invalid/en.vtt"}},
+		"live_chat": {{Ext: "json", Name: "Live chat", URL: "https://example.invalid/chat.json"}},
+	}
+	info.AutomaticCaptions = map[string][]sniff.SubtitleEntry{
+		"ja-orig": {{Ext: "vtt", Name: "Japanese (original)", URL: "https://example.invalid/ja.vtt"}},
+	}
+	return info
+}
+
+func staticSniff(info *sniff.Info, err error) func(context.Context, string, *sniff.Options) (*sniff.Info, error) {
+	return func(ctx context.Context, rawURL string, opts *sniff.Options) (*sniff.Info, error) {
+		return info, err
+	}
+}
+
+func waitFor(t *testing.T, tt *ui.Tester, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		tt.Frame()
+		if cond() {
+			return
+		}
+		if time.Now().After(deadline) {
+			texts := tt.Texts()
+			if len(texts) > 60 {
+				texts = texts[:60]
+			}
+			t.Fatalf("timed out waiting for %s\ntexts: %q", what, texts)
+		}
+		runtime.Gosched()
+	}
+}
+
+func settle(tt *ui.Tester) {
+	tt.Frame()
+	runtime.Gosched()
+	tt.Frame()
+}
+
+func countExact(texts []string, want string) int {
+	n := 0
+	for _, text := range texts {
+		if text == want {
+			n++
+		}
+	}
+	return n
+}
+
+func submitURLViaEnter(t *testing.T, tt *ui.Tester, rawURL string) {
+	t.Helper()
+	if err := tt.Focus("视频链接"); err != nil {
+		t.Fatalf("focus url input: %v", err)
+	}
+	tt.Type(rawURL)
+	tt.Key(0, ui.KeyEnter)
+}
+
+func sniffAndWait(t *testing.T, env *testEnv, tt *ui.Tester, rawURL string) {
+	t.Helper()
+	submitURLViaEnter(t, tt, rawURL)
+	waitFor(t, tt, "sniff finished", func() bool {
+		return !env.page.sniffing.Peek() && (env.page.info.Peek() != nil || env.page.failed.Peek())
+	})
+}
+
+func findTrack(tracks []subtitle.Track, key string) (subtitle.Track, bool) {
+	for _, tr := range tracks {
+		if tr.Key == key {
+			return tr, true
+		}
+	}
+	return subtitle.Track{}, false
+}
+
+func TestInitialEmptyState(t *testing.T) {
+	env := newTestEnv(t)
+	tt := env.mount(t)
+	if !tt.HasText("视频嗅探") {
+		t.Fatalf("header title missing; texts=%q", tt.Texts())
+	}
+	if !tt.HasText("粘贴视频链接，比较画质与编码，选择精确格式下载") {
+		t.Fatalf("header subtitle missing")
+	}
+	if !tt.HasText("待命") {
+		t.Fatalf("status badge missing; texts=%q", tt.Texts())
+	}
+	if !tt.HasText("粘贴视频链接并点击「嗅探」，这里会列出可选画质") {
+		t.Fatalf("default-view empty hint missing; texts=%q", tt.Texts())
+	}
+	if env.page.titleText() != "等待嗅探" {
+		t.Fatalf("title = %q, want 等待嗅探", env.page.titleText())
+	}
+	if tt.HasText("运行日志") {
+		t.Fatalf("the page must not render a log panel")
+	}
+	if u := tt.Untracked(); len(u) != 0 {
+		t.Fatalf("untracked signal reads in view: %v", u)
+	}
+	if err := tt.Click("字幕"); err != nil {
+		t.Fatalf("click subtitle tab: %v", err)
+	}
+	waitFor(t, tt, "subtitle empty hint", func() bool {
+		return tt.HasText("粘贴视频链接并点击「嗅探」，嗅探成功后这里会列出字幕")
+	})
+	if !tt.HasText("输出格式:") {
+		t.Fatalf("subtitle format row missing")
+	}
+	if err := tt.Click("音视频"); err != nil {
+		t.Fatalf("click media tab: %v", err)
+	}
+	waitFor(t, tt, "back to default view", func() bool {
+		return tt.HasText("粘贴视频链接并点击「嗅探」，这里会列出可选画质")
+	})
+	if u := tt.Untracked(); len(u) != 0 {
+		t.Fatalf("untracked signal reads after tab switch: %v", u)
+	}
+}
+
+type sniffCall struct {
+	url  string
+	opts *sniff.Options
+}
+
+func TestSniffByEnterShowsInfoAndDefaultCards(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	calls := make(chan sniffCall, 4)
+	p.SniffFunc = func(ctx context.Context, rawURL string, opts *sniff.Options) (*sniff.Info, error) {
+		calls <- sniffCall{url: rawURL, opts: opts}
+		return sampleInfo(), nil
+	}
+	tt := env.mount(t)
+	submitURLViaEnter(t, tt, testVideoURL)
+	select {
+	case call := <-calls:
+		if call.url != testVideoURL {
+			t.Fatalf("SniffFunc url = %q, want %q", call.url, testVideoURL)
+		}
+		if call.opts != &env.app.SniffOpts {
+			t.Fatalf("SniffFunc opts = %p, want &app.SniffOpts %p", call.opts, &env.app.SniffOpts)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("SniffFunc was not called after pressing Enter")
+	}
+	waitFor(t, tt, "sniff result", func() bool {
+		return tt.HasText("测试视频") && !p.sniffing.Peek()
+	})
+	if !tt.HasText("频道: 测试频道    时长: 01:02:05") {
+		t.Fatalf("meta line missing; texts=%q", tt.Texts())
+	}
+	for _, want := range []string{"视频画质", "音频", "1080p", "720p", "360p", "160kbps", "128kbps"} {
+		if !tt.HasExactText(want) {
+			t.Fatalf("missing card text %q; texts=%q", want, tt.Texts())
+		}
+	}
+	if p.selKind.Peek() != sniff.OptionKindVideo || p.selIndex.Peek() != 0 {
+		t.Fatalf("default selection = %q/%d, want video/0", p.selKind.Peek(), p.selIndex.Peek())
+	}
+	if got := p.mediaSummary(); !strings.Contains(got, "137+140") {
+		t.Fatalf("summary = %q, want default spec 137+140", got)
+	}
+	if got := countExact(tt.Texts(), "已选"); got != 1 {
+		t.Fatalf("selected badges = %d, want 1", got)
+	}
+	if !tt.HasText("已嗅探 · 6 个格式") {
+		t.Fatalf("status badge not updated; texts=%q", tt.Texts())
+	}
+	if got := p.alertText.Peek(); got != "" {
+		t.Fatalf("success should not leave an alert bar, got %q", got)
+	}
+	waitFor(t, tt, "cover decoded", func() bool { return p.cover.Peek() != nil })
+	if u := tt.Untracked(); len(u) != 0 {
+		t.Fatalf("untracked signal reads in view: %v", u)
+	}
+}
+
+func TestSniffShowsLoadingAndBlocksDuplicate(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var calls atomic.Int32
+	p.SniffFunc = func(ctx context.Context, rawURL string, opts *sniff.Options) (*sniff.Info, error) {
+		if calls.Add(1) == 1 {
+			close(started)
+		}
+		<-release
+		return sampleInfo(), nil
+	}
+	tt := env.mount(t)
+	if err := tt.Focus("视频链接"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type(testVideoURL)
+	if err := tt.Click("嗅探"); err != nil {
+		t.Fatalf("click sniff: %v", err)
+	}
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("sniff did not start")
+	}
+	waitFor(t, tt, "loading state", func() bool {
+		return tt.HasText("嗅探中…") && tt.HasText("嗅探中") && tt.HasText("正在嗅探…")
+	})
+	if !p.sniffing.Peek() {
+		t.Fatal("sniffing signal should be true while SniffFunc blocks")
+	}
+	_ = tt.Click("嗅探中…")
+	settle(tt)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("SniffFunc called %d times while loading, want 1", got)
+	}
+	close(release)
+	waitFor(t, tt, "sniff finished", func() bool {
+		return tt.HasText("测试视频") && !p.sniffing.Peek()
+	})
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("SniffFunc called %d times, want 1", got)
+	}
+	if tt.HasText("嗅探中…") {
+		t.Fatal("loading label should be gone after finishing")
+	}
+}
+
+func TestDefaultViewCardsAreMutuallyExclusive(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	p.SniffFunc = staticSniff(sampleInfo(), nil)
+	tt := env.mount(t)
+	if err := tt.Focus("视频链接"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type(testVideoURL)
+	if err := tt.Click("嗅探"); err != nil {
+		t.Fatalf("click sniff: %v", err)
+	}
+	waitFor(t, tt, "sniff result", func() bool { return tt.HasText("测试视频") && !p.sniffing.Peek() })
+	if err := tt.Click("160kbps"); err != nil {
+		t.Fatalf("click audio card: %v", err)
+	}
+	if p.selKind.Peek() != sniff.OptionKindAudio || p.selIndex.Peek() != 0 {
+		t.Fatalf("after audio click selection = %q/%d, want audio/0", p.selKind.Peek(), p.selIndex.Peek())
+	}
+	if !tt.HasText("已选: 160kbps · 格式 251") {
+		t.Fatalf("summary missing audio choice; texts=%q", tt.Texts())
+	}
+	if got := countExact(tt.Texts(), "已选"); got != 1 {
+		t.Fatalf("selected badges = %d, want 1", got)
+	}
+	if err := tt.Click("720p"); err != nil {
+		t.Fatalf("click 720p card: %v", err)
+	}
+	if p.selKind.Peek() != sniff.OptionKindVideo || p.selIndex.Peek() != 1 {
+		t.Fatalf("after video click selection = %q/%d, want video/1", p.selKind.Peek(), p.selIndex.Peek())
+	}
+	if !tt.HasText("已选: 720p · 格式 247+251") {
+		t.Fatalf("summary missing 720p choice; texts=%q", tt.Texts())
+	}
+	if got := countExact(tt.Texts(), "已选"); got != 1 {
+		t.Fatalf("selected badges = %d, want 1", got)
+	}
+	if err := tt.Click("360p"); err != nil {
+		t.Fatalf("click 360p card: %v", err)
+	}
+	if p.selIndex.Peek() != 2 || p.selKind.Peek() != sniff.OptionKindVideo {
+		t.Fatalf("after 360p click selection = %q/%d, want video/2", p.selKind.Peek(), p.selIndex.Peek())
+	}
+	if !tt.HasText("已选: 360p · 格式 18") {
+		t.Fatalf("summary missing 360p choice; texts=%q", tt.Texts())
+	}
+}
+func TestTableViewSelectionAndViewPreference(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	p.SniffFunc = staticSniff(sampleInfo(), nil)
+	tt := env.mount(t)
+	sniffAndWait(t, env, tt, testVideoURL)
+	waitFor(t, tt, "sniff result", func() bool { return tt.HasText("测试视频") })
+	if err := tt.Click("表格视图"); err != nil {
+		t.Fatalf("click table view: %v", err)
+	}
+	waitFor(t, tt, "table view", func() bool { return tt.HasText("扩展名") && tt.HasText("选择 247") })
+	if p.viewMode.Peek() != ViewTable {
+		t.Fatalf("viewMode = %q, want table", p.viewMode.Peek())
+	}
+	if got := env.app.Cfg.LoadSniffView(); got != ViewTable {
+		t.Fatalf("saved sniff view = %q, want table", got)
+	}
+	if !tt.HasText("类型") || !tt.HasText("编码") {
+		t.Fatalf("table headers missing; texts=%q", tt.Texts())
+	}
+	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"18"}) {
+		t.Fatalf("preset table selection = %v, want [18]", got)
+	}
+	if !tt.HasText("已选: 18 · 预测合并扩展名: mp4") {
+		t.Fatalf("table summary missing preset; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("选择 137"); err != nil {
+		t.Fatalf("click format 137: %v", err)
+	}
+	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"18", "137"}) {
+		t.Fatalf("selection after 137 = %v, want [18 137]", got)
+	}
+	if err := tt.Click("选择 248"); err != nil {
+		t.Fatalf("click format 248: %v", err)
+	}
+	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"18", "248"}) {
+		t.Fatalf("video-only should be exclusive: selection = %v, want [18 248]", got)
+	}
+	if err := tt.Click("选择 140"); err != nil {
+		t.Fatalf("click format 140: %v", err)
+	}
+	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"18", "140", "248"}) {
+		t.Fatalf("selection after 140 = %v, want [18 140 248]", got)
+	}
+	if !tt.HasText("已选: 18 + 140 + 248") {
+		t.Fatalf("summary missing multi selection; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("选择 251"); err != nil {
+		t.Fatalf("click format 251: %v", err)
+	}
+	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"18", "251", "248"}) {
+		t.Fatalf("audio-only should be exclusive: selection = %v, want [18 251 248]", got)
+	}
+	if err := tt.Click("选择 18"); err != nil {
+		t.Fatalf("click format 18: %v", err)
+	}
+	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"251", "248"}) {
+		t.Fatalf("selection after unchecking 18 = %v, want [251 248]", got)
+	}
+	if err := tt.Click("默认视图"); err != nil {
+		t.Fatalf("click default view: %v", err)
+	}
+	waitFor(t, tt, "default view", func() bool { return tt.HasExactText("1080p") && !tt.HasText("扩展名") })
+	if got := env.app.Cfg.LoadSniffView(); got != ViewDefault {
+		t.Fatalf("saved sniff view = %q, want default", got)
+	}
+	if err := env.app.Cfg.SaveSniffView(ViewTable); err != nil {
+		t.Fatalf("SaveSniffView: %v", err)
+	}
+	if p2 := New(env.app); p2.viewMode.Peek() != ViewTable {
+		t.Fatalf("New page did not load saved table view: %q", p2.viewMode.Peek())
+	}
+}
+
+func TestDownloadEnqueuesYTDLPTask(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	p.SniffFunc = staticSniff(sampleInfo(), nil)
+	enqueued := make(chan queue.TaskSpec, 4)
+	var count atomic.Int32
+	p.EnqueueFunc = func(spec queue.TaskSpec) (queue.TaskSnapshot, error) {
+		count.Add(1)
+		enqueued <- spec
+		return queue.TaskSnapshot{TaskID: "task-1"}, nil
+	}
+	tt := env.mount(t)
+	sniffAndWait(t, env, tt, testVideoURL)
+	waitFor(t, tt, "sniff result", func() bool { return tt.HasText("测试视频") })
+	outDir := filepath.Join(t.TempDir(), "out")
+	if err := tt.Focus("保存目录输入"); err != nil {
+		t.Fatalf("focus output dir: %v", err)
+	}
+	tt.Type(outDir)
+	settle(tt)
+	if got := p.outDir.Peek(); got != outDir {
+		t.Fatalf("outDir signal = %q, want %q", got, outDir)
+	}
+	if err := tt.Click("下载"); err != nil {
+		t.Fatalf("click download: %v", err)
+	}
+	var spec queue.TaskSpec
+	select {
+	case spec = <-enqueued:
+	case <-time.After(3 * time.Second):
+		t.Fatal("EnqueueFunc was not called")
+	}
+	waitFor(t, tt, "enqueue success", func() bool {
+		return tt.HasText("任务已加入队列: 测试视频") && !p.submitting.Peek()
+	})
+	if spec.TaskType != queue.TaskTypeYTDLP {
+		t.Fatalf("TaskType = %q, want ytdlp", spec.TaskType)
+	}
+	if spec.Title != "测试视频" {
+		t.Fatalf("Title = %q, want 测试视频", spec.Title)
+	}
+	if spec.OutputDir != outDir {
+		t.Fatalf("OutputDir = %q, want %q", spec.OutputDir, outDir)
+	}
+	if spec.Executor == nil {
+		t.Fatal("Executor is nil")
+	}
+	md := spec.Metadata
+	if md["out_dir"] != outDir {
+		t.Fatalf("metadata out_dir = %v, want %q", md["out_dir"], outDir)
+	}
+	if md["format_spec"] != "137+140" {
+		t.Fatalf("metadata format_spec = %v, want 137+140", md["format_spec"])
+	}
+	if md["channel"] != "测试频道" {
+		t.Fatalf("metadata channel = %v, want 测试频道", md["channel"])
+	}
+	if md["duration"] != float64(3725) {
+		t.Fatalf("metadata duration = %v, want 3725", md["duration"])
+	}
+	if md["title"] != "测试视频" {
+		t.Fatalf("metadata title = %v, want 测试视频", md["title"])
+	}
+	if md["url"] != testVideoURL {
+		t.Fatalf("metadata url = %v, want %q", md["url"], testVideoURL)
+	}
+	thumbs := sniff.GetThumbnailsList(testVideoURL)
+	if len(thumbs) == 0 {
+		t.Fatal("expected YouTube thumbnails for test URL")
+	}
+	if md["cover_url"] != thumbs[0].URL {
+		t.Fatalf("metadata cover_url = %v, want %q", md["cover_url"], thumbs[0].URL)
+	}
+	if got := count.Load(); got != 1 {
+		t.Fatalf("enqueue count = %d, want 1", got)
+	}
+	if err := tt.Click("下载"); err != nil {
+		t.Fatalf("second click download: %v", err)
+	}
+	waitFor(t, tt, "duplicate guard", func() bool { return tt.HasText("请勿重复提交") })
+	settle(tt)
+	if got := count.Load(); got != 1 {
+		t.Fatalf("duplicate download was enqueued: count = %d", got)
+	}
+}
+
+func TestNonStandardPairRequiresConfirmation(t *testing.T) {
+	if sniff.IsStandardPair("vp9", "mp4a") {
+		t.Fatal("test fixture expects vp9+mp4a to be non-standard")
+	}
+	env := newTestEnv(t)
+	p := env.page
+	info := &sniff.Info{
+		Title: "非标准视频", Channel: "测试频道", Duration: 120, ID: "ns",
+		Formats: []sniff.Format{
+			{FormatID: "247", Ext: "webm", Type: sniff.TypeVideoOnly, Quality: "720p", VCodec: "vp9", Height: 720, Filesize: 40 << 20},
+			{FormatID: "140", Ext: "m4a", Type: sniff.TypeAudioOnly, Quality: "128kbps", ACodec: "mp4a", Abr: 128, Filesize: 4 << 20},
+		},
+	}
+	p.SniffFunc = staticSniff(info, nil)
+	enqueued := make(chan queue.TaskSpec, 2)
+	var count atomic.Int32
+	p.EnqueueFunc = func(spec queue.TaskSpec) (queue.TaskSnapshot, error) {
+		count.Add(1)
+		enqueued <- spec
+		return queue.TaskSnapshot{TaskID: "task-ns"}, nil
+	}
+	tt := env.mount(t)
+	sniffAndWait(t, env, tt, testVideoURL)
+	waitFor(t, tt, "sniff result", func() bool { return tt.HasText("非标准视频") })
+	if err := tt.Click("表格视图"); err != nil {
+		t.Fatalf("click table view: %v", err)
+	}
+	waitFor(t, tt, "table view", func() bool { return tt.HasText("选择 247") && tt.HasText("选择 140") })
+	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"140", "247"}) {
+		t.Fatalf("preset selection = %v, want [140 247]", got)
+	}
+	if want := sniff.MergedExt("vp9", "mp4a", "webm", "m4a"); want != "mkv" {
+		t.Fatalf("fixture merged ext = %q, want mkv", want)
+	}
+	if !tt.HasText("预测合并扩展名: mkv") {
+		t.Fatalf("predicted mkv ext missing; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("下载"); err != nil {
+		t.Fatalf("click download: %v", err)
+	}
+	waitFor(t, tt, "non-standard dialog", func() bool { return tt.HasText("非标准编码组合") })
+	if !p.confirmOpen.Peek() {
+		t.Fatal("confirmOpen should be true")
+	}
+	if !tt.HasText("当前勾选的「视频流 + 音频流」编码没有共同的标准容器") {
+		t.Fatalf("dialog message missing; texts=%q", tt.Texts())
+	}
+	settle(tt)
+	if got := count.Load(); got != 0 {
+		t.Fatalf("download enqueued before confirmation: %d", got)
+	}
+	if err := tt.Click("返回修改"); err != nil {
+		t.Fatalf("click cancel: %v", err)
+	}
+	waitFor(t, tt, "dialog closed", func() bool { return !p.confirmOpen.Peek() && !tt.HasText("非标准编码组合") })
+	settle(tt)
+	if got := count.Load(); got != 0 {
+		t.Fatalf("cancel still enqueued: %d", got)
+	}
+	if err := tt.Click("下载"); err != nil {
+		t.Fatalf("click download again: %v", err)
+	}
+	waitFor(t, tt, "non-standard dialog again", func() bool { return tt.HasText("非标准编码组合") })
+	if err := tt.Click("仍要下载"); err != nil {
+		t.Fatalf("click confirm: %v", err)
+	}
+	var spec queue.TaskSpec
+	select {
+	case spec = <-enqueued:
+	case <-time.After(3 * time.Second):
+		t.Fatal("confirmed download was not enqueued")
+	}
+	if got := spec.Metadata["format_spec"]; got != "247+140" {
+		t.Fatalf("confirmed format_spec = %v, want 247+140", got)
+	}
+	waitFor(t, tt, "confirmed enqueue alert", func() bool { return tt.HasText("任务已加入队列: 非标准视频") })
+}
+
+func TestSniffFailureShowsPersistentErrorAndRecovers(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	var fail atomic.Bool
+	fail.Store(true)
+	p.SniffFunc = func(ctx context.Context, rawURL string, opts *sniff.Options) (*sniff.Info, error) {
+		if fail.Load() {
+			return nil, errors.New("模拟失败: 视频不存在")
+		}
+		return sampleInfo(), nil
+	}
+	tt := env.mount(t)
+	sniffAndWait(t, env, tt, testVideoURL)
+	waitFor(t, tt, "error alert", func() bool {
+		return tt.HasText("嗅探失败: 模拟失败: 视频不存在") && !p.sniffing.Peek()
+	})
+	if p.info.Peek() != nil {
+		t.Fatal("info should be nil after failure")
+	}
+	if !tt.HasText("封面下载（嗅探失败）") {
+		t.Fatalf("failed title missing; texts=%q", tt.Texts())
+	}
+	if !tt.HasText("视频信息获取失败，但仍可尝试下载封面") {
+		t.Fatalf("failed meta missing; texts=%q", tt.Texts())
+	}
+	if !tt.HasText("嗅探失败") {
+		t.Fatalf("status badge should show 嗅探失败")
+	}
+	if err := tt.Click("字幕"); err != nil {
+		t.Fatalf("click subtitle tab: %v", err)
+	}
+	if err := tt.Click("音视频"); err != nil {
+		t.Fatalf("click media tab: %v", err)
+	}
+	settle(tt)
+	if !tt.HasText("嗅探失败: 模拟失败: 视频不存在") {
+		t.Fatal("error alert did not persist across tab switches")
+	}
+	if p.subDownloadDisabled() != true {
+		t.Fatal("subtitle download should be disabled without a sniffed URL")
+	}
+	fail.Store(false)
+	if err := tt.Click("嗅探"); err != nil {
+		t.Fatalf("click sniff to retry: %v", err)
+	}
+	waitFor(t, tt, "recovered sniff", func() bool {
+		return tt.HasText("测试视频") && !p.sniffing.Peek()
+	})
+	if got := p.alertText.Peek(); got != "" {
+		t.Fatalf("alert should clear after a successful sniff, got %q", got)
+	}
+	if tt.HasText("嗅探失败: 模拟失败") {
+		t.Fatal("stale error alert is still visible after recovery")
+	}
+}
+func TestCoverFallbackAndSelection(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	good := env.png
+	var tried []string
+	var mu atomic.Pointer[[]string]
+	p.ThumbFunc = func(ctx context.Context, rawURL string) ([]byte, error) {
+		prev := []string{}
+		if ptr := mu.Load(); ptr != nil {
+			prev = append(prev, *ptr...)
+		}
+		tried = append(prev, rawURL)
+		mu.Store(&tried)
+		switch rawURL {
+		case "https://example.invalid/bad.jpg":
+			return nil, errors.New("HTTP 404")
+		case "https://example.invalid/good.png":
+			return good, nil
+		}
+		return nil, errors.New("unexpected url " + rawURL)
+	}
+	info := sampleInfo()
+	info.Thumbnails = []sniff.Thumbnail{
+		{ID: "bad", Width: 1280, Height: 720, URL: "https://example.invalid/bad.jpg"},
+		{ID: "good", Width: 640, Height: 360, URL: "https://example.invalid/good.png"},
+	}
+	p.SniffFunc = staticSniff(info, nil)
+	tt := env.mount(t)
+	sniffAndWait(t, env, tt, "https://example.com/watch?v=xyz")
+	waitFor(t, tt, "cover fallback loaded", func() bool {
+		return p.cover.Peek() != nil && !p.coverLoading.Peek()
+	})
+	if got := p.coverOptions.Peek(); !slices.Equal(got, []string{"1280x720 (bad)", "640x360 (good)"}) {
+		t.Fatalf("cover options = %v", got)
+	}
+	if got := p.coverChoice.Peek(); got != "1280x720 (bad)" {
+		t.Fatalf("cover choice = %q, want best resolution", got)
+	}
+	if ptr := mu.Load(); ptr == nil || !slices.Equal(*ptr, []string{"https://example.invalid/bad.jpg", "https://example.invalid/good.png"}) {
+		t.Fatalf("thumbnail fallback order = %v", ptr)
+	}
+	if err := tt.Click("1280x720 (bad)"); err != nil {
+		t.Fatalf("open cover resolution select: %v", err)
+	}
+	waitFor(t, tt, "cover options menu", func() bool { return tt.HasExactText("640x360 (good)") })
+	if err := tt.Click("640x360 (good)"); err != nil {
+		t.Fatalf("choose lower resolution: %v", err)
+	}
+	waitFor(t, tt, "cover choice changed", func() bool { return p.coverChoice.Peek() == "640x360 (good)" })
+}
+
+func TestStaleCoverIsDiscarded(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	started := make(chan struct{})
+	release := make(chan struct{})
+	finished := make(chan struct{})
+	var calls atomic.Int32
+	p.ThumbFunc = func(ctx context.Context, rawURL string) ([]byte, error) {
+		if calls.Add(1) == 1 {
+			close(started)
+			<-release
+			close(finished)
+		}
+		return env.png, nil
+	}
+	info := sampleInfo()
+	info.Thumbnails = []sniff.Thumbnail{{ID: "one", Width: 1280, Height: 720, URL: "https://example.invalid/one.jpg"}}
+	p.SniffFunc = staticSniff(info, nil)
+	tt := env.mount(t)
+	sniffAndWait(t, env, tt, "https://example.com/watch?v=one")
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("cover load did not start")
+	}
+	waitFor(t, tt, "first sniff done", func() bool {
+		return !p.sniffing.Peek() && tt.HasText("测试视频") && p.coverLoading.Peek()
+	})
+	info2 := sampleInfo()
+	info2.Title = "第二个视频"
+	info2.Thumbnails = nil
+	p.SniffFunc = staticSniff(info2, nil)
+	if err := tt.Click("嗅探"); err != nil {
+		t.Fatalf("click sniff again: %v", err)
+	}
+	waitFor(t, tt, "second sniff done", func() bool {
+		return tt.HasText("第二个视频") && !p.sniffing.Peek()
+	})
+	if p.coverLoading.Peek() {
+		t.Fatal("new sniff must reset the cover loading state")
+	}
+	close(release)
+	select {
+	case <-finished:
+	case <-time.After(3 * time.Second):
+		t.Fatal("stale cover fetch did not finish")
+	}
+	settle(tt)
+	if p.cover.Peek() != nil {
+		t.Fatal("stale cover from generation 1 was written after generation 2 started")
+	}
+}
+
+func TestSubtitleEmptyHint(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	p.SniffFunc = staticSniff(sampleInfo(), nil)
+	tt := env.mount(t)
+	sniffAndWait(t, env, tt, testVideoURL)
+	waitFor(t, tt, "sniff result", func() bool { return tt.HasText("测试视频") })
+	if err := tt.Click("字幕"); err != nil {
+		t.Fatalf("click subtitle tab: %v", err)
+	}
+	waitFor(t, tt, "subtitle empty hint", func() bool { return tt.HasText("未发现可下载字幕") })
+	if !p.subDownloadDisabled() {
+		t.Fatal("subtitle download must be disabled with no tracks")
+	}
+	if !tt.Checked("SRT") {
+		t.Fatal("SRT should be the default format")
+	}
+	if tt.Checked("VTT") || tt.Checked("TXT") {
+		t.Fatal("only SRT should be checked by default")
+	}
+}
+
+func TestSubtitleTracksSelectionAndDownloads(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	p.SniffFunc = staticSniff(sampleSubtitleInfo(), nil)
+	tt := env.mount(t)
+	sniffAndWait(t, env, tt, testVideoURL)
+	waitFor(t, tt, "sniff result", func() bool { return tt.HasText("测试视频") })
+	tracks := p.tracks.Peek()
+	platformTrack, ok := findTrack(tracks, "subtitles:en")
+	if !ok {
+		t.Fatalf("platform track missing: %+v", tracks)
+	}
+	var autoTrack subtitle.Track
+	for _, tr := range tracks {
+		if tr.IsAutomatic() {
+			autoTrack = tr
+		}
+	}
+	if autoTrack.Key == "" {
+		t.Fatal("automatic track missing from BuildTracks")
+	}
+	if err := tt.Click("字幕"); err != nil {
+		t.Fatalf("click subtitle tab: %v", err)
+	}
+	waitFor(t, tt, "subtitle track list", func() bool { return tt.HasText("English") && tt.HasText("平台字幕") })
+	if tt.HasText("Japanese") {
+		t.Fatal("automatic caption should be hidden until the switch is on")
+	}
+	if !tt.HasText("已选 0 条 · 当前显示 1 条") {
+		t.Fatalf("selection summary missing; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("全选"); err != nil {
+		t.Fatalf("click select all: %v", err)
+	}
+	waitFor(t, tt, "select all", func() bool { return slices.Equal(p.trackSel.Peek(), []string{platformTrack.Key}) })
+	if !tt.HasText("全不选") {
+		t.Fatalf("select-all label should flip to 全不选; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("全不选"); err != nil {
+		t.Fatalf("click select none: %v", err)
+	}
+	waitFor(t, tt, "select none", func() bool { return len(p.trackSel.Peek()) == 0 })
+	if err := tt.Click(trackCheckboxLabel(platformTrack)); err != nil {
+		t.Fatalf("click platform track checkbox: %v", err)
+	}
+	waitFor(t, tt, "platform track selected", func() bool {
+		return slices.Equal(p.trackSel.Peek(), []string{platformTrack.Key})
+	})
+	if !tt.HasText("已选 1 条 · 当前显示 1 条") {
+		t.Fatalf("selection summary after pick missing; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("显示自动生成字幕"); err != nil {
+		t.Fatalf("toggle automatic captions: %v", err)
+	}
+	waitFor(t, tt, "automatic caption shown", func() bool {
+		return p.showAuto.Peek() && tt.HasText("Japanese (original)") && tt.HasText("自动生成字幕")
+	})
+	if err := tt.Click(trackCheckboxLabel(autoTrack)); err != nil {
+		t.Fatalf("click automatic track checkbox: %v", err)
+	}
+	waitFor(t, tt, "automatic track selected", func() bool {
+		return len(p.trackSel.Peek()) == 2 && slices.Contains(p.trackSel.Peek(), autoTrack.Key)
+	})
+	if !tt.HasText("已选 2 条 · 当前显示 2 条") {
+		t.Fatalf("selection summary with auto missing; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("显示自动生成字幕"); err != nil {
+		t.Fatalf("hide automatic captions: %v", err)
+	}
+	waitFor(t, tt, "automatic track hidden and deselected", func() bool {
+		return !p.showAuto.Peek() && !tt.HasText("Japanese (original)") && slices.Equal(p.trackSel.Peek(), []string{platformTrack.Key})
+	})
+	if err := tt.Click("VTT"); err != nil {
+		t.Fatalf("check VTT: %v", err)
+	}
+	waitFor(t, tt, "subtitle button count", func() bool { return tt.HasText("▶ 下载字幕（2）") })
+	if got := p.selectedFormatsPeek(); !slices.Equal(got, []string{"srt", "vtt"}) {
+		t.Fatalf("selected formats = %v, want [srt vtt]", got)
+	}
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var gotOpts subtitle.Options
+	var gotSet atomic.Bool
+	files := []string{
+		filepath.Join(env.app.DownloadsDir(), "English_platform_en.srt"),
+		filepath.Join(env.app.DownloadsDir(), "English_platform_en.vtt"),
+	}
+	p.SubtitleFunc = func(opts subtitle.Options) ([]string, error) {
+		gotOpts = opts
+		gotSet.Store(true)
+		if opts.OnProgress != nil {
+			opts.OnProgress(50)
+		}
+		if opts.Log != nil {
+			_ = opts.Log("测试进度")
+		}
+		close(started)
+		<-release
+		return files, nil
+	}
+	if err := tt.Click("▶ 下载字幕（2）"); err != nil {
+		t.Fatalf("click subtitle download: %v", err)
+	}
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("SubtitleFunc was not called")
+	}
+	waitFor(t, tt, "subtitle progress", func() bool { return tt.HasText("50%") && p.subRunning.Peek() })
+	if !tt.HasText("正在下载字幕…") {
+		t.Fatalf("progress alert missing; texts=%q", tt.Texts())
+	}
+	if !gotSet.Load() {
+		t.Fatal("options were not captured")
+	}
+	if gotOpts.URL != testVideoURL {
+		t.Fatalf("subtitle URL = %q, want %q", gotOpts.URL, testVideoURL)
+	}
+	if gotOpts.OutputDir != env.app.DownloadsDir() {
+		t.Fatalf("subtitle OutputDir = %q, want %q", gotOpts.OutputDir, env.app.DownloadsDir())
+	}
+	if gotOpts.Workspace != "" {
+		t.Fatalf("subtitle Workspace should be empty, got %q", gotOpts.Workspace)
+	}
+	if len(gotOpts.Tracks) != 1 || gotOpts.Tracks[0].Key != platformTrack.Key {
+		t.Fatalf("subtitle tracks = %+v", gotOpts.Tracks)
+	}
+	if !slices.Equal(gotOpts.Formats, []string{"srt", "vtt"}) {
+		t.Fatalf("subtitle formats = %v, want [srt vtt]", gotOpts.Formats)
+	}
+	if gotOpts.Remote {
+		t.Fatal("remote should be false by default")
+	}
+	if gotOpts.Context == nil {
+		t.Fatal("subtitle Context is nil")
+	}
+	if gotOpts.Log == nil || gotOpts.OnProgress == nil {
+		t.Fatal("subtitle Log/OnProgress callbacks should be wired")
+	}
+	if gotOpts.Runner != nil {
+		t.Fatal("subtitle Runner should be nil without injection")
+	}
+	close(release)
+	waitFor(t, tt, "subtitle download done", func() bool {
+		return tt.HasText("字幕下载完成，已保存到:") && !p.subRunning.Peek()
+	})
+	if !tt.HasText(files[0]) || !tt.HasText(files[1]) {
+		t.Fatalf("completion alert should name saved files; alert=%q", p.alertText.Peek())
+	}
+	if !tt.HasText("▶ 下载字幕（2）") {
+		t.Fatal("download button label should return after completion")
+	}
+
+	commentFiles := []string{filepath.Join(env.app.DownloadsDir(), "Live chat_live_chat.json")}
+	commentCh := make(chan subtitle.Options, 1)
+	p.CommentFunc = func(opts subtitle.Options) ([]string, error) {
+		commentCh <- opts
+		return commentFiles, nil
+	}
+	if err := tt.Click("下载实时评论"); err != nil {
+		t.Fatalf("click download comments: %v", err)
+	}
+	var commentOpts subtitle.Options
+	select {
+	case commentOpts = <-commentCh:
+	case <-time.After(3 * time.Second):
+		t.Fatal("CommentFunc was not called")
+	}
+	waitFor(t, tt, "comments download done", func() bool {
+		return tt.HasText("实时评论下载完成，已保存到:") && !p.subRunning.Peek()
+	})
+	if len(commentOpts.Tracks) != 1 || commentOpts.Tracks[0].Source != subtitle.SourceComment {
+		t.Fatalf("comment tracks = %+v", commentOpts.Tracks)
+	}
+	if len(commentOpts.Formats) != 0 {
+		t.Fatalf("comment formats = %v, want none", commentOpts.Formats)
+	}
+	if commentOpts.URL != testVideoURL || commentOpts.OutputDir != env.app.DownloadsDir() {
+		t.Fatalf("comment opts URL/OutputDir = %q/%q", commentOpts.URL, commentOpts.OutputDir)
+	}
+	if !tt.HasText(commentFiles[0]) {
+		t.Fatalf("comment completion alert missing file path; alert=%q", p.alertText.Peek())
+	}
+}
+
+func TestSubtitleDownloadFailureShowsError(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	p.SniffFunc = staticSniff(sampleSubtitleInfo(), nil)
+	tt := env.mount(t)
+	sniffAndWait(t, env, tt, testVideoURL)
+	waitFor(t, tt, "sniff result", func() bool { return tt.HasText("测试视频") })
+	if err := tt.Click("字幕"); err != nil {
+		t.Fatalf("click subtitle tab: %v", err)
+	}
+	platformTrack, ok := findTrack(p.tracks.Peek(), "subtitles:en")
+	if !ok {
+		t.Fatal("platform track missing")
+	}
+	waitFor(t, tt, "subtitle list", func() bool { return tt.HasText("English") })
+	if err := tt.Click(trackCheckboxLabel(platformTrack)); err != nil {
+		t.Fatalf("select track: %v", err)
+	}
+	waitFor(t, tt, "track selected", func() bool { return len(p.trackSel.Peek()) == 1 })
+	p.SubtitleFunc = func(opts subtitle.Options) ([]string, error) {
+		return nil, errors.New("磁盘已满")
+	}
+	if err := tt.Click("▶ 下载字幕（1）"); err != nil {
+		t.Fatalf("click subtitle download: %v", err)
+	}
+	waitFor(t, tt, "subtitle error alert", func() bool {
+		return tt.HasText("字幕下载失败: 磁盘已满") && !p.subRunning.Peek()
+	})
+	if got := p.alertTone.Peek(); got != "error" {
+		t.Fatalf("alert tone = %q, want error", got)
+	}
+	if err := tt.Click("音视频"); err != nil {
+		t.Fatalf("click media tab: %v", err)
+	}
+	settle(tt)
+	if !tt.HasText("字幕下载失败: 磁盘已满") {
+		t.Fatal("subtitle error alert should persist across tab switches")
+	}
+}
+func TestBrowseOutputDirViaInjectedPicker(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	chosen := filepath.Join(t.TempDir(), "picked")
+	defaults := make(chan string, 1)
+	p.PickDirFunc = func(defaultDir string) (string, error) {
+		defaults <- defaultDir
+		return chosen, nil
+	}
+	tt := env.mount(t)
+	if err := tt.Click("浏览…"); err != nil {
+		t.Fatalf("click browse: %v", err)
+	}
+	waitFor(t, tt, "picked output dir", func() bool { return p.outDir.Peek() == chosen && !p.browsing.Peek() })
+	select {
+	case got := <-defaults:
+		if got != env.app.DownloadsDir() {
+			t.Fatalf("picker default dir = %q, want %q", got, env.app.DownloadsDir())
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("PickDirFunc was not called")
+	}
+	if !tt.HasText("保存到指定目录") {
+		t.Fatalf("outdir hint should reflect the chosen dir; texts=%q", tt.Texts())
+	}
+	if err := tt.Focus("保存目录输入"); err != nil {
+		t.Fatalf("focus output dir: %v", err)
+	}
+	if !tt.Focused("保存目录输入") {
+		t.Fatal("output dir input did not take focus")
+	}
+}
+
+func TestCustomFormatSpecOverridesTableSelection(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	p.SniffFunc = staticSniff(sampleInfo(), nil)
+	enqueued := make(chan queue.TaskSpec, 2)
+	p.EnqueueFunc = func(spec queue.TaskSpec) (queue.TaskSnapshot, error) {
+		enqueued <- spec
+		return queue.TaskSnapshot{TaskID: "task-custom"}, nil
+	}
+	tt := env.mount(t)
+	sniffAndWait(t, env, tt, testVideoURL)
+	waitFor(t, tt, "sniff result", func() bool { return tt.HasText("测试视频") })
+	if err := tt.Click("表格视图"); err != nil {
+		t.Fatalf("click table view: %v", err)
+	}
+	waitFor(t, tt, "table view", func() bool { return tt.HasText("自定义格式") })
+	if err := tt.Focus("自定义格式输入"); err != nil {
+		t.Fatalf("focus custom spec: %v", err)
+	}
+	tt.Type("bestvideo+bestaudio")
+	waitFor(t, tt, "custom spec summary", func() bool { return tt.HasText("使用自定义格式: bestvideo+bestaudio") })
+	if err := tt.Click("下载"); err != nil {
+		t.Fatalf("click download: %v", err)
+	}
+	select {
+	case spec := <-enqueued:
+		if got := spec.Metadata["format_spec"]; got != "bestvideo+bestaudio" {
+			t.Fatalf("custom format_spec = %v", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("custom spec download was not enqueued")
+	}
+}
+
+func TestDarkThemeRenders(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	p.SniffFunc = staticSniff(sampleInfo(), nil)
+	tt := ui.NewTesterWith(p.View, 880, 640, ui.TesterOptions{Dark: true})
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	if !tt.HasText("视频嗅探") || !tt.HasText("待命") {
+		t.Fatalf("dark theme header missing; texts=%q", tt.Texts())
+	}
+	submitURLViaEnter(t, tt, testVideoURL)
+	waitFor(t, tt, "dark sniff result", func() bool { return tt.HasText("测试视频") && !p.sniffing.Peek() })
+	if !tt.HasExactText("1080p") || !tt.HasText("已选: 1080p") {
+		t.Fatalf("dark theme cards missing; texts=%q", tt.Texts())
+	}
+	waitFor(t, tt, "dark cover", func() bool { return p.cover.Peek() != nil })
+	if u := tt.Untracked(); len(u) != 0 {
+		t.Fatalf("untracked reads in dark theme: %v", u)
+	}
+}

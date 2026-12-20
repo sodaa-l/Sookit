@@ -1,0 +1,633 @@
+// Package sniffpage implements Sookit's video sniffing page with MyGo Native UI.
+//
+// The page owns every signal it shows. Background work (yt-dlp sniffing, cover
+// download, queue submission and subtitle downloads) runs in goroutines and
+// writes signals only through the ui.Context.Post captured on the UI thread.
+package sniffpage
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"sookit/internal/app"
+	"sookit/internal/queue"
+	"sookit/internal/sniff"
+	"sookit/internal/subtitle"
+	"sookit/internal/ui/kit"
+)
+
+const (
+	// ViewDefault and ViewTable are the two sniff_view config values.
+	ViewDefault = "default"
+	ViewTable   = "table"
+
+	defaultSniffTimeout = 60 * time.Second
+	maxLogLines         = 400
+
+	colCheck   = 36
+	colID      = 80
+	colType    = 76
+	colQuality = 92
+	colCodec   = 88
+	colLang    = 48
+	colExt     = 48
+)
+
+// optionCell is one default-view card: its group, index inside that group and
+// the view option it shows.
+type optionCell struct {
+	Kind  string
+	Index int
+	Opt   sniff.ViewOption
+}
+
+// optionRow is one row of the two-column default-view grid.
+type optionRow struct {
+	A optionCell
+	B *optionCell
+}
+
+// Page is the 嗅探 page. Export fields are optional test injection points and
+// should be set before the first View call.
+type Page struct {
+	app *app.App
+
+	// SniffFunc overrides sniff.Sniff; nil uses sniff.Sniff with app.SniffOpts.
+	SniffFunc func(ctx context.Context, url string, opts *sniff.Options) (*sniff.Info, error)
+	// ThumbFunc downloads one thumbnail URL; nil uses an HTTP GET with UA
+	// Mozilla/5.0 and a 15 second timeout.
+	ThumbFunc func(ctx context.Context, url string) ([]byte, error)
+	// EnqueueFunc overrides app.Queue.AddTask.
+	EnqueueFunc func(queue.TaskSpec) (queue.TaskSnapshot, error)
+	// SubtitleFunc and CommentFunc override subtitle.DownloadSubtitles and
+	// subtitle.DownloadComments.
+	SubtitleFunc func(subtitle.Options) ([]string, error)
+	CommentFunc  func(subtitle.Options) ([]string, error)
+	// SubtitleRunner is passed as subtitle.Options.Runner.
+	SubtitleRunner subtitle.Runner
+	// PickDirFunc overrides mygo.Dialog.Open for the browse button.
+	PickDirFunc func(defaultDir string) (string, error)
+	// SniffTimeout bounds one sniff; zero uses 60 seconds.
+	SniffTimeout time.Duration
+
+	url        *ui.Signal[string]
+	sniffing   *ui.Signal[bool]
+	info       *ui.Signal[*sniff.Info]
+	sniffedURL *ui.Signal[string]
+	failed     *ui.Signal[bool]
+	sniffErr   *ui.Signal[string]
+	alertText  *ui.Signal[string]
+	alertTone  *ui.Signal[string]
+	logs       *ui.Signal[[]string]
+
+	viewMode   *ui.Signal[string]
+	contentTab *ui.Signal[int]
+
+	viewOpts  *ui.Signal[sniff.ViewOptions]
+	videoRows *ui.Signal[[]optionRow]
+	audioRows *ui.Signal[[]optionRow]
+	selKind   *ui.Signal[string]
+	selIndex  *ui.Signal[int]
+
+	tableFormats *ui.Signal[[]sniff.Format]
+	tableSel     *ui.Signal[[]string]
+	tableSignals map[string]*ui.Signal[bool]
+	customSpec   *ui.Signal[string]
+
+	cover        *ui.Signal[*ui.Bitmap]
+	coverLoading *ui.Signal[bool]
+	coverOptions *ui.Signal[[]string]
+	coverChoice  *ui.Signal[string]
+	coverSaving  *ui.Signal[bool]
+	coverThumbs  []sniff.Thumbnail
+
+	outDir     *ui.Signal[string]
+	browsing   *ui.Signal[bool]
+	remote     *ui.Signal[bool]
+	submitting *ui.Signal[bool]
+
+	confirmOpen *ui.Signal[bool]
+	pendingSpec string
+
+	tracks         *ui.Signal[[]subtitle.Track]
+	trackSel       *ui.Signal[[]string]
+	trackSignals   map[string]*ui.Signal[bool]
+	subQuery       *ui.Signal[string]
+	showAuto       *ui.Signal[bool]
+	fmtSRT         *ui.Signal[bool]
+	fmtTXT         *ui.Signal[bool]
+	fmtVTT         *ui.Signal[bool]
+	commentOptions *ui.Signal[[]string]
+	commentChoice  *ui.Signal[string]
+	subRunning     *ui.Signal[bool]
+	subProgress    *ui.Signal[float64]
+
+	gen      atomic.Uint64
+	cancelMu sync.Mutex
+	cancel   context.CancelFunc
+
+	lastKey, lastTaskID string // UI thread only
+
+	coverMu    sync.Mutex
+	coverPaths map[string]bool
+}
+
+// New creates the sniff page. Signals are created here so callbacks posted
+// from goroutines always find them ready.
+func New(a *app.App) *Page {
+	p := &Page{app: a}
+	initialAlert := ""
+	if a != nil && a.ToolStatus().Source == "" {
+		initialAlert = "未找到 yt-dlp，嗅探功能不可用。请前往设置页下载安装"
+	}
+	view := ViewDefault
+	if a != nil && a.Cfg != nil && a.Cfg.LoadSniffView() == ViewTable {
+		view = ViewTable
+	}
+	p.url = ui.NewSignal("")
+	p.sniffing = ui.NewSignal(false)
+	p.info = ui.NewSignal[*sniff.Info](nil)
+	p.sniffedURL = ui.NewSignal("")
+	p.failed = ui.NewSignal(false)
+	p.sniffErr = ui.NewSignal("")
+	p.alertText = ui.NewSignal(initialAlert)
+	if initialAlert != "" {
+		p.alertTone = ui.NewSignal(kit.ToneWarn)
+	} else {
+		p.alertTone = ui.NewSignal(kit.ToneInfo)
+	}
+	p.logs = ui.NewSignalFunc([]string(nil), slicesEqual[string])
+	p.viewMode = ui.NewSignal(view)
+	p.contentTab = ui.NewSignal(0)
+	p.viewOpts = ui.NewSignalFunc(sniff.ViewOptions{}, viewOptionsEqual)
+	p.videoRows = ui.NewSignalFunc([]optionRow(nil), nil)
+	p.audioRows = ui.NewSignalFunc([]optionRow(nil), nil)
+	p.selKind = ui.NewSignal("")
+	p.selIndex = ui.NewSignal(-1)
+	p.tableFormats = ui.NewSignalFunc([]sniff.Format(nil), nil)
+	p.tableSel = ui.NewSignalFunc([]string(nil), slicesEqual[string])
+	p.customSpec = ui.NewSignal("")
+	p.tableSignals = map[string]*ui.Signal[bool]{}
+	p.cover = ui.NewSignal[*ui.Bitmap](nil)
+	p.coverLoading = ui.NewSignal(false)
+	p.coverOptions = ui.NewSignalFunc([]string(nil), slicesEqual[string])
+	p.coverChoice = ui.NewSignal("无可用封面")
+	p.coverSaving = ui.NewSignal(false)
+	p.outDir = ui.NewSignal("")
+	p.browsing = ui.NewSignal(false)
+	p.remote = ui.NewSignal(false)
+	p.submitting = ui.NewSignal(false)
+	p.confirmOpen = ui.NewSignal(false)
+	p.tracks = ui.NewSignalFunc([]subtitle.Track(nil), nil)
+	p.trackSel = ui.NewSignalFunc([]string(nil), slicesEqual[string])
+	p.trackSignals = map[string]*ui.Signal[bool]{}
+	p.subQuery = ui.NewSignal("")
+	p.showAuto = ui.NewSignal(false)
+	p.fmtSRT = ui.NewSignal(true)
+	p.fmtTXT = ui.NewSignal(false)
+	p.fmtVTT = ui.NewSignal(false)
+	p.commentOptions = ui.NewSignalFunc([]string(nil), slicesEqual[string])
+	p.commentChoice = ui.NewSignal("")
+	p.subRunning = ui.NewSignal(false)
+	p.subProgress = ui.NewSignal(0.0)
+	p.coverPaths = map[string]bool{}
+	return p
+}
+
+// View builds the page. It is called once by the shell and kept mounted.
+func (p *Page) View() {
+	ui.Column().Style(kit.PageStyle).Children(func() {
+		p.headerView()
+		p.urlBarView()
+		ui.Row().Style(
+			s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(12), s.Align(s.Stretch),
+		).Children(func() {
+			p.leftPaneView()
+			p.rightPaneView()
+		})
+		p.confirmDialog()
+	})
+}
+
+func (p *Page) headerView() {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Box().Style(
+			s.Width(44), s.Height(44), s.Radius(12), s.Align(s.Center), s.Justify(s.Center),
+			s.Background(s.Palette.Accent.Alpha(0.14)),
+		).Children(func() {
+			ui.Icon(kit.Get("sniff")).Style(s.Width(24), s.Height(24), s.TextColor(s.Palette.Accent))
+		})
+		ui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text("视频嗅探").Style(s.FontSize(22), s.FontWeight(s.Bold))
+				ui.Badge(func() string { return p.statusText() }).
+					Style(s.Padding(2, 9), s.Radius(999), s.FontSize(11), s.FontWeight(s.Semibold), s.NoShrink(true),
+						s.Dynamic(func() s.Attr {
+							switch p.statusTone() {
+							case "success":
+								return s.Of(s.Background(s.Palette.Success.Alpha(0.14)), s.TextColor(s.Palette.Success))
+							case "danger":
+								return s.Of(s.Background(s.Palette.Danger.Alpha(0.14)), s.TextColor(s.Palette.Danger))
+							default:
+								return s.Of(s.Background(s.Palette.Accent.Alpha(0.14)), s.TextColor(s.Palette.Accent))
+							}
+						})).Key("sniff-status")
+			})
+			ui.Text("粘贴视频链接，比较画质与编码，选择精确格式下载").Style(kit.SmallStyle, s.SingleLine(true))
+		})
+	})
+}
+
+func (p *Page) statusText() string {
+	if p.sniffing.Get() {
+		return "嗅探中"
+	}
+	if info := p.info.Get(); info != nil {
+		return fmt.Sprintf("已嗅探 · %d 个格式", len(info.Formats))
+	}
+	if p.failed.Get() {
+		return "嗅探失败"
+	}
+	return "待命"
+}
+
+func (p *Page) statusTone() string {
+	if p.sniffing.Get() {
+		return "accent"
+	}
+	if p.info.Get() != nil {
+		return "success"
+	}
+	if p.failed.Get() {
+		return "danger"
+	}
+	return "accent"
+}
+
+func (p *Page) urlBarView() {
+	ui.Column().Style(
+		s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Radius(14), s.NoShrink(true),
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.TextInput(p.url).
+				Placeholder("粘贴视频链接...").
+				OnSubmit(p.startSniff).
+				Label("视频链接").
+				Style(s.Grow(1)).
+				Key("sniff-url")
+			ui.PrimaryButton(func() string {
+				if p.sniffing.Get() {
+					return "嗅探中…"
+				}
+				return "嗅探"
+			}).Disabled(func() bool { return p.sniffing.Get() }).Style(s.MinWidth(88)).
+				Key("sniff-button").OnClick(p.startSniff)
+		})
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Checkbox(p.remote, "增强嗅探 (使用 ejs)").Key("sniff-remote").
+				Tooltip("下载与字幕任务使用 remote-components ejs:github")
+			ui.Spacer()
+			ui.Text("支持 YouTube 视频、X 状态及 yt-dlp 支持的站点").
+				Style(kit.SmallStyle, s.SingleLine(true))
+		})
+		ui.Show(func() bool { return p.sniffing.Get() }, func() {
+			ui.ProgressBar(func() float64 { return -1 }).Style(s.Width(s.Fill)).Key("sniff-progress")
+		})
+		ui.Dynamic(func() {
+			if txt := p.alertText.Get(); txt != "" {
+				kit.Alert(p.alertText, p.alertTone.Get(), "sniff-alert")
+			}
+		})
+	})
+}
+
+func (p *Page) leftPaneView() {
+	ui.Column().Style(
+		s.Width(276), s.NoShrink(true), s.Padding(14), s.Gap(8), s.Radius(14),
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+	).Children(func() {
+		ui.Box().Style(
+			s.Width(s.Fill), s.AspectRatio(16.0/9.0), s.Radius(10), s.Align(s.Center), s.Justify(s.Center),
+			s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+			s.Overflow(s.Clip),
+		).Key("sniff-cover").Children(func() {
+			ui.Show(func() bool { return p.cover.Get() != nil }, func() {
+				ui.Image(func() ui.ImageSource { return p.cover.Get() }).Fit(ui.Cover).
+					Style(s.Width(s.Fill), s.Height(s.Fill))
+			})
+			ui.Show(func() bool { return p.cover.Get() == nil }, func() {
+				ui.Column().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+					ui.Icon(kit.Get("sniff")).Style(s.Width(26), s.Height(26), s.TextColor(s.Palette.TextMuted))
+					ui.Text(func() string { return p.coverHint() }).Style(kit.SmallStyle)
+				})
+			})
+		})
+		ui.Text(func() string { return p.titleText() }).
+			Style(s.FontSize(16), s.FontWeight(s.Bold), s.MaxLines(2), s.LineHeight(1.25)).
+			Tooltip(func() string { return p.titleText() }).
+			Label(func() string { return p.titleText() }).Key("sniff-title")
+		ui.Text(func() string { return p.metaText() }).
+			Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(2))
+		ui.Divider()
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Select(p.coverChoice, p.coverOptions).Label("封面分辨率").Key("sniff-cover-select").
+				Disabled(func() bool {
+					opts := p.coverOptions.Get()
+					return len(opts) == 0 || (len(opts) == 1 && opts[0] == "无可用封面")
+				}).Style(s.Grow(1), s.MinWidth(0)).Tooltip(func() string { return p.coverChoice.Get() })
+			ui.Button("下载封面").Disabled(func() bool {
+				opts := p.coverOptions.Get()
+				return p.coverSaving.Get() || len(opts) == 0 || (len(opts) == 1 && opts[0] == "无可用封面")
+			}).Key("sniff-cover-download").OnClick(p.startCoverSave)
+		})
+		ui.Divider()
+		kit.Labeled("保存目录", func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.TextInput(p.outDir).Placeholder("默认下载目录").Label("保存目录输入").
+					Style(s.Grow(1), s.MinWidth(0)).Key("sniff-output-dir")
+				ui.Button(func() string {
+					if p.browsing.Get() {
+						return "…"
+					}
+					return "浏览…"
+				}).Disabled(func() bool { return p.browsing.Get() }).Key("sniff-browse").OnClick(p.browseOutDir)
+			})
+		})
+		ui.Text(func() string { return p.outDirHint() }).
+			Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).
+			Tooltip(func() string { return p.outDirHint() }).Key("sniff-outdir-hint")
+	})
+}
+
+func (p *Page) outDirHint() string {
+	if strings.TrimSpace(p.outDir.Get()) != "" {
+		return "保存到指定目录"
+	}
+	if p.app != nil {
+		return "默认保存到 " + p.app.DownloadsDir()
+	}
+	return "留空时保存到系统下载目录"
+}
+
+func (p *Page) rightPaneView() {
+	ui.Column().Style(
+		s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(12, 14), s.Gap(10), s.Radius(14),
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Segmented(p.contentTab, "音视频", "字幕").Label("内容").Key("sniff-tabs")
+			ui.Spacer()
+			ui.Show(func() bool { return p.contentTab.Get() == 0 }, func() {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					p.viewButton("默认视图", ViewDefault, "sniff-view-default")
+					p.viewButton("表格视图", ViewTable, "sniff-view-table")
+				})
+			})
+		})
+		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Hidden(func() bool {
+				return !(p.contentTab.Get() == 0 && p.viewMode.Get() == ViewDefault)
+			}).Children(p.defaultViewBody)
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Hidden(func() bool {
+				return !(p.contentTab.Get() == 0 && p.viewMode.Get() == ViewTable)
+			}).Children(p.tableViewBody)
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Hidden(func() bool {
+				return p.contentTab.Get() != 1
+			}).Children(p.subtitleBody)
+		})
+		ui.Show(func() bool { return p.contentTab.Get() == 0 }, func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				ui.Text(func() string { return p.mediaSummary() }).
+					Style(s.Grow(1), s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).
+					Tooltip(func() string { return p.mediaSummary() }).Key("sniff-selection")
+				ui.PrimaryButton(func() string {
+					if p.submitting.Get() {
+						return "加入队列中…"
+					}
+					return "下载"
+				}).Disabled(func() bool { return p.info.Get() == nil || p.submitting.Get() }).
+					Style(s.MinWidth(96)).Key("sniff-download").OnClick(p.onDownloadClick)
+			})
+		})
+	})
+}
+
+func (p *Page) viewButton(label, mode, key string) {
+	ui.Button(label).Style(s.BorderWidth(1), s.Radius(8), s.Dynamic(func() s.Attr {
+		if p.viewMode.Get() == mode {
+			return s.Of(s.Background(s.Palette.Accent.Alpha(0.14)), s.TextColor(s.Palette.Accent),
+				s.FontWeight(s.Semibold), s.BorderColor(s.Palette.Accent.Alpha(0.45)))
+		}
+		return s.Of(s.Background(s.Transparent), s.TextColor(s.Palette.TextMuted), s.BorderColor(s.Palette.Border))
+	})).Key(key).OnClick(func() { p.setViewMode(mode) })
+}
+
+func (p *Page) defaultViewBody() {
+	ui.Dynamic(func() {
+		info := p.info.Get()
+		video := p.videoRows.Get()
+		audio := p.audioRows.Get()
+		if info == nil {
+			kit.EmptyState("等待嗅探", "粘贴视频链接并点击「嗅探」，这里会列出可选画质")
+			return
+		}
+		if len(video) == 0 && len(audio) == 0 {
+			kit.EmptyState("该视频暂无可用下载格式", "该视频暂无可用下载格式，但仍可下载封面")
+			return
+		}
+		if len(video) > 0 {
+			ui.Text("视频画质").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+			for _, row := range video {
+				p.optionRowView(row)
+			}
+		}
+		if len(audio) > 0 {
+			ui.Text("音频").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+			for _, row := range audio {
+				p.optionRowView(row)
+			}
+		}
+	})
+}
+
+func (p *Page) optionRowView(row optionRow) {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Stretch)).Children(func() {
+		p.optionCard(row.A)
+		if row.B != nil {
+			p.optionCard(*row.B)
+		} else {
+			ui.Box().Style(s.Grow(1), s.Basis(0))
+		}
+	})
+}
+
+func (p *Page) optionCard(cell optionCell) {
+	opt := cell.Opt
+	selected := func() bool {
+		return p.selKind.Get() == cell.Kind && p.selIndex.Get() == cell.Index
+	}
+	ui.Column().Style(
+		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(8, 10), s.Gap(2), s.Radius(10),
+		s.Cursor(s.CursorPointer), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Background(s.Palette.Background),
+		s.Dynamic(func() s.Attr {
+			if selected() {
+				return s.Of(s.BorderWidth(2), s.BorderColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(0.12)))
+			}
+			return s.Of(s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Background))
+		}),
+	).Key("opt-" + opt.ID).Label(opt.Title + " · " + opt.Subtitle).
+		OnClick(func() { p.selectOption(cell.Kind, cell.Index) }).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Text(opt.Title).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.SingleLine(true), s.Grow(1))
+			ui.Show(selected, func() { kit.Badge("已选") })
+		})
+		ui.Text(opt.Subtitle).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(2))
+		ui.Text(opt.Spec).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).
+			Tooltip(opt.Spec)
+	})
+}
+
+func (p *Page) tableViewBody() {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Text("自定义格式").Style(kit.SmallStyle, s.NoShrink(true))
+		ui.TextInput(p.customSpec).Placeholder("可选：输入 yt-dlp 格式，如 137+140").Label("自定义格式输入").
+			Key("sniff-custom-spec").Style(s.Grow(1))
+	})
+	ui.Dynamic(func() {
+		info := p.info.Get()
+		formats := p.tableFormats.Get()
+		if info == nil {
+			kit.EmptyState("等待嗅探", "粘贴视频链接并点击「嗅探」，这里会列出可选画质")
+			return
+		}
+		if len(formats) == 0 {
+			kit.EmptyState("该视频暂无可用下载格式", "该视频暂无可用下载格式，但仍可下载封面")
+			return
+		}
+		p.tableHeader()
+		ui.Divider()
+		for _, f := range formats {
+			p.tableRow(f)
+		}
+	})
+}
+
+func (p *Page) tableHeader() {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center), s.NoShrink(true),
+		s.Padding(4, 6), s.Radius(6), s.Background(s.Palette.Background)).Children(func() {
+		cell := func(text string, w int) {
+			ui.Box().Style(s.Width(w), s.Shrink(1), s.MinWidth(0)).Children(func() {
+				ui.Text(text).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+			})
+		}
+		cell("选择", colCheck)
+		cell("ID", colID)
+		cell("类型", colType)
+		cell("质量", colQuality)
+		cell("编码", colCodec)
+		cell("语言", colLang)
+		cell("扩展名", colExt)
+	})
+}
+
+func (p *Page) tableRow(f sniff.Format) {
+	sig := p.tableSignals[f.FormatID]
+	ui.Row().Style(
+		s.Width(s.Fill), s.Gap(6), s.Align(s.Center), s.Padding(2, 6), s.Radius(6),
+		s.Dynamic(func() s.Attr {
+			if sig != nil && sig.Get() {
+				return s.Background(s.Palette.Accent.Alpha(0.12))
+			}
+			return s.Background(s.Transparent)
+		}),
+	).Children(func() {
+		cell := func(text string, w int, mono bool) {
+			ui.Box().Style(s.Width(w), s.Shrink(1), s.MinWidth(0)).Children(func() {
+				style := []s.Attr{s.FontSize(12), s.SingleLine(true)}
+				if mono {
+					style = append(style, s.Font("monospace"), s.FontSize(11))
+				}
+				ui.Text(text).Style(style...).Tooltip(text)
+			})
+		}
+		ui.Box().Style(s.Width(colCheck), s.Shrink(1), s.MinWidth(0)).Children(func() {
+			if sig == nil {
+				return
+			}
+			ui.Checkbox(sig, "").Label("选择 " + f.FormatID).Key("fmt-" + f.FormatID).
+				OnChange(func() { p.onFormatToggle(f.FormatID) })
+		})
+		cell(f.FormatID, colID, true)
+		cell(string(f.Type), colType, false)
+		cell(f.Quality, colQuality, false)
+		cell(codecDisplay(f), colCodec, false)
+		cell(f.Language, colLang, false)
+		cell(f.Ext, colExt, false)
+	})
+}
+
+func (p *Page) confirmDialog() {
+	ui.AlertDialog(
+		p.confirmOpen,
+		"非标准编码组合",
+		"当前勾选的「视频流 + 音频流」编码没有共同的标准容器\n可能导致下载失败\n\n"+
+			"建议改选：avc1/hevc/av01 + mp4a（合并为 MP4）\n或 vp9/av01 + opus（合并为 WEBM）\n\n"+
+			"仍要下载，还是返回修改勾选？",
+		ui.AlertButton{Label: "返回修改"},
+		ui.AlertButton{Label: "仍要下载", Destructive: true, OnClick: func() {
+			spec := p.pendingSpec
+			p.pendingSpec = ""
+			if spec != "" {
+				p.enqueueDownload(spec)
+			}
+		}},
+	)
+}
+
+func (p *Page) titleText() string {
+	if info := p.info.Get(); info != nil {
+		if strings.TrimSpace(info.Title) != "" {
+			return info.Title
+		}
+		return "(无标题)"
+	}
+	if p.failed.Get() {
+		return "封面下载（嗅探失败）"
+	}
+	if p.sniffing.Get() {
+		return "正在嗅探…"
+	}
+	return "等待嗅探"
+}
+
+func (p *Page) metaText() string {
+	if info := p.info.Get(); info != nil {
+		return fmt.Sprintf("频道: %s    时长: %s", displayChannel(info), formatDuration(info.Duration))
+	}
+	if p.failed.Get() {
+		return "视频信息获取失败，但仍可尝试下载封面"
+	}
+	if p.sniffing.Get() {
+		return "正在获取视频信息，请稍候…"
+	}
+	return "粘贴视频链接后点击「嗅探」"
+}
+
+func (p *Page) coverHint() string {
+	if p.coverLoading.Get() || p.sniffing.Get() {
+		return "正在加载封面…"
+	}
+	if p.failed.Get() {
+		return "无法加载封面"
+	}
+	return "封面预览"
+}

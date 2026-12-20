@@ -1,63 +1,51 @@
 package main
 
 import (
-	"log"
+	"fmt"
+	"os"
 
 	"github.com/egoist/mygo"
-	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
+
+	"sookit/internal/app"
 )
 
-// app is the state the window shows, in signals: the elements that show
-// them change as they do.
-type app struct {
-	name  *ui.Signal[string]
-	count *ui.Signal[int]
-}
-
-func newApp() *app { return &app{name: ui.NewSignal(""), count: ui.NewSignal(0)} }
-
-var (
-	page  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(16), s.Padding(24))
-	title = s.Of(s.FontSize(26), s.FontWeight(s.Bold))
-	muted = s.TextColor(s.Palette.TextMuted)
-)
-
-// view makes the window's interface. It runs once, as the window opens.
-func (a *app) view() {
-	ui.Column().Style(page).Children(func() {
-		ui.Text("Sookit").Style(title)
-		ui.TextInput(a.name).Placeholder("Your name").Label("Name").Style(s.Width(240))
-		ui.Text(func() string {
-			if n := a.name.Get(); n != "" {
-				return "Hello, " + n + "!"
-			}
-			return "Hello!"
-		}).Style(muted)
-		ui.Row().Style(s.Gap(10)).Children(func() {
-			ui.Button("−").Style(s.Width(44)).OnClick(func() { a.count.Update(func(n int) int { return n - 1 }) })
-			ui.Textf("%d", a.count).Style(s.FontSize(20), s.Width(48), s.TextAlign(s.Center))
-			ui.PrimaryButton("+").Style(s.Width(44)).OnClick(func() { a.count.Update(func(n int) int { return n + 1 }) })
-		})
-	})
-}
+// appVersion is the version reported in the window title and Settings page.
+// mygo.json keeps the packaging version (0.1.0) in step with it.
+const appVersion = "0.1.0-mygo"
 
 func main() {
-	a := newApp()
-	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{
-			Title:     "Sookit",
-			Width:     480,
-			Height:    360,
-			MinWidth:  320,
-			MinHeight: 280,
-			// Opens where the user left it last time.
-			StateKey: "main",
-			// The window shows the interface MyGo draws, not a web page.
-			Content: ui.View(a.view),
-		})
-	})
-	if err := mygo.App.Run(); err != nil {
-		log.Fatal(err)
+	silent := false
+	for _, arg := range os.Args[1:] {
+		switch arg {
+		case "--silent", "-silent":
+			silent = true
+		}
 	}
+	// One Sookit per user session. A second launch forwards its command line
+	// to the running instance and exits; --silent second launches stay silent.
+	if !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
+	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
+		for _, a := range args {
+			if a == "--silent" || a == "-silent" {
+				return
+			}
+		}
+		if current != nil {
+			current.showMain()
+		}
+	})
+
+	a, err := app.New(appVersion)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Sookit 初始化失败:", err)
+		os.Exit(1)
+	}
+	d := newDesktop(a, silent)
+	current = d
+	d.run()
 }
+
+// current is the single desktop controller, used by OnSecondInstance.
+var current *desktop
