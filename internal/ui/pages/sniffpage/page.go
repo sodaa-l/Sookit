@@ -321,13 +321,15 @@ func (p *Page) infoCardView() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Center)).Children(func() {
 			// Cover stays on the left of the info card; the title, metadata and
 			// cover controls sit to its right, all above the formats panel.
+			// The cover region is 20% larger proportionally than the original
+			// 176x104 box (211.2x124.8 DIP); the image fills it with Fit Cover.
 			ui.Box().Style(
-				s.Width(176), s.Height(104), s.Radius(10), s.Align(s.Center), s.Justify(s.Center),
+				s.Width(float32(176*1.2)), s.Height(float32(104*1.2)), s.Radius(10), s.Align(s.Center), s.Justify(s.Center),
 				s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 				s.Overflow(s.Clip),
 			).Label("视频封面").Key("sniff-cover").Children(func() {
 				ui.Show(func() bool { return p.cover.Get() != nil }, func() {
-					ui.Image(func() ui.ImageSource { return p.cover.Get() }).Fit(ui.Cover).
+					ui.Image(func() ui.ImageSource { return p.cover.Get() }).Fit(ui.Contain).
 						Style(s.Width(s.Fill), s.Height(s.Fill))
 				})
 				ui.Show(func() bool { return p.cover.Get() == nil }, func() {
@@ -522,10 +524,9 @@ func (p *Page) optionCard(cell optionCell) {
 			).Tooltip(opt.Title)
 			ui.Text(opt.Subtitle).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…")).
 				Tooltip(opt.Subtitle)
-			// At the 13 DIP floor, a long HLS spec no longer fits one line in a
-			// three-column card; wrap to at most two lines instead of hiding it.
-			ui.Text(opt.Spec).Style(s.Font("monospace"), s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.MaxLines(2), s.LineHeight(1.25)).
-				Tooltip(opt.Spec)
+			// Raw yt-dlp/HLS format specs (hls-1131+hls-audio-...) stay in the
+			// table view and download metadata; the default view intentionally
+			// shows only the human-facing title and subtitle like OptionRow.
 		})
 		p.optionSelectionMark(selected)
 	})

@@ -29,7 +29,7 @@
 
 ## 交付后追加（2026-12-20，按用户反馈，见决策 85）
 
-- 版本号对齐旧 PyQt6 规则：`build.261220.1`（应用/窗口/tag/更新默认）与 `261220.1`（mygo.json 打包版本）；根包 `version_test.go` 校验三处同步/日期合法性/资产名；构建脚本与 CI 增加校验；构建脚本将 MyGo 原始 NSIS 输出规范命名为 `dist/Sookit-Setup-261220.6.exe` 并据此写 build-info。
+- 版本号对齐旧 PyQt6 规则：`build.261220.1`（应用/窗口/tag/更新默认）与 `261220.1`（mygo.json 打包版本）；根包 `version_test.go` 校验三处同步/日期合法性/资产名；构建脚本与 CI 增加校验；构建脚本将 MyGo 原始 NSIS 输出规范命名为 `dist/Sookit-Setup-261220.7.exe` 并据此写 build-info。
 - 文档迁移：旧 AGENTS.md 通用工程守则并入新仓 AGENTS.md；新建 docs/DEVELOPMENT.md（Go/MyGo 架构、模块、旧行为约定、版本/发布规范、决策索引）；旧 decisions/ 逐条判断后迁移 51 条原文到 docs/decisions/01–73，其余 22 条在 docs/decisions/README.md 逐条说明未迁移原因与新对应；原单文件 docs/decisions.md 拆分为 docs/decisions/74–85，新仓继续沿用 docs/decisions/NN-slug.md 规范。
 
 ## 交付后追加（2026-12-20 17:30，按用户反馈，决策 86）
@@ -52,9 +52,13 @@
 
 - 默认视图选中态改为原仓 OptionRow 风格：移除「已选」文字徽标，卡片右侧放固定 18 DIP 圆形指示器——未选中为空心描边，选中为强调色实心圆 + 白色对勾（`kit.Get("check")`，13 DIP），选中标题变强调色；卡片外层改为横向 Row，圆形固定尺寸不改变几何。圆形无障碍标签「已选」/「未选中」供测试读取；扩展几何回归测试每步断言 1 个已选 + 5 个未选中；无头渲染截图检查选中/未选中外观与三列布局。全量测试/vet 通过，同日修订版本递增为 `build.261220.6` / `261220.6`。
 
+## 交付后追加（2026-12-20 18:17，决策 91）
+
+- 默认视图继续精简：卡片移除第三行 `hls-xxxx…` 原始规格，只保留标题/副标题/右侧圆形勾；底栏摘要只显示选中类型+分辨率/码率（`已选: 视频 1280p` / `已选: 音频 64kbps`），表格视图摘要与下载 metadata 不变。封面区域等比放大 20%：176×104 → 211.2×124.8 DIP，图片由 `Fit(Cover)` 改为 `Fit(Contain)`，完整显示不裁切填充。更新布局/几何回归断言（封面尺寸与比例、无 `hls-`/`格式 ` 文本、各点击步骤摘要），无头渲染（16:9 测试封面 + HLS 夹具）截图自检通过。全量测试/vet 通过；同日修订版本递增为 `build.261220.7` / `261220.7`。
+
 ## 最终交付
 
-- 便携目录：dist/Sookit-261220.6-windows-amd64/；zip：dist/Sookit-261220.6-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.6.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.6-amd64.exe）；元数据：dist/build-info.txt。
+- 便携目录：dist/Sookit-261220.7-windows-amd64/；zip：dist/Sookit-261220.7-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.7.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.7-amd64.exe）；元数据：dist/build-info.txt。
 - 分支 feat/mygo-native-rewrite 本地提交；无 remote、未 push、未对外发布。旧仓未改，真实用户数据未触碰（全部测试使用 .tmp 隔离目录）。
 
 ## 已知限制/人工后续

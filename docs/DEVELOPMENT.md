@@ -109,13 +109,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 
 ## 版本号规范（旧 PyQt6 规则，决策 85）
 
-格式 `YYMMDD.N`：日期 + 当天递增序号（当天首个版本 N=1），例如 `261220.6`。**三处同步**：
+格式 `YYMMDD.N`：日期 + 当天递增序号（当天首个版本 N=1），例如 `261220.7`。**三处同步**：
 
 | 位置 | 形式 | 当前值 |
 |---|---|---|
-| `main.go` `appVersion`（窗口标题/设置页/托盘） | 带 `build.` 前缀：`build.YYMMDD.N` | `build.261220.6` |
-| `mygo.json` `version`（MyGo 打包/安装器元数据） | 不带前缀：`YYMMDD.N` | `261220.6` |
-| `internal/update/version.go` `DefaultCurrentVersion`（空 Current 的更新检查缺省） | 带 `build.` 前缀 | `build.261220.6` |
+| `main.go` `appVersion`（窗口标题/设置页/托盘） | 带 `build.` 前缀：`build.YYMMDD.N` | `build.261220.7` |
+| `mygo.json` `version`（MyGo 打包/安装器元数据） | 不带前缀：`YYMMDD.N` | `261220.7` |
+| `internal/update/version.go` `DefaultCurrentVersion`（空 Current 的更新检查缺省） | 带 `build.` 前缀 | `build.261220.7` |
 
 - 根包 `version_test.go` 强制校验三处同步、日期合法性、语义化/日期解析及更新资产名；`scripts/build-release.ps1` 构建前再次校验。升版时三处一起改并运行测试，禁止只改一处。
 - **Release tag**：必须带前缀 `build.YYMMDD.N`（与 `APP_VERSION` 一致）；纯数字 `YYMMDD.N` 会被旧比较规则视为语义化。
@@ -157,6 +157,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 | 85 | 版本号对齐旧规则与旧文档迁移治理 | 版本 `build.YYMMDD.rev` / 打包 `YYMMDD.rev` 三处同步并有测试/脚本校验；tag `build.*`、安装器规范名 `Sookit-Setup-YYMMDD.rev.exe`；决策按 `docs/decisions/NN-slug.md` 管理，旧适用决策原文迁入、未迁移项逐条说明 | [85-version-rule-and-legacy-doc-migration.md](decisions/85-version-rule-and-legacy-doc-migration.md) |
 | 86 | 视频嗅探页上下布局与底部固定操作栏 | 页头→URL 卡→整宽视频信息卡→整宽可滚动格式面板→固定底栏（保存目录/浏览/打开目录/已选摘要/立即下载）；无后端变更，Key 保持不变（下载按钮文案改「立即下载」） | [86-sniff-page-vertical-layout.md](decisions/86-sniff-page-vertical-layout.md) |
 | 87 | 嗅探默认视图自适应多列卡片 | 按选项数选列（≤3 用 n 列、4 用 2×2、≥5 每行 3 且末行均分铺满）；`optionRow.Cells` 等宽；卡片白底/选中强调描边浅底、三行信息单行省略+Tooltip；新增自适应列与三列几何测试 | [87-sniff-default-view-adaptive-grid.md](decisions/87-sniff-default-view-adaptive-grid.md) |
+| 91 | 默认视图精简与封面区域放大 | 默认卡片去掉 hls 原始规格行，只留标题/副标题/圆形勾；底栏摘要改为 `已选: 视频 1280p` / `已选: 音频 64kbps`；封面盒 176×104→211.2×124.8（+20%）且 `Fit(Contain)` 不再裁切填充；表格输出/元数据不变 | [91-cleaner-default-view-and-cover.md](decisions/91-cleaner-default-view-and-cover.md) |
 | 90 | 默认视图原仓风格圆形对勾 | 移除「已选」文字徽标；卡片右侧 18 DIP 固定圆（未选中空心描边，选中强调色实心+白色勾），选中标题强调色；无障碍标签已选/未选中供测试，几何仍稳定 | [90-legacy-style-option-check.md](decisions/90-legacy-style-option-check.md) |
 | 89 | 嗅探默认视图卡片点击几何稳定 | 选中不再改边框宽度（固定 1px，只换强调色/浅底/徽标），标题行固定 22 DIP；回归测试逐项断言点击同排/跨组/重复点击后 6 张卡片 X/Y/W/H 与基线完全一致 | [89-stabilize-option-card-geometry.md](decisions/89-stabilize-option-card-geometry.md) |
 | 88 | 全站最小字号下限 13 DIP | 57 处 11/12 DIP 显式字号提高到 13 DIP，原 13+ 保留层级；主题基准固定 14 DIP；默认视图长规格最多两行换行+Tooltip；`TestFontFloor13DIP` 扫描源码与主题；逐页截图验证 | [88-minimum-font-size-13dip.md](decisions/88-minimum-font-size-13dip.md) |

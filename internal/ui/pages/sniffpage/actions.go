@@ -399,7 +399,14 @@ func (p *Page) mediaSummary() string {
 	}
 	if p.viewMode.Get() == ViewDefault {
 		if opt, ok := p.selectedOption(); ok {
-			return fmt.Sprintf("已选: %s · 格式 %s", opt.Title, opt.Spec)
+			// Default view is a single-choice human-facing picker: show only
+			// whether the choice is a video or audio option plus its
+			// resolution/bitrate title. Raw format IDs stay in download metadata.
+			kind := "视频"
+			if p.selKind.Get() == sniff.OptionKindAudio {
+				kind = "音频"
+			}
+			return fmt.Sprintf("已选: %s %s", kind, opt.Title)
 		}
 		return "请先选择一个画质或音质"
 	}

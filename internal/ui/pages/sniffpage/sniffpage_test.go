@@ -8,10 +8,10 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -246,8 +246,8 @@ func TestSniffByEnterShowsInfoAndDefaultCards(t *testing.T) {
 	if p.selKind.Peek() != sniff.OptionKindVideo || p.selIndex.Peek() != 0 {
 		t.Fatalf("default selection = %q/%d, want video/0", p.selKind.Peek(), p.selIndex.Peek())
 	}
-	if got := p.mediaSummary(); !strings.Contains(got, "137+140") {
-		t.Fatalf("summary = %q, want default spec 137+140", got)
+	if got := p.mediaSummary(); got != "已选: 视频 1080p" {
+		t.Fatalf("summary = %q, want 已选: 视频 1080p", got)
 	}
 	if got := countExact(tt.Texts(), "已选"); got != 1 {
 		t.Fatalf("selected badges = %d, want 1", got)
@@ -332,7 +332,7 @@ func TestDefaultViewCardsAreMutuallyExclusive(t *testing.T) {
 	if p.selKind.Peek() != sniff.OptionKindAudio || p.selIndex.Peek() != 0 {
 		t.Fatalf("after audio click selection = %q/%d, want audio/0", p.selKind.Peek(), p.selIndex.Peek())
 	}
-	if !tt.HasText("已选: 160kbps · 格式 251") {
+	if !tt.HasText("已选: 音频 160kbps") {
 		t.Fatalf("summary missing audio choice; texts=%q", tt.Texts())
 	}
 	if got := countExact(tt.Texts(), "已选"); got != 1 {
@@ -344,7 +344,7 @@ func TestDefaultViewCardsAreMutuallyExclusive(t *testing.T) {
 	if p.selKind.Peek() != sniff.OptionKindVideo || p.selIndex.Peek() != 1 {
 		t.Fatalf("after video click selection = %q/%d, want video/1", p.selKind.Peek(), p.selIndex.Peek())
 	}
-	if !tt.HasText("已选: 720p · 格式 247+251") {
+	if !tt.HasText("已选: 视频 720p") {
 		t.Fatalf("summary missing 720p choice; texts=%q", tt.Texts())
 	}
 	if got := countExact(tt.Texts(), "已选"); got != 1 {
@@ -356,7 +356,7 @@ func TestDefaultViewCardsAreMutuallyExclusive(t *testing.T) {
 	if p.selIndex.Peek() != 2 || p.selKind.Peek() != sniff.OptionKindVideo {
 		t.Fatalf("after 360p click selection = %q/%d, want video/2", p.selKind.Peek(), p.selIndex.Peek())
 	}
-	if !tt.HasText("已选: 360p · 格式 18") {
+	if !tt.HasText("已选: 视频 360p") {
 		t.Fatalf("summary missing 360p choice; texts=%q", tt.Texts())
 	}
 }
@@ -1085,6 +1085,13 @@ func TestSniffLayoutIsVerticalWithBottomActionBar(t *testing.T) {
 	if !ok {
 		t.Fatalf("cover box not found; texts=%q", tt.Texts())
 	}
+	// The cover region is enlarged proportionally by 20%: 176x104 -> 211.2x124.8.
+	if math.Abs(float64(cover.W)-211.2) > 0.6 || math.Abs(float64(cover.H)-124.8) > 0.6 {
+		t.Fatalf("cover region = %vx%v DIP, want 211.2x124.8 (+20%% from 176x104)", cover.W, cover.H)
+	}
+	if got := cover.W / cover.H; math.Abs(float64(got)-176.0/104.0) > 0.01 {
+		t.Fatalf("cover region aspect ratio = %v, want 176/104 (proportional scale)", got)
+	}
 	title, ok := tt.Find("测试视频")
 	if !ok {
 		t.Fatalf("title not found; texts=%q", tt.Texts())
@@ -1279,16 +1286,19 @@ func TestOptionCardsKeepGeometryWhenSelectionChanges(t *testing.T) {
 	// Three video and three audio cards with long HLS specs like the real
 	// X/live formats: selecting a card must not change any card's box.
 	p.info.Set(&sniff.Info{Title: "测试视频", Channel: "测试频道", Duration: 3725, ID: "abc123DEF45"})
-	p.videoRows.Set(buildOptionRows(sniff.OptionKindVideo, []sniff.ViewOption{
+	videoOpts := []sniff.ViewOption{
 		{ID: "v1", Kind: sniff.OptionKindVideo, Title: "1280p", Subtitle: "avc1+音频 · mp4", Spec: "hls-1131+hls-audio-128000-Audio"},
 		{ID: "v2", Kind: sniff.OptionKindVideo, Title: "852p", Subtitle: "avc1+音频 · mp4", Spec: "hls-561+hls-audio-128000-Audio"},
 		{ID: "v3", Kind: sniff.OptionKindVideo, Title: "568p", Subtitle: "avc1+音频 · mp4", Spec: "hls-285+hls-audio-128000-Audio"},
-	}))
-	p.audioRows.Set(buildOptionRows(sniff.OptionKindAudio, []sniff.ViewOption{
+	}
+	audioOpts := []sniff.ViewOption{
 		{ID: "a1", Kind: sniff.OptionKindAudio, Title: "128kbps", Subtitle: "mp4", Spec: "hls-audio-128000-Audio"},
 		{ID: "a2", Kind: sniff.OptionKindAudio, Title: "64kbps", Subtitle: "mp4", Spec: "hls-audio-64000-Audio"},
 		{ID: "a3", Kind: sniff.OptionKindAudio, Title: "32kbps", Subtitle: "mp4", Spec: "hls-audio-32000-Audio"},
-	}))
+	}
+	p.viewOpts.Set(sniff.ViewOptions{Video: videoOpts, Audio: audioOpts})
+	p.videoRows.Set(buildOptionRows(sniff.OptionKindVideo, videoOpts))
+	p.audioRows.Set(buildOptionRows(sniff.OptionKindAudio, audioOpts))
 	p.selKind.Set(sniff.OptionKindVideo)
 	p.selIndex.Set(0)
 	tt := ui.NewTester(p.View, 880, 820)
@@ -1312,6 +1322,16 @@ func TestOptionCardsKeepGeometryWhenSelectionChanges(t *testing.T) {
 		}
 		baseline[label] = r
 	}
+	// The default view shows only title + human subtitle: raw hls-xxxx specs
+	// must not appear anywhere, and the summary names kind + title only.
+	if tt.HasText("hls-") || tt.HasText("格式 ") {
+		t.Fatalf("raw format specs leaked into default view: %q", tt.Texts())
+	}
+	if got := p.mediaSummary(); got != "已选: 视频 1280p" {
+		t.Fatalf("initial summary = %q, want 已选: 视频 1280p", got)
+	}
+	videoTitles := []string{"1280p", "852p", "568p"}
+	audioTitles := []string{"128kbps", "64kbps", "32kbps"}
 	// Before the fix, the selected card's dynamic 2px border made it 2 DIP
 	// wider and taller, shifting the neighbouring cards; the appearing badge
 	// also made rows with a selected card taller.
@@ -1353,6 +1373,19 @@ func TestOptionCardsKeepGeometryWhenSelectionChanges(t *testing.T) {
 		if got := countExact(tt.Texts(), "未选中"); got != len(cardLabels)-1 {
 			t.Fatalf("%s: unselected circle count = %d, want %d", step.reason, got, len(cardLabels)-1)
 		}
+		wantSummary := "已选: 视频 " + videoTitles[step.index]
+		if step.kind == sniff.OptionKindAudio {
+			wantSummary = "已选: 音频 " + audioTitles[step.index]
+		}
+		if got := p.mediaSummary(); got != wantSummary {
+			t.Fatalf("%s: summary = %q, want %q", step.reason, got, wantSummary)
+		}
+		if !tt.HasText(wantSummary) {
+			t.Fatalf("%s: bottom bar does not show %q; texts=%q", step.reason, wantSummary, tt.Texts())
+		}
+		if tt.HasText("hls-") || tt.HasText("格式 ") {
+			t.Fatalf("%s: raw format specs leaked into default view: %q", step.reason, tt.Texts())
+		}
 	}
 	if got := countExact(tt.Texts(), "已选"); got != 1 {
 		t.Fatalf("selected check count = %d, want exactly 1", got)
@@ -1374,7 +1407,7 @@ func TestDarkThemeRenders(t *testing.T) {
 	}
 	submitURLViaEnter(t, tt, testVideoURL)
 	waitFor(t, tt, "dark sniff result", func() bool { return tt.HasText("测试视频") && !p.sniffing.Peek() })
-	if !tt.HasExactText("1080p") || !tt.HasText("已选: 1080p") {
+	if !tt.HasExactText("1080p") || !tt.HasText("已选: 视频 1080p") {
 		t.Fatalf("dark theme cards missing; texts=%q", tt.Texts())
 	}
 	waitFor(t, tt, "dark cover", func() bool { return p.cover.Peek() != nil })
