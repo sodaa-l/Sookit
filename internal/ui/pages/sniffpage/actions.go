@@ -335,47 +335,6 @@ func (p *Page) syncTableSel() {
 	p.tableSel.Set(ids)
 }
 
-func (p *Page) predictedExt(ids []string) string {
-	byID := map[string]sniff.Format{}
-	for _, f := range p.tableFormats.Get() {
-		byID[f.FormatID] = f
-	}
-	if len(ids) == 1 {
-		if f, ok := byID[ids[0]]; ok {
-			return f.Ext
-		}
-		return ""
-	}
-	if len(ids) == 2 {
-		a, okA := byID[ids[0]]
-		b, okB := byID[ids[1]]
-		if okA && okB {
-			if a.Type == sniff.TypeVideoOnly && b.Type == sniff.TypeAudioOnly {
-				return sniff.MergedExt(a.VCodec, b.ACodec, a.Ext, b.Ext)
-			}
-			if b.Type == sniff.TypeVideoOnly && a.Type == sniff.TypeAudioOnly {
-				return sniff.MergedExt(b.VCodec, a.ACodec, b.Ext, a.Ext)
-			}
-		}
-	}
-	if len(ids) > 1 {
-		ext := ""
-		for _, id := range ids {
-			f, ok := byID[id]
-			if !ok || f.Ext == "" {
-				return ""
-			}
-			if ext == "" {
-				ext = f.Ext
-			} else if ext != f.Ext {
-				return ""
-			}
-		}
-		return ext
-	}
-	return ""
-}
-
 // needsMergeWarning mirrors the legacy _predict_mkv_merge: only exactly one
 // video-only plus one audio-only stream can trigger the mkv warning.
 func (p *Page) needsMergeWarning(ids []string) bool {
@@ -420,7 +379,9 @@ func (p *Page) specForSelection(ids []string) string {
 
 func (p *Page) mediaSummary() string {
 	if p.info.Get() == nil {
-		return "尚未嗅探"
+		// Keep the summary element as the flexible gap before the download
+		// action, but do not show a redundant "尚未嗅探" label.
+		return ""
 	}
 	if p.viewMode.Get() == ViewDefault {
 		if opt, ok := p.selectedOption(); ok {
@@ -442,11 +403,10 @@ func (p *Page) mediaSummary() string {
 	if len(ids) == 0 {
 		return "请至少勾选一个格式"
 	}
-	out := "已选: " + strings.Join(ids, " + ")
-	if ext := p.predictedExt(ids); ext != "" {
-		out += " · 预测合并扩展名: " + ext
-	}
-	return out
+	// The bottom bar shows only what is selected. The former
+	// "· 预测合并扩展名: <ext>" suffix was redundant UI copy (download/merge
+	// behavior still comes from the selected formats, not from this label).
+	return "已选: " + strings.Join(ids, " + ")
 }
 
 // onDownloadClick validates the current selection and either enqueues or asks

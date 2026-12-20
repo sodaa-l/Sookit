@@ -427,16 +427,6 @@ func (p *Page) infoCardView() {
 	})
 }
 
-func (p *Page) outDirHint() string {
-	if strings.TrimSpace(p.outDir.Get()) != "" {
-		return "保存到指定目录"
-	}
-	if p.app != nil {
-		return "默认保存到 " + p.app.DownloadsDir()
-	}
-	return "留空时保存到系统下载目录"
-}
-
 func (p *Page) contentPanelView() {
 	// The panel has no right padding: its scroll areas reach the shared white
 	// card's right edge so MyGo paints their vertical scrollbar there. Right
@@ -511,9 +501,6 @@ func (p *Page) bottomBarView() {
 					Style(s.MinWidth(104), s.NoShrink(true)).Key("sniff-download").OnClick(p.onDownloadClick)
 			})
 		})
-		ui.Text(func() string { return p.outDirHint() }).
-			Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).
-			Tooltip(func() string { return p.outDirHint() }).Key("sniff-outdir-hint")
 	})
 }
 
@@ -533,7 +520,9 @@ func (p *Page) defaultViewBody() {
 		video := p.videoRows.Get()
 		audio := p.audioRows.Get()
 		if info == nil {
-			kit.EmptyState("等待嗅探", "粘贴视频链接并点击「嗅探」，这里会列出可选画质")
+			// Waiting for the first sniff: the info card already carries the
+			// title/status, so the media panel stays intentionally empty instead
+			// of repeating a second waiting placeholder.
 			return
 		}
 		if len(video) == 0 && len(audio) == 0 {
@@ -665,9 +654,7 @@ func (p *Page) tableViewBody() {
 				info := p.info.Get()
 				formats := p.tableFormats.Get()
 				if info == nil {
-					ui.Column().Style(s.Width(s.Fill), s.PaddingRight(tableInsetX)).Children(func() {
-						kit.EmptyState("等待嗅探", "粘贴视频链接并点击「嗅探」，这里会列出可选画质")
-					})
+					// No repeated waiting placeholder in table view either.
 					return
 				}
 				if len(formats) == 0 {

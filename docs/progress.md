@@ -140,6 +140,12 @@
 - 用户要求表格中“视频+音频”组合流不能与单独的音频流或视频流同时选。更新 internal/ui/pages/sniffpage/actions.go onFormatToggle：选中 TypeVideoAudio 时取消所有已选 TypeVideoAudio/TypeVideoOnly/TypeAudioOnly；选中 TypeVideoOnly 或 TypeAudioOnly 时取消同类型其它项以及所有 TypeVideoAudio；单独视频流+单独音频流仍可同时选，TypeOther 不受影响；取消勾选只清自身；syncTableSel/predictedExt/下载逻辑/预设 buildTable 未改。
 - 更新 TestTableViewSelectionAndViewPreference：初始 [18] 组合→点 137→[137]（18取消）→点248→[248]→点140→[140,248] 允许单流对→点251→[251,248]→点18→[18]（251/248取消）→再点18取消为空→点137+140→[140,137]→点18→[18]；期间断言 Checked 与 summary 文本同步。嗅探页测试通过。新增 docs/decisions/104-table-combined-vs-standalone-selection.md，DEVELOPMENT 索引更新；未构建发布包，版本仍 .13。
 
+## 交付后追加（2026-12-21 00:42，决策 105）
+
+- 用户圈图要求删除：①未嗅探时主区重复空态（图标+“等待嗅探”+“粘贴视频链接并点击「嗅探」，这里会列出可选画质”）；②底栏“尚未嗅探”；③底栏“默认保存到 <path>”。随后要求底栏合并格式文案也去掉。
+- 实现：sniffpage defaultViewBody/tableViewBody 在 info==nil 时直接 return（信息卡标题/引导、无格式空态、字幕提示保留）；actions.go mediaSummary info nil 返回 ""（保留 Grow 占位）；删除 outDirHint() 与底栏第二行 Text Key sniff-outdir-hint；mediaSummary 表格只返回“已选: id + id”，删掉“· 预测合并扩展名: …”后缀及无用的 predictedExt helper；needsMergeWarning/specForSelection/MergedExt/确认弹窗/真实 yt-dlp spec 未改。底栏变单行。
+- 测试：TestInitialEmptyState 改断言等待空态文案不出现、countExact("等待嗅探")==1（信息卡）、无尚未嗅探/默认保存到等；TestBrowseOutputDirViaInjectedPicker 选择目录后确认四种提示不出现；TestTableViewSelectionAndViewPreference 摘要期望“已选: 18”并断言无“预测合并扩展名/合并扩展名”；TestNonStandardPairRequiresConfirmation 摘要“已选: 140 + 247”无后缀且仍弹非标准确认。新增 docs/decisions/105-remove-redundant-sniff-copy.md，DEVELOPMENT 索引更新，104 测试描述加后续说明；未构建发布包，版本仍 .13。
+
 ## 最终交付
 
 - 便携目录：dist/Sookit-261220.13-windows-amd64/；zip：dist/Sookit-261220.13-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.13.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.13-amd64.exe）；元数据：dist/build-info.txt。

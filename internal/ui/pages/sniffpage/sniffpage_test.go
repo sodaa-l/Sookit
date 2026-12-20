@@ -174,8 +174,19 @@ func TestInitialEmptyState(t *testing.T) {
 	if !tt.HasText("待命") {
 		t.Fatalf("status badge missing; texts=%q", tt.Texts())
 	}
-	if !tt.HasText("粘贴视频链接并点击「嗅探」，这里会列出可选画质") {
-		t.Fatalf("default-view empty hint missing; texts=%q", tt.Texts())
+	// The redundant waiting placeholder inside the media panel is gone; the
+	// info card keeps its single "等待嗅探" title above.
+	if tt.HasText("粘贴视频链接并点击「嗅探」，这里会列出可选画质") {
+		t.Fatalf("redundant default-view waiting hint should be removed; texts=%q", tt.Texts())
+	}
+	if got := countExact(tt.Texts(), "等待嗅探"); got != 1 {
+		t.Fatalf("waiting title count = %d, want only the info-card title (1); texts=%q", got, tt.Texts())
+	}
+	if tt.HasText("尚未嗅探") {
+		t.Fatalf("redundant 尚未嗅探 bottom-bar summary should be removed; texts=%q", tt.Texts())
+	}
+	if tt.HasText("默认保存到") || tt.HasText("保存到指定目录") || tt.HasText("留空时保存到系统下载目录") {
+		t.Fatalf("save-directory hint should be removed; texts=%q", tt.Texts())
 	}
 	if env.page.titleText() != "等待嗅探" {
 		t.Fatalf("title = %q, want 等待嗅探", env.page.titleText())
@@ -198,9 +209,10 @@ func TestInitialEmptyState(t *testing.T) {
 	if err := tt.Click("音视频"); err != nil {
 		t.Fatalf("click media tab: %v", err)
 	}
-	waitFor(t, tt, "back to default view", func() bool {
-		return tt.HasText("粘贴视频链接并点击「嗅探」，这里会列出可选画质")
-	})
+	settle(tt)
+	if tt.HasText("粘贴视频链接并点击「嗅探」，这里会列出可选画质") {
+		t.Fatalf("redundant waiting hint must stay removed after returning from subtitles; texts=%q", tt.Texts())
+	}
 	if u := tt.Untracked(); len(u) != 0 {
 		t.Fatalf("untracked signal reads after tab switch: %v", u)
 	}
@@ -387,8 +399,11 @@ func TestTableViewSelectionAndViewPreference(t *testing.T) {
 	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"18"}) {
 		t.Fatalf("preset table selection = %v, want [18]", got)
 	}
-	if !tt.HasText("已选: 18 · 预测合并扩展名: mp4") {
+	if !tt.HasText("已选: 18") {
 		t.Fatalf("table summary missing preset; texts=%q", tt.Texts())
+	}
+	if tt.HasText("预测合并扩展名") || tt.HasText("合并扩展名") {
+		t.Fatalf("bottom-bar predicted merge-extension copy should be removed; texts=%q", tt.Texts())
 	}
 	// A combined video+audio format is an alternative to standalone streams:
 	// selecting video-only 137 must deselect combined 18 (and nothing else).
@@ -438,8 +453,11 @@ func TestTableViewSelectionAndViewPreference(t *testing.T) {
 	if !tt.Checked("选择 18") || tt.Checked("选择 251") || tt.Checked("选择 248") {
 		t.Fatalf("checkbox state after selecting combined 18: 18=%v 251=%v 248=%v", tt.Checked("选择 18"), tt.Checked("选择 251"), tt.Checked("选择 248"))
 	}
-	if !tt.HasText("已选: 18 · 预测合并扩展名: mp4") {
+	if !tt.HasText("已选: 18") {
 		t.Fatalf("summary missing combined selection; texts=%q", tt.Texts())
+	}
+	if tt.HasText("预测合并扩展名") {
+		t.Fatalf("merged-extension copy reappeared after selecting combined 18; texts=%q", tt.Texts())
 	}
 	// Unchecking combined 18 leaves nothing selected, then build a standalone
 	// pair again and let combined 18 replace it in one click.
@@ -599,11 +617,11 @@ func TestNonStandardPairRequiresConfirmation(t *testing.T) {
 	if got := p.tableSel.Peek(); !slices.Equal(got, []string{"140", "247"}) {
 		t.Fatalf("preset selection = %v, want [140 247]", got)
 	}
-	if want := sniff.MergedExt("vp9", "mp4a", "webm", "m4a"); want != "mkv" {
-		t.Fatalf("fixture merged ext = %q, want mkv", want)
+	if !tt.HasText("已选: 140 + 247") {
+		t.Fatalf("standalone pair summary missing; texts=%q", tt.Texts())
 	}
-	if !tt.HasText("预测合并扩展名: mkv") {
-		t.Fatalf("predicted mkv ext missing; texts=%q", tt.Texts())
+	if tt.HasText("预测合并扩展名") {
+		t.Fatalf("bottom-bar predicted merge-extension copy should be removed; texts=%q", tt.Texts())
 	}
 	if err := tt.Click("立即下载"); err != nil {
 		t.Fatalf("click download: %v", err)
@@ -1074,8 +1092,10 @@ func TestBrowseOutputDirViaInjectedPicker(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("PickDirFunc was not called")
 	}
-	if !tt.HasText("保存到指定目录") {
-		t.Fatalf("outdir hint should reflect the chosen dir; texts=%q", tt.Texts())
+	for _, gone := range []string{"保存到指定目录", "默认保存到", "留空时保存到系统下载目录", "尚未嗅探"} {
+		if tt.HasText(gone) {
+			t.Fatalf("removed bottom-bar copy %q reappeared after choosing a directory; texts=%q", gone, tt.Texts())
+		}
 	}
 	if err := tt.Focus("保存目录输入"); err != nil {
 		t.Fatalf("focus output dir: %v", err)
