@@ -1,6 +1,5 @@
-// Package shell is Sookit's native main-window shell: a fixed full-height
-// branded navigation sidebar (two thirds of the old 250 DIP width, about
-// 166.67 DIP) and a state-preserving page host.
+// Package shell is Sookit's native main-window shell: a fixed 200 DIP,
+// full-height branded navigation sidebar and a state-preserving page host.
 // Its chrome follows mygo-music's hidden-title-bar composition: the native
 // buttons stay above the view, the sidebar and a floating glass strip are
 // the drag handles, and page content scrolls under the strip.
@@ -217,8 +216,8 @@ func (h *Host) dispatch(fn func()) {
 }
 
 const (
-	// sidebarWidth is the 250 DIP sidebar reduced by one third: 250 × 2/3.
-	sidebarWidth float32 = 250 * 2 / 3
+	// sidebarWidth is the fixed full-height navigation sidebar width in DIP.
+	sidebarWidth float32 = 200
 
 	// sidebarTopInset + brand height + brand gap = 44 DIP, the same vertical
 	// budget the old standalone title bar took before the navigation begins.
