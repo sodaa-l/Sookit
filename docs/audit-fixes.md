@@ -38,7 +38,7 @@
 | L-5 | 已修复 | hasRunningTasks 改名保留但逻辑为 len(Queue.Active())>0（含 WAITING）；关闭确认文案改为“取消所有进行中或等待中的任务” |
 | L-6 | 已修复 | toolspages.preflightOutput 对每个输入比较绝对路径（大小写不敏感）与 os.SameFile，同路径/硬链接即报错，避免 ffmpeg -y 覆盖源；toolspages 全测试通过（新增分支未单测但编译/既有测试全绿） |
 | L-7 | 已修复 | SaveThemeColor 严格校验 6 位 hex；openURL 用 net/url 解析校验 http/https+Host（scheme 大小写不敏感），rundll32 使用 SystemRoot\System32 绝对路径 |
-| L-8 | 已修复（决策 85） | shell goroutineID 仍仅作兜底/Context.Post 为主；版本号已按旧规则统一：appVersion/update.DefaultCurrentVersion=`build.261220.7`、mygo.json=`261220.7`；version_test.go、构建脚本、CI 校验；规范安装器资产 `Sookit-Setup-261220.1.exe` 与更新比较/资产名对齐 |
+| L-8 | 已修复（决策 85） | shell goroutineID 仍仅作兜底/Context.Post 为主；版本号已按旧规则统一：appVersion/update.DefaultCurrentVersion=`build.261220.8`、mygo.json=`261220.8`；version_test.go、构建脚本、CI 校验；规范安装器资产 `Sookit-Setup-261220.1.exe` 与更新比较/资产名对齐 |
 
 ## 额外用户反馈改动
 

@@ -14,7 +14,7 @@
 ## 2. 原生自动更新（MyGo updater）
 1. 运行 `go tool mygo keygen -o <安全目录>` 生成更新签名密钥对；私钥只放密码管理器/CI Secret（`MYGO_UPDATER_PRIVATE_KEY` 或受控路径），公钥写入 `mygo.json` 的 `updates.publicKey`，并配置 `updates.github` / `updates.url`。
 2. 在 `main.go` 启用 MyGo updater 插件（beta.14 的 `plugins/updater` 为纯原生，不拉 WebView；禁止改用 `plugins/updater/native` 或 WebView2 路径）。替换设置页“检查更新仅提示”的降级分支，保留使用签名清单验证/原子替换；接入前必须做篡改清单/离线/中断恢复测试。
-3. 版本号/标签策略已按旧规则对齐（决策 85）：应用/窗口/Release tag 使用 `build.YYMMDD.rev`，`mygo.json version` 使用 `YYMMDD.rev`，`internal/update.DefaultCurrentVersion` 同步；`version_test.go`、构建脚本和 CI 校验。正式发布时仍需人工：①升版三处同步；②创建带 `build.` 前缀的 GitHub Release tag（如 `build.261220.7`）；③上传安装器为规范资产名 `Sookit-Setup-YYMMDD.rev.exe` 与同名 `.sha256`（`scripts/build-release.ps1` 会把 MyGo 原始 NSIS 输出复制为该规范名并写入 build-info SHA-256）；④不要改用纯数字 `YYMMDD.rev` tag（会被旧比较规则当语义化版本）。
+3. 版本号/标签策略已按旧规则对齐（决策 85）：应用/窗口/Release tag 使用 `build.YYMMDD.rev`，`mygo.json version` 使用 `YYMMDD.rev`，`internal/update.DefaultCurrentVersion` 同步；`version_test.go`、构建脚本和 CI 校验。正式发布时仍需人工：①升版三处同步；②创建带 `build.` 前缀的 GitHub Release tag（如 `build.261220.8`）；③上传安装器为规范资产名 `Sookit-Setup-YYMMDD.rev.exe` 与同名 `.sha256`（`scripts/build-release.ps1` 会把 MyGo 原始 NSIS 输出复制为该规范名并写入 build-info SHA-256）；④不要改用纯数字 `YYMMDD.rev` tag（会被旧比较规则当语义化版本）。
 4. 发布签名清单与安装包到受信任 HTTPS/GitHub Release（本任务禁止 push/对外发布，未执行）。
 
 ## 3. 浏览器扩展/本机宿主
@@ -28,6 +28,7 @@
 - 正式分发若捆绑 FFmpeg/ffprobe、aria2c、Deno 或 yt-dlp，需自行核对各工具许可证（FFmpeg LGPL/GPL 配置、aria2c GPL、Deno MIT、yt-dlp Unlicense 等）与源码/许可提供义务；当前 Release 不随包捆绑这些工具。
 - yt-dlp/Deno 更新下载依赖 GitHub 端点；在受限网络/代理环境请验证可达性。更新路径已做 zip-slip 与大小/写入检查；若未来改为自动安装 Sookit 安装器，应为安装器增加内置 SHA-256 或签名校验并 fail-closed，且清理/替换前校验文件名（当前未接自动安装）。
 - 真实 YouTube/X 公网抓取受地区/登录/反爬影响：需要用户网络环境验证，并在必要时升级 yt-dlp、安装 Deno/JS runtime（设置页可下载）或使用 cookies 配置（旧版无 cookies UI，本次未新增）。
+- 封面旧仓版最终兜底的真实防盗链/公网分支需在可访问 YouTube/X 的网络手工确认：常规缩略图失败后依次检查 `%LOCALAPPDATA%/Sookit/covers/fallback_<sha1前16位>.*` 缓存命中、落盘 `.img` 解码、`yt-dlp --write-thumbnail` 产物；日志出现「常规封面加载失败，尝试最终兜底」「封面兜底成功/失败」即触发。当前环境已验证缓存/落盘/yt-dlp 参数/格式诊断/取消（含本地 httptest 默认下载与注入 yt-dlp），公网防盗链未实测。
 
 ## 5. 平台系统级行为验证（需人工在真机）
 - 托盘：Windows 10/11 通知区域图标、开机自启（HKCU Run = 引用路径 + `--silent`）、单实例唤起已有窗口（本机已验证第二静默实例退出与隐藏启动）、关闭动作=隐藏/退出、任务完成动作=退出/关机确认（不要在有未保存工作的机器上测试真实关机）。

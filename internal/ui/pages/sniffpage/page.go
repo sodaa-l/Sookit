@@ -64,6 +64,12 @@ type Page struct {
 	// ThumbFunc downloads one thumbnail URL; nil uses an HTTP GET with UA
 	// Mozilla/5.0 and a 15 second timeout.
 	ThumbFunc func(ctx context.Context, url string) ([]byte, error)
+	// CoverFallbackDownload streams the best thumbnail to disk in the final
+	// fallback; nil uses download.DownloadThumbnail. Test injection only.
+	CoverFallbackDownload func(rawURL, dest string) error
+	// CoverFallbackYTDLP runs yt-dlp's thumbnail extraction stage in the final
+	// fallback; nil builds and runs the real command. Test injection only.
+	CoverFallbackYTDLP func(ctx context.Context, args []string) error
 	// EnqueueFunc overrides app.Queue.AddTask.
 	EnqueueFunc func(queue.TaskSpec) (queue.TaskSnapshot, error)
 	// SubtitleFunc and CommentFunc override subtitle.DownloadSubtitles and
@@ -105,6 +111,7 @@ type Page struct {
 
 	cover        *ui.Signal[*ui.Bitmap]
 	coverLoading *ui.Signal[bool]
+	coverFailed  *ui.Signal[bool]
 	coverOptions *ui.Signal[[]string]
 	coverChoice  *ui.Signal[string]
 	coverSaving  *ui.Signal[bool]
@@ -139,6 +146,10 @@ type Page struct {
 
 	coverMu    sync.Mutex
 	coverPaths map[string]bool
+
+	fallbackMu    sync.Mutex
+	fallbackRun   *coverFallbackRun
+	fallbackTried map[string]bool
 }
 
 // New creates the sniff page. Signals are created here so callbacks posted
@@ -179,6 +190,7 @@ func New(a *app.App) *Page {
 	p.tableSignals = map[string]*ui.Signal[bool]{}
 	p.cover = ui.NewSignal[*ui.Bitmap](nil)
 	p.coverLoading = ui.NewSignal(false)
+	p.coverFailed = ui.NewSignal(false)
 	p.coverOptions = ui.NewSignalFunc([]string(nil), slicesEqual[string])
 	p.coverChoice = ui.NewSignal("无可用封面")
 	p.coverSaving = ui.NewSignal(false)
@@ -200,6 +212,10 @@ func New(a *app.App) *Page {
 	p.subRunning = ui.NewSignal(false)
 	p.subProgress = ui.NewSignal(0.0)
 	p.coverPaths = map[string]bool{}
+	p.fallbackTried = map[string]bool{}
+	if a != nil {
+		a.AddCleanup(p.Stop)
+	}
 	return p
 }
 
@@ -321,16 +337,31 @@ func (p *Page) infoCardView() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Center)).Children(func() {
 			// Cover stays on the left of the info card; the title, metadata and
 			// cover controls sit to its right, all above the formats panel.
-			// The cover region is 20% larger proportionally than the original
-			// 176x104 box (211.2x124.8 DIP); the image fills it with Fit Cover.
+			// Like the legacy CoverImageWidget, the region scales with the window.
+			// With no picture it keeps the 176:104 placeholder proportions and a
+			// border; once a picture arrives its box tightens to the picture's own
+			// aspect ratio, drops the border, and only the picture is rounded.
+			winSize := ui.Current().Size()
+			coverLayout := func() coverGeometry {
+				return coverGeometryFor(winSize.Get(), p.cover.Get())
+			}
 			ui.Box().Style(
-				s.Width(float32(176*1.2)), s.Height(float32(104*1.2)), s.Radius(10), s.Align(s.Center), s.Justify(s.Center),
-				s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-				s.Overflow(s.Clip),
+				s.Width(func() float32 { return coverLayout().W }),
+				s.Height(func() float32 { return coverLayout().H }),
+				s.Align(s.Center), s.Justify(s.Center),
+				s.Dynamic(func() s.Attr {
+					if p.cover.Get() != nil {
+						// No border, background or clipping on the wrapper: the picture
+						// itself is rounded where it is drawn.
+						return s.Of(s.Background(s.Transparent), s.BorderWidth(0), s.Radius(0))
+					}
+					return s.Of(s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(coverCornerRadius))
+				}),
 			).Label("视频封面").Key("sniff-cover").Children(func() {
 				ui.Show(func() bool { return p.cover.Get() != nil }, func() {
 					ui.Image(func() ui.ImageSource { return p.cover.Get() }).Fit(ui.Contain).
-						Style(s.Width(s.Fill), s.Height(s.Fill))
+						Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(coverCornerRadius)).
+						Label("封面图片").Key("sniff-cover-image")
 				})
 				ui.Show(func() bool { return p.cover.Get() == nil }, func() {
 					ui.Column().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
@@ -688,7 +719,7 @@ func (p *Page) coverHint() string {
 	if p.coverLoading.Get() || p.sniffing.Get() {
 		return "正在加载封面…"
 	}
-	if p.failed.Get() {
+	if p.coverFailed.Get() || p.failed.Get() {
 		return "无法加载封面"
 	}
 	return "封面预览"

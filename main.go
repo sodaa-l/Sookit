@@ -13,7 +13,7 @@ import (
 // It follows the legacy PyQt6 rule build.YYMMDD.rev (see docs/DEVELOPMENT.md).
 // mygo.json keeps the packaging version (YYMMDD.rev, without the build. prefix)
 // and internal/update.DefaultCurrentVersion keeps the full value in step.
-const appVersion = "build.261220.7"
+const appVersion = "build.261220.8"
 
 func main() {
 	silent := false

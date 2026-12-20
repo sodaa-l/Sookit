@@ -1075,22 +1075,30 @@ func TestSniffLayoutIsVerticalWithBottomActionBar(t *testing.T) {
 	env := newTestEnv(t)
 	p := env.page
 	p.SniffFunc = staticSniff(sampleInfo(), nil)
+	p.ThumbFunc = func(ctx context.Context, rawURL string) ([]byte, error) {
+		return solidCoverPNG(t, 320, 180, color.RGBA{R: 225, G: 40, B: 190, A: 255}), nil
+	}
 	tt := ui.NewTester(p.View, 880, 820)
 	t.Cleanup(tt.Close)
 	tt.Frame()
 	sniffAndWait(t, env, tt, testVideoURL)
-	waitFor(t, tt, "title after sniff", func() bool { return tt.HasText("测试视频") && !p.sniffing.Peek() })
+	waitFor(t, tt, "title and cover after sniff", func() bool {
+		return tt.HasText("测试视频") && !p.sniffing.Peek() && p.cover.Peek() != nil && !p.coverLoading.Peek()
+	})
+	tt.Frame()
 
 	cover, ok := tt.Find("视频封面")
 	if !ok {
 		t.Fatalf("cover box not found; texts=%q", tt.Texts())
 	}
-	// The cover region is enlarged proportionally by 20%: 176x104 -> 211.2x124.8.
-	if math.Abs(float64(cover.W)-211.2) > 0.6 || math.Abs(float64(cover.H)-124.8) > 0.6 {
-		t.Fatalf("cover region = %vx%v DIP, want 211.2x124.8 (+20%% from 176x104)", cover.W, cover.H)
+	// This test mounts at 880 DIP (below the default 1131-wide window), so the
+	// responsive placeholder width floors at 176 DIP. The loaded 16:9 picture
+	// fills that width and the cover box tightens to the picture's own aspect.
+	if math.Abs(float64(cover.W)-176.0) > 0.8 || math.Abs(float64(cover.H)-99.0) > 0.8 {
+		t.Fatalf("cover region = %.2fx%.2f DIP, want 176x99 for a 16:9 cover at 880 wide", cover.W, cover.H)
 	}
-	if got := cover.W / cover.H; math.Abs(float64(got)-176.0/104.0) > 0.01 {
-		t.Fatalf("cover region aspect ratio = %v, want 176/104 (proportional scale)", got)
+	if got := cover.W / cover.H; math.Abs(float64(got)-16.0/9.0) > 0.02 {
+		t.Fatalf("cover region aspect ratio = %v, want 16/9 (matches loaded picture)", got)
 	}
 	title, ok := tt.Find("测试视频")
 	if !ok {

@@ -78,6 +78,7 @@ func (p *Page) startSniff() {
 		return
 	}
 	gen := p.gen.Add(1)
+	p.cancelCoverFallback()
 	ctx, cancel := context.WithTimeout(context.Background(), p.sniffTimeout())
 	p.cancelMu.Lock()
 	if p.cancel != nil {
@@ -105,6 +106,7 @@ func (p *Page) startSniff() {
 	p.contentTab.Set(0)
 	p.cover.Set(nil)
 	p.coverLoading.Set(false)
+	p.coverFailed.Set(false)
 	p.lastKey, p.lastTaskID = "", ""
 
 	// Like the legacy page, a YouTube id lets us fetch the best thumbnail
@@ -791,9 +793,11 @@ func (p *Page) startCoverLoad(gen uint64, thumbs []sniff.Thumbnail) {
 					return
 				}
 				p.coverLoading.Set(false)
+				p.coverFailed.Set(true)
 				if lastErr != nil {
 					p.appendLog("封面加载失败: " + lastErr.Error())
 				}
+				p.maybeStartCoverFallback(gen)
 			})
 			return
 		}
@@ -804,9 +808,12 @@ func (p *Page) startCoverLoad(gen uint64, thumbs []sniff.Thumbnail) {
 			p.coverLoading.Set(false)
 			bmp, err := ui.DecodeBitmap(data)
 			if err != nil {
+				p.coverFailed.Set(true)
 				p.appendLog("封面解码失败: " + err.Error())
+				p.maybeStartCoverFallback(gen)
 				return
 			}
+			p.coverFailed.Set(false)
 			p.cover.Set(bmp)
 		})
 	}()

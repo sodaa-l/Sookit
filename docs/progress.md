@@ -56,6 +56,15 @@
 
 - 默认视图继续精简：卡片移除第三行 `hls-xxxx…` 原始规格，只保留标题/副标题/右侧圆形勾；底栏摘要只显示选中类型+分辨率/码率（`已选: 视频 1280p` / `已选: 音频 64kbps`），表格视图摘要与下载 metadata 不变。封面区域等比放大 20%：176×104 → 211.2×124.8 DIP，图片由 `Fit(Cover)` 改为 `Fit(Contain)`，完整显示不裁切填充。更新布局/几何回归断言（封面尺寸与比例、无 `hls-`/`格式 ` 文本、各点击步骤摘要），无头渲染（16:9 测试封面 + HLS 夹具）截图自检通过。全量测试/vet 通过；同日修订版本递增为 `build.261220.7` / `261220.7`。
 
+## 交付后追加（2026-12-20 18:43，决策 92）
+
+- 封面四项改造（用户要求「尺寸随窗口伸缩；无封面才带边框；圆角只裁实际图片区域；兜底采用回原仓版」，并确认「得到封面后封面区域与图片区域一致」）：
+  - `coverGeometryFor` 随 `ui.Context.Size()` 窗口宽度等比伸缩：1131 宽时占位 211.2×124.8，966→180.4×106.6，1440→268.9×158.9，下限 176、无上限。
+  - 取得位图后按图片原始宽高比在响应式槽位内最大等比重排外框；1131 宽 16:9 图外框=实际图片 211.2×118.8；窗口缩放时外框/图片同步变化；外框无边框/背景/裁剪，16 DIP 圆角只由 `ui.Image.Radius(16)` 绘制在实际图片上；占位态保留 1 DIP Border 与 16 圆角。
+  - 旧仓三级最终兜底：`cover_fallback.go` 缓存 `fallback_<sha1前16>`（排除 .img）→ 默认 `download.DownloadThumbnail` 落盘 `.img` 解码 → yt-dlp `--write-thumbnail` 参数/超时/重试/输出模板与旧仓一致，魔数识别不可解码产物格式并保持「无法加载封面」占位；同一最佳 URL 页面会话只尝试一次；新嗅探/App.Close 通过 context 取消并杀 yt-dlp 树；`App.AddCleanup` 挂钩 `Page.Stop`。
+  - 新增 `cover_fallback_test.go`、`cover_ui_test.go`、`internal/app/cleanup_test.go`：几何/像素断言（占位边框像素、载入后四角裁剪与顶边图片色、外框=图片 rect、Resize 1131→1440→966）、缓存键/收益链/默认 HTTP 落盘/参数逐项比较/格式魔数/取消/应用关闭，全部通过；同时更新 `TestSniffLayoutIsVerticalWithBottomActionBar` 的封面断言为 16:9 176×99（880 DIP 挂载）。
+- 全量 `CGO_ENABLED=0 go test -count=1 ./...` 复跑全绿（此前一次在并发重负载下 `internal/proc` 进程取消超时断言偶发失败，单独复测 0.88s 及全量复跑均通过；非本次代码回归），`go vet ./...`、`go tool mygo vet ./...` 无输出；版本递增为 `build.261220.8` / `261220.8`。
+
 ## 最终交付
 
 - 便携目录：dist/Sookit-261220.7-windows-amd64/；zip：dist/Sookit-261220.7-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.7.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.7-amd64.exe）；元数据：dist/build-info.txt。

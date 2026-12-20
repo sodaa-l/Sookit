@@ -46,6 +46,8 @@ type App struct {
 	Hooks Hooks
 
 	closeOnce sync.Once
+	cleanupMu sync.Mutex
+	cleanups  []func()
 }
 
 // New opens the legacy data locations (or the VIDEOTOOLBOX_* overrides),
@@ -79,6 +81,7 @@ func (a *App) DownloadsDir() string {
 // Close stops the queue (killing running process trees) and flushes logs.
 func (a *App) Close() {
 	a.closeOnce.Do(func() {
+		a.runCleanups()
 		if a.Queue != nil {
 			_ = a.Queue.Close()
 		}
@@ -87,6 +90,28 @@ func (a *App) Close() {
 			a.Log.Close()
 		}
 	})
+}
+
+// AddCleanup registers a fast, idempotent callback to run when the app
+// closes (for example, cancelling a page's background process). Cleanups run
+// in reverse registration order before the task queue is closed.
+func (a *App) AddCleanup(fn func()) {
+	if a == nil || fn == nil {
+		return
+	}
+	a.cleanupMu.Lock()
+	a.cleanups = append(a.cleanups, fn)
+	a.cleanupMu.Unlock()
+}
+
+func (a *App) runCleanups() {
+	a.cleanupMu.Lock()
+	list := a.cleanups
+	a.cleanups = nil
+	a.cleanupMu.Unlock()
+	for i := len(list) - 1; i >= 0; i-- {
+		list[i]()
+	}
 }
 
 // ToolStatus reports how yt-dlp will be invoked with the current config.
