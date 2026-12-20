@@ -1,8 +1,7 @@
 name: ci
 
 on:
-  push:
-    branches: [main, feat/mygo-native-rewrite]
+  # 按用户要求：push 不自动触发 CI；保留 PR 与手动触发。
   pull_request:
   workflow_dispatch:
 
