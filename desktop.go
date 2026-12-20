@@ -120,8 +120,8 @@ func (d *desktop) setup() {
 		TitleBarStyle:        mygo.TitleBarHidden,
 		TitleBarHeight:       kit.WindowTitleBarHeight,
 		TrafficLightPosition: &mygo.Point{X: 20, Y: 20},
-		Vibrancy:             mygo.VibrancySidebar,
-		BackgroundColor:      "light-dark(#F1F5F4, #0F1315)",
+		Vibrancy:             mygo.VibrancyUnderPage,
+		BackgroundColor:      "light-dark(#F3F3F3, #0F1315)",
 		Content:              ui.View(d.host.View()),
 	})
 	d.win.OnClose(d.onClose)

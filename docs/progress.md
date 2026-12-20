@@ -98,9 +98,16 @@
 - 新增测试：shell TestSidebarBrandAndFloatingTitleBar（真实模拟 TitleBar 46/Right138：logo X≈16/Y≈12 在 250 DIP 侧栏；字标间距；拖动条 x≥250、y=0/h=46；页头 Y≥66）。TestTitleBarDragRegionsAndTrafficLightInset（品牌/拖动条 DragRegionAt=true、ClickAt 增加 WindowDrags、双击增加 TitleBarDoubleClicks、Left=80 后 logo Y≥46、零控件回 12 且拖动条高 0）。TestHostPageScrollsInsideMainPane 增加标题栏模拟并断言滚动后顶部上移 >80 而拖动条 Rect 不变且仍可拖动。kit TestPageTopFollowsTitleBarInset 断言页头 Y 20→66→20。全量 CGO_ENABLED=0 go test -count=1 ./...（24 包）、go vet ./...、go tool mygo vet ./... 全部通过。
 - 版本三处同步递增为 build.261220.12 / 261220.12；新增 docs/decisions/97-blended-titlebar-sidebar-brand-glass-edge.md；更新 DEVELOPMENT 标题栏架构/索引、README、DELIVERY、MANUAL_FOLLOWUPS、progress；docs/MANUAL/DELIVERY 的“无 remote/未 push”过时说明同步为 origin 已配置且功能分支已推送、未创建 GitHub Release。
 
+## 交付后追加（2026-12-20 22:50，决策 98）
+
+- 用户要求“1. 侧栏改为 #FFFFFF 的 background。2. 主内容区和顶部玻璃条套用 Vibrancy，回退为 #F3F3F3”。此前已分析：Vibrancy 是窗口级材质，Windows beta.14 的 Sidebar/UnderPage 都映射 Mica；Tint/强度在 Windows 无效；主区透明才可透出同一份材质，顶部条若用旧 ScrollEdge+#F1F5F4 仍会形成独立色带。
+- internal/ui/shell/shell.go：sidebar Column 删除“Vibrancy 时透明”分支，改为静态 Background(Palette.Surface)（浅色 #FFFFFF；深色保留 #181E21 保可读）；sidebar 不再读 c.Vibrancy()。mainPane Box 背景 Dynamic：c.Vibrancy().Get() 为 true → Transparent，否则 mainBackdropFallback（s.LightDark(#F3F3F3,#0F1315)）；root/最外层仍只在 vib 时透明，侧栏用自己的不透明 Surface 覆盖 250 DIP。page-top-edge 保留绝对定位、DragWindow、动态 Height=kit.WindowTopInset、Label；背景同规则 true 透明/false #F3F3F3，移除 glass.ScrollEdge{Hard:true,Background:Palette.Background}，改 MaterialFunc：true 返回无着色 glass.Blur{Radius:6}，false 返回 nil 画回退色 #F3F3F3（静止时无横线/色带，滚动时只模糊）。desktop.go Vibrancy 改 mygo.VibrancyUnderPage（Windows 仍 Mica）、BackgroundColor 改 light-dark(#F3F3F3,#0F1315)。
+- 验证：新增 shell TestSidebarWhiteMainVibrancyAndFallback（Tester 1000×700，模拟 TitleBar 46/Right138）读取 Tester.Image() 空白像素断言：无材质时侧栏 (220,420)=rgba(255,255,255,255)、主区 (900,600) 与顶部条 (900,20)=rgba(243,243,243,255)；SetVibrancy(true) 侧栏仍 (255,255,255,255)，主区与顶部条均为 rgba(0,0,0,0)；SetVibrancy(false) 回退 #F3F3F3；SetDark(true) 深色无材质侧栏 rgba(24,30,33,255)、主区/顶部条 rgba(15,19,21,255)。既有 shell 拖动/滚动/安全区与 kit 测试通过。
+- 版本三处同步递增为 build.261220.13 / 261220.13；新增 docs/decisions/98-opaque-white-sidebar-vibrancy-main.md，更新 DEVELOPMENT（主题/标题栏架构、决策索引 97 标注被 98 调整表面规则、新增 98）、DELIVERY（架构段、验证表）、README、progress。全量验证与 .13 Release 构建见后续。
+
 ## 最终交付
 
-- 便携目录：dist/Sookit-261220.12-windows-amd64/；zip：dist/Sookit-261220.12-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.12.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.12-amd64.exe）；元数据：dist/build-info.txt。
+- 便携目录：dist/Sookit-261220.13-windows-amd64/；zip：dist/Sookit-261220.13-windows-amd64.zip；未签名规范安装器：dist/Sookit-Setup-261220.13.exe（MyGo 原始输出在 build/windows-amd64/sookit-setup-261220.13-amd64.exe）；元数据：dist/build-info.txt。
 - 分支 feat/mygo-native-rewrite；origin 已配置、功能分支已推送；未创建 GitHub Release、未对外发布。旧仓未改，真实用户数据未触碰（全部测试使用 .tmp 隔离目录）。
 
 ## 已知限制/人工后续

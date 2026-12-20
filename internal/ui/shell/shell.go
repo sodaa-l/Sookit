@@ -97,9 +97,9 @@ func (h *Host) View() func() {
 			h.NoticeSignal = ui.NewSignal(Notice{})
 		}
 
-		// With VibrancySidebar the window material shows through wherever the
-		// view draws no background. Keep the root/sidebar transparent there;
-		// the main pane stays opaque so text and controls keep their contrast.
+		// The main pane (and its floating drag strip) lets the window's
+		// Vibrancy show through. The root must be transparent for that;
+		// the sidebar paints its own opaque Surface over it.
 		vib := c.Vibrancy()
 		c.Root().Style(s.Dynamic(func() s.Attr {
 			if vib.Get() {
@@ -113,11 +113,12 @@ func (h *Host) View() func() {
 				if vib.Get() {
 					return s.Background(s.Transparent)
 				}
-				return s.Background(s.Palette.Background)
+				return s.Background(mainBackdropFallback)
 			}),
 		).Children(func() {
 			ui.Row().Style(
 				s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Align(s.Stretch),
+				s.Background(s.Transparent),
 			).Children(func() {
 				h.sidebar()
 				h.mainPane()
@@ -224,6 +225,11 @@ const (
 	sidebarBrandRight  float32 = 14
 )
 
+// mainBackdropFallback is the opaque page colour when the window cannot
+// show Vibrancy: the requested neutral #F3F3F3 in light appearance. Dark
+// appearance keeps the palette's deep background so light text stays legible.
+var mainBackdropFallback = s.LightDark(s.Hex("#F3F3F3"), s.Hex("#0F1315"))
+
 // sidebarBrand keeps the original Sookit artwork and wordmark at the top of
 // the now full-height sidebar (the old title bar's brand was not dropped).
 // It is not its own drag handle: sidebar's Column is the DragWindow region,
@@ -277,7 +283,6 @@ func (h *Host) findPage(id string) (Page, bool) {
 func (h *Host) sidebar() {
 	c := ui.Current()
 	bar := c.TitleBar()
-	vib := c.Vibrancy()
 	mainCount := 0
 	for _, p := range h.Pages {
 		if !isPinned(p.ID) {
@@ -286,12 +291,9 @@ func (h *Host) sidebar() {
 	}
 	ui.Column().Style(
 		s.Width(250), s.Height(s.Fill), s.NoShrink(true),
-		s.Dynamic(func() s.Attr {
-			if vib.Get() {
-				return s.Attr{}
-			}
-			return s.Background(s.Palette.Surface)
-		}),
+		// The sidebar is always opaque; in the light palette Surface is the
+		// requested #FFFFFF (dark appearance keeps its #181E21 Surface).
+		s.Background(s.Palette.Surface),
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border),
 		// On macOS the traffic lights sit above the sidebar, so the brand
 		// starts below them (mygo-music's sidebar rule). Elsewhere the brand
@@ -353,9 +355,15 @@ func (h *Host) sidebarItem(p Page) {
 }
 
 func (h *Host) mainPane() {
+	vib := ui.Current().Vibrancy()
 	ui.Box().Style(
 		s.Grow(1), s.MinWidth(0), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0),
-		s.Background(s.Palette.Background),
+		s.Dynamic(func() s.Attr {
+			if vib.Get() {
+				return s.Background(s.Transparent)
+			}
+			return s.Background(mainBackdropFallback)
+		}),
 	).Children(func() {
 		// Flow content starts at the window top. Pages add WindowTopInset()
 		// to their own top padding, so at rest they clear the window buttons
@@ -395,13 +403,27 @@ func (h *Host) mainPane() {
 			})
 		})
 		// A floating, draggable strip over the page's first row: MyGo keeps
-		// the native minimize/maximize/close controls above it. The hard
-		// scroll edge frosts what scrolls beneath; with no controls (full
-		// screen or a headless Tester) its height is zero and takes no input.
+		// the native minimize/maximize/close controls above it. It shares
+		// the main pane's Vibrancy/fallback background. In Vibrancy mode a
+		// tintless blur keeps content passing underneath readable without
+		// painting a coloured bar; without Vibrancy nil paints the opaque
+		// #F3F3F3 fallback. With no controls (full screen or a headless
+		// Tester) its height is zero and it takes no input.
 		ui.Box().Key("page-top-edge").Label("窗口顶部拖动区").DragWindow().Style(
 			s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0),
 			s.Height(func() float32 { return kit.WindowTopInset() }),
-		).Material(glass.ScrollEdge{Hard: true, Background: s.Palette.Background})
+			s.Dynamic(func() s.Attr {
+				if vib.Get() {
+					return s.Background(s.Transparent)
+				}
+				return s.Background(mainBackdropFallback)
+			}),
+		).MaterialFunc(func() ui.Material {
+			if vib.Get() {
+				return glass.Blur{Radius: 6}
+			}
+			return nil
+		})
 	})
 }
 

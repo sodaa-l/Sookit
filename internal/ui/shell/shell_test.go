@@ -104,6 +104,62 @@ func TestSidebarBrandAndFloatingTitleBar(t *testing.T) {
 	cleanShellTester(t, tt)
 }
 
+// TestSidebarWhiteMainVibrancyAndFallback locks the requested surfaces:
+// light sidebar is opaque #FFFFFF; with no window material both the main
+// pane and the floating top strip paint the #F3F3F3 fallback; with Vibrancy
+// the sidebar stays opaque white while the main pane and top strip become
+// transparent so the system material can show through (no tinted bar).
+func TestSidebarWhiteMainVibrancyAndFallback(t *testing.T) {
+	h := New([]Page{statePage("alpha", "Alpha", "Alpha 页面", "sniff")})
+	tt := ui.NewTester(h.View(), 1000, 700)
+	t.Cleanup(tt.Close)
+	tt.SetDark(false)
+	tt.SetTitleBar(ui.TitleBar{Height: 46, Right: 138})
+	img := tt.Image()
+	at := func(x, y int) (uint32, uint32, uint32, uint32) {
+		c := img.RGBAAt(x, y)
+		return uint32(c.R), uint32(c.G), uint32(c.B), uint32(c.A)
+	}
+	// Pick blanks: below the single sidebar nav item and far right of the
+	// short page content; both are inside opaque shells with no text/control.
+	requirePixel := func(phase, name string, x, y int, wr, wg, wb, wa uint32) {
+		t.Helper()
+		r, g, b, a := at(x, y)
+		if r != wr || g != wg || b != wb || a != wa {
+			t.Errorf("%s %s at (%d,%d) = rgba(%d,%d,%d,%d), want rgba(%d,%d,%d,%d)", phase, name, x, y, r, g, b, a, wr, wg, wb, wa)
+		}
+	}
+	// Without material: opaque #F3F3F3 page fallback on both the main pane
+	// and the top strip; the opaque sidebar remains #FFFFFF.
+	requirePixel("fallback", "sidebar", 220, 420, 255, 255, 255, 255)
+	requirePixel("fallback", "main", 900, 600, 243, 243, 243, 255)
+	requirePixel("fallback", "top strip", 900, 20, 243, 243, 243, 255)
+
+	// With Vibrancy: sidebar still opaque white, main pane and top strip are
+	// transparent (RGBA 0,0,0,0 here; the OS material paints behind the view).
+	// The top strip must not have its own tinted background/bar.
+	tt.SetVibrancy(true)
+	img = tt.Image()
+	requirePixel("vibrancy", "sidebar", 220, 420, 255, 255, 255, 255)
+	requirePixel("vibrancy", "main", 900, 600, 0, 0, 0, 0)
+	requirePixel("vibrancy", "top strip", 900, 20, 0, 0, 0, 0)
+
+	// Turning the material off returns both to the opaque neutral fallback.
+	tt.SetVibrancy(false)
+	img = tt.Image()
+	requirePixel("fallback again", "main", 900, 600, 243, 243, 243, 255)
+	requirePixel("fallback again", "top strip", 900, 20, 243, 243, 243, 255)
+
+	// Dark appearance keeps readable existing dark surfaces when the material
+	// is unavailable: sidebar #181E21 and page/top-strip fallback #0F1315.
+	tt.SetDark(true)
+	img = tt.Image()
+	requirePixel("dark fallback", "sidebar", 220, 420, 24, 30, 33, 255)
+	requirePixel("dark fallback", "main", 900, 600, 15, 19, 21, 255)
+	requirePixel("dark fallback", "top strip", 900, 20, 15, 19, 21, 255)
+	cleanShellTester(t, tt)
+}
+
 // TestTitleBarDragRegionsAndTrafficLightInset checks the two drag handles
 // added by the mygo-music-style layout: the sidebar brand (the whole
 // full-height sidebar column is a DragWindow region) and the floating strip
