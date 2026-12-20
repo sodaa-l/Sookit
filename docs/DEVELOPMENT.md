@@ -3,6 +3,8 @@
 > 面向开发者与 AI 编码助手的快速上手指南：架构、模块速查、编码约定、已知边界与**决策索引**。
 > 本文由旧仓 PyQt6 `docs/DEVELOPMENT.md` 中仍适用的通用工程规则、行为契约、版本与发布规范迁移并适配到纯 Go + MyGo 实现（2026-12-20）；旧仓专属架构/流程不再照搬。
 
+> 新旧仓功能差异与待办：[FEATURE_PARITY_CHECKLIST.md](FEATURE_PARITY_CHECKLIST.md)（D/B/E 编号、优先级、证据与验收标准）。
+
 ## 架构总览
 
 ```text

@@ -86,6 +86,8 @@
 
 ## 7. 已知限制与上游 beta 绕行
 
+> 新旧仓逐项差异、证据和验收清单见 [FEATURE_PARITY_CHECKLIST.md](FEATURE_PARITY_CHECKLIST.md)；下文为实现/验证阶段已记录的限制，两者以差异清单为待办跟踪入口。
+
 1. **无签名自更新**：缺少代码签名/更新私钥；不启用 MyGo updater。设置页自更新降级为检查+打开 Release；人工步骤见 MANUAL_FOLLOWUPS。
 2. **浏览器直推页面**：download_best/download_cover/status/activate 已接入；sniff/parse_gif/monitor 在本地 IPC 返回“尚未接入页面，请在对应页面粘贴链接”，不伪造成功；设置页仍完整管理扩展/宿主/诊断/修复。回退：手动在对应页粘贴 URL（嗅探/直播监控/动图解析均可用页面流程）。
 3. **托盘交互差异**：MyGo 托盘带菜单时左键弹菜单；旧版双击切换显示/隐藏。提供“显示主窗口/退出”菜单与二次启动唤起。

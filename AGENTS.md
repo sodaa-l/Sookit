@@ -30,5 +30,6 @@
 - docs/decisions/：每条决策一个 `NN-slug.md`（01–73 为迁移的旧版行为参考；74 起为新仓决策；README 含旧 73 条适用性矩阵与未迁移原因）。
 - docs/migration-spec.md：迁移规格（功能、数据兼容、模块边界）。
 - docs/progress.md：里程碑与验证命令；docs/DELIVERY.md / docs/MANUAL_FOLLOWUPS.md：交付与人工后续。
+- docs/FEATURE_PARITY_CHECKLIST.md：新仓与旧仓功能差异清单（编号、优先级、验收标准；待处理的功能缺口/行为差异/增强记录）。
 - docs/research/：勘探报告（old-repo-spec.md、mygo-capabilities.md、mygo-ui-cheatsheet.md、mygo-maintenance.md、mygo-automation.md）。
 - 旧仓 docs 仅迁移适用部分，原文与旧实现细节不是新仓契约；冲突时以新仓 AGENTS/DEVELOPMENT/决策/代码为准。
