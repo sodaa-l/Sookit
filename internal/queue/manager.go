@@ -498,7 +498,16 @@ func (m *Manager) setPaused(taskID string, pause bool) bool {
 		p := t.process
 		m.mu.Unlock()
 		if p != nil {
-			_ = p.Pause()
+			if err := p.Pause(); err != nil {
+				m.mu.Lock()
+				if m.active[taskID] == t && t.status == TaskStatusPaused {
+					t.status = TaskStatusRunning
+					m.emitLocked(Event{Type: EventTaskUpdated, TaskID: taskID, Task: m.snapshotTaskLocked(t)})
+					m.emitLocked(Event{Type: EventTaskLog, TaskID: taskID, Message: "暂停失败: " + err.Error()})
+				}
+				m.mu.Unlock()
+				return false
+			}
 		}
 		return true
 	}
@@ -511,7 +520,16 @@ func (m *Manager) setPaused(taskID string, pause bool) bool {
 	p := t.process
 	m.mu.Unlock()
 	if p != nil {
-		_ = p.Resume()
+		if err := p.Resume(); err != nil {
+			m.mu.Lock()
+			if m.active[taskID] == t && t.status == TaskStatusRunning {
+				t.status = TaskStatusPaused
+				m.emitLocked(Event{Type: EventTaskUpdated, TaskID: taskID, Task: m.snapshotTaskLocked(t)})
+				m.emitLocked(Event{Type: EventTaskLog, TaskID: taskID, Message: "继续失败: " + err.Error()})
+			}
+			m.mu.Unlock()
+			return false
+		}
 	}
 	return true
 }

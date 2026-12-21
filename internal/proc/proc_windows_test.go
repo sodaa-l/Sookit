@@ -5,9 +5,11 @@ package proc
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -92,6 +94,80 @@ func TestPauseResumeProcess(t *testing.T) {
 	// pausing twice and resuming twice mirrors the queue's idempotent calls
 	_ = r.Pause()
 	_ = r.Resume()
+}
+
+// TestPauseResumeProcessTree reproduces the observed nested yt-dlp launcher
+// chain: the registered launcher (cmd.exe) has a child (ping.exe) that emits
+// output. The child must stop while the tree is paused and continue after resume.
+func TestPauseResumeProcessTree(t *testing.T) {
+	cmd := filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
+	var lines atomic.Int32
+	r, err := Start(Command{Path: cmd, Args: []string{"/c", "ping.exe", "-n", "60", "127.0.0.1"}}, func(string) {
+		lines.Add(1)
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = r.KillTree()
+		_ = r.Wait()
+	}()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for lines.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if lines.Load() < 2 {
+		t.Fatalf("launcher tree produced %d output lines, want at least 2", lines.Load())
+	}
+	if err := r.Pause(); err != nil {
+		t.Fatalf("Pause: %v", err)
+	}
+	// Drain lines already in the pipe/reader, then verify the child produces
+	// nothing more while the tree is suspended.
+	time.Sleep(350 * time.Millisecond)
+	pausedCount := lines.Load()
+	time.Sleep(1500 * time.Millisecond)
+	if got := lines.Load(); got != pausedCount {
+		t.Errorf("child kept producing output while paused: lines %d -> %d", pausedCount, got)
+	}
+	if err := r.Resume(); err != nil {
+		t.Fatalf("Resume: %v", err)
+	}
+	deadline = time.Now().Add(6 * time.Second)
+	for lines.Load() <= pausedCount && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := lines.Load(); got <= pausedCount {
+		t.Errorf("child output did not continue after resume: lines still %d", got)
+	}
+	// Pause/Resume are idempotent while the same tree owns the handles.
+	if err := r.Pause(); err != nil {
+		t.Errorf("second Pause: %v", err)
+	}
+	if err := r.Pause(); err != nil {
+		t.Errorf("idempotent Pause: %v", err)
+	}
+	if err := r.Resume(); err != nil {
+		t.Errorf("second Resume: %v", err)
+	}
+	if err := r.Resume(); err != nil {
+		t.Errorf("idempotent Resume: %v", err)
+	}
+}
+
+func TestDescendantPIDsIncludesAllLevelsAndStopsAtCycles(t *testing.T) {
+	parents := map[uint32][]uint32{
+		10: {11, 12},
+		11: {13},
+		13: {14},
+		14: {10}, // malformed self-referential ancestry must not loop
+	}
+	got := descendantPIDs(10, parents)
+	slices.Sort(got)
+	if want := []uint32{11, 12, 13, 14}; !slices.Equal(got, want) {
+		t.Errorf("descendantPIDs(10) = %v, want %v", got, want)
+	}
 }
 
 func TestCaptureBytesTimeoutKillsTree(t *testing.T) {

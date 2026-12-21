@@ -38,12 +38,14 @@ func (e Exit) OK() bool { return e.Code == 0 && e.Err == nil }
 
 // Running is a started process. All methods are safe for concurrent use.
 type Running struct {
-	cmd    *exec.Cmd
-	pid    int
-	mu     sync.Mutex
-	done   bool
-	tail   []string
-	reader io.ReadCloser
+	cmd     *exec.Cmd
+	pid     int
+	mu      sync.Mutex
+	done    bool
+	tail    []string
+	reader  io.ReadCloser
+	pauseMu sync.Mutex
+	pause   pauseState
 }
 
 // Start launches c with no console window and streams merged stdout+stderr
@@ -110,9 +112,12 @@ func (r *Running) PID() int { return r.pid }
 // Wait blocks until the process exits and its output has been drained.
 func (r *Running) Wait() Exit {
 	err := r.cmd.Wait()
-	r.reader.Close()
 	r.mu.Lock()
 	r.done = true
+	r.mu.Unlock()
+	r.closePause()
+	r.reader.Close()
+	r.mu.Lock()
 	tail := strings.Join(r.tail, "\n")
 	r.mu.Unlock()
 	code := 0
@@ -127,11 +132,39 @@ func (r *Running) Wait() Exit {
 	return Exit{Code: code, Tail: tail}
 }
 
-// Pause suspends the process (NtSuspendProcess on Windows).
-func (r *Running) Pause() error { return setPaused(r.pid, false) }
+// Pause suspends the process and its descendants. On Windows it snapshots
+// the process tree, suspends the root first (so it cannot spawn more
+// children), then suspends descendants and repeats until no new ones appear;
+// the retained handles are resumed in reverse order. This is required for
+// launcher chains (for example a scoop shim and PyInstaller child process)
+// and for external downloaders such as aria2c. A finished process is a no-op.
+func (r *Running) Pause() error {
+	r.pauseMu.Lock()
+	defer r.pauseMu.Unlock()
+	r.mu.Lock()
+	done := r.done
+	r.mu.Unlock()
+	if done {
+		return nil
+	}
+	return r.pause.suspend(r.pid)
+}
 
-// Resume resumes a paused process.
-func (r *Running) Resume() error { return setPaused(r.pid, true) }
+// Resume resumes the process tree suspended by Pause.
+func (r *Running) Resume() error {
+	r.pauseMu.Lock()
+	defer r.pauseMu.Unlock()
+	return r.pause.resume()
+}
+
+// closePause releases any handles retained by Pause. It runs after Wait so a
+// later Pause cannot act on a reused PID, and never resumes a process that
+// was killed while paused.
+func (r *Running) closePause() {
+	r.pauseMu.Lock()
+	r.pause.close()
+	r.pauseMu.Unlock()
+}
 
 // KillTree terminates the process and its descendants. A process that has
 // already exited yields no error: the task is already accomplished.
@@ -151,8 +184,8 @@ func (r *Running) KillTree() error {
 	return nil
 }
 
-// PausePID and ResumePID act on an arbitrary pid (used by queue workers that
-// only keep the launcher pid).
+// PausePID and ResumePID act on one arbitrary pid. Queue workers use
+// Running.Pause/Resume so the whole process tree is controlled.
 func PausePID(pid int) error  { return setPaused(pid, false) }
 func ResumePID(pid int) error { return setPaused(pid, true) }
 

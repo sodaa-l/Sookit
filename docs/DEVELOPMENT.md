@@ -81,7 +81,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 ## 外部进程与取消检查点（迁移自旧「子进程参数约定 / 下载取消检查点」）
 
 - **统一经 `internal/proc` 启动外部进程**，页面/领域函数不得各自 `os/exec` 裸起子进程（测试注入的 Runner 除外）。Windows 使用 `CREATE_NO_WINDOW` + 隐藏窗口 + 合并 stdout/stderr 逐行；打开文件夹等 GUI shell 是唯一例外，必须设置 `proc.Command.ShowWindow`（决策 126），否则 Explorer 会创建不可见窗口。取消/超时用 `taskkill /PID ... /T /F`（`SystemRoot\System32\taskkill.exe` 绝对路径）杀整棵进程树。
-- 暂停/恢复使用 `NtSuspendProcess`/`NtResumeProcess` 仅作用于主 PID（旧版一致边界，见旧决策 5）；取消/退出时只清理登记的 workspace/进程树。
+- 暂停/恢复使用 `NtSuspendProcess`/`NtResumeProcess` 控制 `proc.Running` 登记的整棵 Windows 进程树（决策 142，修订决策 5 的“仅主 PID”边界）：先冻结根进程，再用 Toolhelp32 递归枚举并冻结全部后代、重复快照至无新子进程；保留进程句柄、逆序恢复、失败回滚，并在 `Wait` 后释放。真实 PATH 的 scoop shim / PyInstaller yt-dlp 会形成多层进程，仅暂停主 PID 会让内层下载器继续进度。`queue.Manager.setPaused` 在挂起/恢复失败时回滚状态并发出 `暂停失败`/`继续失败` 任务日志；取消/退出时只清理登记的 workspace/进程树。
 - 外部 CLI 参数必须放在可执行路径之后，禁止把参数误拼到 `Path`；日志/文本按 UTF-8 处理（yt-dlp 带 `--encoding utf-8`），避免中文路径/GBK 乱码。
 - **yt-dlp 宽容退出 vs 严格字幕清单**（旧决策 6/61）：媒体模式允许非零退出码但输出文件存在且非空时成功；字幕/评论下载走严格模式：要求零退出码且逐项校验期望清单，不能沿用媒体兜底。`--no-check-formats`、内置优先来源、诊断回放 `-v` 尾部见旧决策 36/42/34。
 - **可取消流程的阶段检查点**：更新/下载/探测等长流程在入口、本地版本查询后、远端最新版查询后、启动下载/子进程前检查 `ctx.Done()`；取消后不得再启动新的 aria2c/ffmpeg/子进程；HTTP 请求用带超时的 context（版本/探测通常 20s，yt-dlp 嗅探按调用方设置），aria2c 输出用逐行/reader 读取避免取消被阻塞。
@@ -216,6 +216,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 | 139 | 日志同步输出到 stderr 控制台并清理日志面板残留 | `applog.New` 每条 `HH:MM:SS [级别] 消息` 同步写 `os.Stderr` 后再写 1MB×3 轮转文件（同旧仓 StreamHandler；控制台/文件失败互不影响，`Close` 后全部静默，`Nop` 全丢弃）；删除仅服务已移除 UI 日志面板的 `Entry`/`Subscribe`/订阅 goroutine/`Recent` 500 行缓存与 `kit.LogView` 及测试；GUI exe 从终端启动不自动附着控制台，与旧仓 `console=False` 一致 | [139-console-log-and-remove-log-panel-remnants.md](decisions/139-console-log-and-remove-log-panel-remnants.md) |
 | 140 | 任务队列进行中卡片移除状态竖线并增加右侧封面 | 删除 4 DIP 左侧状态竖线，信息列 Row Gap14→18、Align Center；右侧新增最大 270×152、8 DIP 圆角封面（封面显示方式已由决策 141 修订为等比完整显示，不裁切），无图沿用灰底 VIDEO/MUSIC 占位；`View` 快照 Effect 为 Active+Completed 共用 `ensureThumb` 来源链，迟到 cover_url 可重试；`pruneThumbs` 在取消/移除后清状态、URL 与位图，迟到回写不再发布；已完成网格/命令条、队列行为与 Key 不变；新增布局/去竖线像素/占位/迟到封面/清理回归 | [140-active-queue-card-cover.md](decisions/140-active-queue-card-cover.md) |
 | 141 | 进行中任务封面改为嗅探页式等比完整显示 | `activeCoverGeometryFor` 在 270×152 最大槽位内按图片原始比例取最大等比矩形，外框随图收紧（占位仍 270×152，16:9→270×151.875、4:3→约202.67×152、方形152×152、9:16→85.5×152、21:9→约270×115.71）；`Fit(ui.Contain)` 铺满同比例外框、8 DIP 圆角只作用图片，外层去掉背景/圆角/Clip；信息列自然扩展，已完成页/来源链/清理不变；5 种比例四边像素与几何回归 | [141-active-cover-contain-aspect.md](decisions/141-active-cover-contain-aspect.md) |
+| 142 | 修复任务队列暂停：挂起/恢复 Windows 整棵进程树 | 根因是 PATH yt-dlp 经 scoop shim→真正 yt-dlp→PyInstaller 子进程三层，旧 Pause 只挂起 shim 主 PID，内层下载器仍输出进度；`proc.Running` 新增 `pauseMu/pauseState`，Pause 先冻根→Toolhelp32 递归枚举全部后代并逐个挂起→重复至稳定，保留句柄防 PID 复用，失败逆序回滚；Resume 逆序先子后根，Wait 尽早置 done并释放句柄，重复调用幂等；`Manager.setPaused` 失败回滚 Paused↔Running 并记录 `暂停失败`/`继续失败` 日志；真实 yt-dlp 探针三层树暂停无进度、恢复继续；新增 cmd→ping、遍历、真实 Manager 树与失败回滚测试 | [142-queue-pause-process-tree.md](decisions/142-queue-pause-process-tree.md) |
 | 旧 01–73 | 旧版行为决策（迁移参考） | 详见适用性矩阵；行为参考不等于当前实现已逐项对齐，具体以代码/交付说明为准 | [README.md](decisions/README.md) |
 
 ## 迁移说明

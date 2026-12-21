@@ -36,6 +36,19 @@ func windowsProcessAlive(pid int) bool {
 	return code == 259 // STILL_ACTIVE
 }
 
+func windowsProcessSignaled(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(h)
+	event, err := windows.WaitForSingleObject(h, 0)
+	return err == nil && event == windows.WAIT_OBJECT_0
+}
+
 func TestCancelKillsRealProcessTreeAndCleansWorkspace(t *testing.T) {
 	m, p := newTestManager(t, 1)
 	c := collectEvents(m)
@@ -152,7 +165,7 @@ func TestCancelKillsRealProcessTreeAndCleansWorkspace(t *testing.T) {
 	}
 }
 
-func TestPauseResumeRealProcess(t *testing.T) {
+func TestPauseResumeRealProcessTree(t *testing.T) {
 	m, p := newTestManager(t, 1)
 	c := collectEvents(m)
 	defer c.stop()
@@ -165,9 +178,11 @@ func TestPauseResumeRealProcess(t *testing.T) {
 		Title:     "real-process-pause-resume",
 		OutputDir: outDir,
 		Executor: func(ctx *TaskContext) error {
-			// Run ping directly (not through cmd) so suspending the registered
-			// process suspends the process that actually emits output.
-			r, err := proc.Start(proc.Command{Path: "ping.exe", Args: []string{"-n", "60", "127.0.0.1"}}, func(line string) {
+			// Match the observed yt-dlp launcher chain: cmd.exe is the registered
+			// parent and the ping child is the process emitting download progress.
+			// Suspending only the launcher used to leave this child running.
+			cmd := filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
+			r, err := proc.Start(proc.Command{Path: cmd, Args: []string{"/c", "ping.exe", "-n", "60", "127.0.0.1"}}, func(line string) {
 				atomic.AddInt32(&lineCount, 1)
 				ctx.Log(line)
 			}, nil)
@@ -229,7 +244,7 @@ func TestPauseResumeRealProcess(t *testing.T) {
 	pausedCount := atomic.LoadInt32(&lineCount)
 	time.Sleep(1600 * time.Millisecond)
 	if got := atomic.LoadInt32(&lineCount); got != pausedCount {
-		t.Errorf("ping output continued while paused: lines %d -> %d", pausedCount, got)
+		t.Errorf("child downloader output continued while paused: lines %d -> %d", pausedCount, got)
 	}
 	if !windowsProcessAlive(r.PID()) {
 		t.Fatalf("paused ping pid %d disappeared", r.PID())
@@ -280,6 +295,63 @@ func TestPauseResumeRealProcess(t *testing.T) {
 	}
 	if len(m.Active()) != 0 || len(m.Completed()) != 0 {
 		t.Errorf("active/completed after cancel = %d/%d, want 0/0", len(m.Active()), len(m.Completed()))
+	}
+}
+
+// TestPauseFailureRevertsToRunning ensures a failed process suspension does
+// not leave the queue claiming a task is paused. The executor deliberately
+// keeps a terminated Running without calling Wait, so Pause reaches ntdll
+// with an ended process and fails.
+func TestPauseFailureRevertsToRunning(t *testing.T) {
+	m, _ := newTestManager(t, 1)
+	c := collectEvents(m)
+	defer c.stop()
+	started := make(chan *proc.Running, 1)
+	cmd := filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
+	snap, err := m.AddTask(TaskSpec{
+		TaskType: TaskTypeFFMPEG,
+		Title:    "pause-failure-rolls-back",
+		Executor: func(ctx *TaskContext) error {
+			r, err := proc.Start(proc.Command{Path: cmd, Args: []string{"/c", "exit", "0"}}, nil, nil)
+			if err != nil {
+				return err
+			}
+			ctx.SetProcess(r)
+			started <- r
+			<-ctx.Done()
+			_ = r.Wait()
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ended *proc.Running
+	select {
+	case ended = <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("executor did not start the short-lived process")
+	}
+	waitFor(t, 5*time.Second, "short-lived cmd to exit before Wait is called", func() bool {
+		return !windowsProcessAlive(ended.PID()) && windowsProcessSignaled(ended.PID())
+	})
+	if m.Pause(snap.TaskID) {
+		t.Fatal("Pause(ended process) = true, want false")
+	}
+	cur, ok := m.Get(snap.TaskID)
+	if !ok || cur.Status != TaskStatusRunning {
+		t.Fatalf("snapshot after failed Pause = %+v, ok=%v; want running", cur, ok)
+	}
+	waitFor(t, 3*time.Second, "pause failure log event", func() bool {
+		for _, ev := range c.snapshot() {
+			if ev.Type == EventTaskLog && ev.TaskID == snap.TaskID && strings.HasPrefix(ev.Message, "暂停失败: ") {
+				return true
+			}
+		}
+		return false
+	})
+	if !m.Cancel(snap.TaskID) {
+		t.Fatal("Cancel after failed Pause = false")
 	}
 }
 
