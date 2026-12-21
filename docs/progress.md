@@ -356,3 +356,9 @@
 - 用户要求两个页面保存路径为空时的文案统一为“默认下载目录”。`internal/ui/pages/gifpage/page.go` 的输出目录输入框占位由“默认: 下载”改为“默认下载目录”；`internal/ui/pages/monitorpage/page.go` 的保存目录输入框占位由“默认: /下载”改为“默认下载目录”。仅改空值占位文案，不改变显式目录优先、默认目录解析、任务元数据和既有任务目标。
 - 两页 `download_location_test.go` 新增占位文案断言：输入值保持为空，`AccessInfo.Placeholder == "默认下载目录"`。验证 `CGO_ENABLED=0 go test -count=1 ./internal/ui/pages/gifpage ./internal/ui/pages/monitorpage` 通过；随后运行 `CGO_ENABLED=0 go build ./...`、`go vet` 上述两包与 `go tool mygo vet` 上述两包。未升版、未 push、未发布。
 - 文档：`docs/decisions/131-default-download-location-switch.md` 追加空路径提示条目与占位测试说明；本文件同步追加，并整理上一提交误置的 131 索引行到对应小节。
+
+## 2026-12-21 视频嗅探页标题上端与侧栏选中项齐平（决策 133）
+
+- 用户附图要求“视频嗅探”标题的上端与侧栏选中态上端齐平。`internal/ui/pages/sniffpage/page.go` 新增 `headerTopPadding float32 = 48`，`View()` 在 `kit.PageStyle` 之后覆盖 `s.PaddingTop(headerTopPadding)`；侧栏选中项盒顶 12+24+8+10=54 DIP，页头行顶 48 DIP + 22 DIP 粗体标题首行深色墨迹 6 DIP = 54 DIP。固定 48 不使用 `PageTop(2)`：全屏无标题栏时仍保持墨迹顶 54，且图标块顶 48 仍在 46 DIP 拖动条下方 2 DIP；其余子项沿用 PageStyle 的左右 24/底 28/间距 16，内容整体较原 `PageTop(20)` 上移 18 DIP。
+- 新增 `internal/ui/shell/sniff_header_alignment_test.go` 的 `TestSniffHeaderTitleTopMatchesSelectedSidebarRow`：1131×731 真实壳层分别在 `TitleBar{Height:46, Right:138}` 与清空 TitleBar 两种状态扫描像素，断言选中侧栏项盒 Y=54、标题首个深色墨迹行 Y=54 且 `cleanShellTester` 通过；无头截图目检对齐且无重叠，临时探针与截图已删除。
+- 验证：`CGO_ENABLED=0 go test -count=1 ./internal/ui/shell ./internal/ui/pages/sniffpage` 与 `CGO_ENABLED=0 go build ./...` 通过，`gofmt`/`git diff --check` 无差异。文档同步决策 133、DEVELOPMENT 索引/架构摘要、DELIVERY 顶部与本文件；未升版、未 push、未发布。

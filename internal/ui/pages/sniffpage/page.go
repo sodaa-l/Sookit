@@ -31,6 +31,11 @@ const (
 	defaultSniffTimeout = 60 * time.Second
 	maxLogLines         = 400
 
+	// headerTopPadding puts the header row at 48 DIP so its 22 DIP title's
+	// first ink row (6 DIP into the text box) starts at 54 DIP, flush with
+	// the top of the selected sidebar row (12 + 24 + 8 + 10 = 54 DIP).
+	headerTopPadding float32 = 48
+
 	// Header started at 40 DIP; a follow-up asked to shrink the "选择/ID/..." header row by a quarter, leaving 40*3/4 = 30 DIP.
 	tableHeaderHeight float32 = 40 * 3.0 / 4.0
 	// Rows started at 44 DIP; a follow-up asked for the vertical row pitch
@@ -247,7 +252,7 @@ func New(a *app.App) *Page {
 // panel, which takes the remaining height and scrolls internally), then a
 // fixed bottom bar with the save directory and the primary download action.
 func (p *Page) View() {
-	ui.Column().Style(kit.PageStyle).
+	ui.Column().Style(kit.PageStyle, s.PaddingTop(headerTopPadding)).
 		OnFileDrop(p.handleDroppedFiles).
 		OnDataDrop(kit.TextDropOptions(), p.handleDroppedText).Children(func() {
 		p.headerView()
