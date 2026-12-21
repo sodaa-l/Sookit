@@ -457,14 +457,16 @@ func (p *Page) View() {
 	p.installWatchers(c)
 
 	ui.ScrollView().Style(kit.PageStyle, s.PaddingTop(kit.PageHeaderTopPadding)).Key("settings-page").Children(func() {
-		p.viewHeader()
-		p.viewAlert()
-		p.viewGeneral(c)
-		p.viewDownload(c)
-		p.viewBrowser(c)
-		p.viewDependencies(c)
-		p.viewPersonalization(c)
-		p.viewAbout(c)
+		kit.PageContent(16, false, func() {
+			p.viewHeader()
+			p.viewAlert()
+			p.viewGeneral(c)
+			p.viewDownload(c)
+			p.viewBrowser(c)
+			p.viewDependencies(c)
+			p.viewPersonalization(c)
+			p.viewAbout(c)
+		})
 	})
 
 	// Initial background work: only starts goroutines, writes no signals in

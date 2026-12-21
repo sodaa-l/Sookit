@@ -206,18 +206,20 @@ func (p *Page) View() {
 
 	ui.Column().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0),
-		s.PaddingTop(kit.PageHeaderTopPadding), s.PaddingX(20), s.PaddingBottom(14), s.Gap(10),
+		s.PaddingTop(kit.PageHeaderTopPadding), s.PaddingX(kit.PageHorizontalPadding), s.PaddingBottom(14), s.Gap(10),
 	).OnFileDrop(p.handleDroppedFiles).
 		OnDataDrop(kit.TextDropOptions(), p.handleDroppedText).Children(func() {
-		p.headerView()
-		p.paramsView()
-		p.alertView()
-		p.actionsView()
-		p.statusView()
-		p.contentView()
-		p.customDialogView()
-		p.confirmDialogView()
-		p.watchersView()
+		kit.PageContent(10, true, func() {
+			p.headerView()
+			p.paramsView()
+			p.alertView()
+			p.actionsView()
+			p.statusView()
+			p.contentView()
+			p.customDialogView()
+			p.confirmDialogView()
+			p.watchersView()
+		})
 	})
 }
 

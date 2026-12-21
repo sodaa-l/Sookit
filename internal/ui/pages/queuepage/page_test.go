@@ -826,7 +826,10 @@ func TestCompletedGridMatchesLegacyLook(t *testing.T) {
 		t.Errorf("narrow columns should widen with aspect-driven height: before=%+v narrow=%+v", c5, n5)
 	}
 
-	// Wide window: five columns, all five tiles on one row.
+	// Wide window: the shared PageContent caps the grid at 1000 DIP and
+	// centers it with 24 DIP page insets, so the grid stays three columns
+	// (newest 5,4,3 on row one; 2,1 on row two) instead of stretching
+	// across the full 1440 DIP window.
 	h.tt.Resize(1440, 900)
 	h.tt.Frame()
 	h.tt.Advance(20 * time.Millisecond)
@@ -834,13 +837,21 @@ func TestCompletedGridMatchesLegacyLook(t *testing.T) {
 	for title, r := range map[string]ui.Rect{"完成 5": w5, "完成 4": w4, "完成 3": w3, "完成 2": w2, "完成 1": w1} {
 		checkCoverBox(title, r)
 	}
-	for _, r := range []ui.Rect{w4, w3, w2, w1} {
+	for _, r := range []ui.Rect{w4, w3} {
 		if absF32(r.Y-w5.Y) > 1 {
-			t.Errorf("1440 wide should show all five tiles on one row: %+v ... %+v", w5, r)
+			t.Errorf("1440 wide should keep the first three tiles on one row: %+v ... %+v", w5, r)
 		}
 	}
-	if absF32(w4.X-(w5.X+w5.W+28)) > 1 || w1.X+w1.W > 1440 {
-		t.Errorf("1440 wide columns/gap wrong: %+v %+v %+v %+v %+v", w5, w4, w3, w2, w1)
+	if absF32(w2.Y-w5.Y) <= 1 || absF32(w1.Y-w2.Y) > 1 || absF32(w2.X-w5.X) > 1 || absF32(w1.X-w4.X) > 1 {
+		t.Errorf("1440 wide should wrap tiles 2 and 1 to the second row: %+v %+v %+v %+v %+v", w5, w4, w3, w2, w1)
+	}
+	if absF32(w4.X-(w5.X+w5.W+28)) > 1 || absF32(w3.W-w5.W) > 0.5 {
+		t.Errorf("1440 wide three-column gap/width wrong: %+v %+v %+v", w5, w4, w3)
+	}
+	// 1000 DIP content column centered in 1440: (1440-1000)/2 = 220; plus
+	// the grid's 8 DIP padding and tile's 6 DIP padding puts the cover at 234.
+	if absF32(w5.X-234) > 1 || absF32(w3.X+w3.W-(1440-234)) > 1 {
+		t.Errorf("1440 wide content should stay centered at max 1000 DIP: left=%.2f right=%.2f", w5.X, w3.X+w3.W)
 	}
 	h.checkClean()
 }

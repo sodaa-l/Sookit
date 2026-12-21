@@ -161,13 +161,15 @@ func (p *Page) View() {
 	})
 
 	ui.Column().Style(
-		kit.PageStyle, s.Gap(12), s.PaddingTop(kit.PageHeaderTopPadding), s.PaddingX(24), s.PaddingBottom(20),
+		kit.PageStyle, s.Gap(12), s.PaddingTop(kit.PageHeaderTopPadding), s.PaddingX(kit.PageHorizontalPadding), s.PaddingBottom(20),
 	).OnFileDrop(p.handleDroppedFiles).
 		OnDataDrop(kit.TextDropOptions(), p.handleDroppedText).Children(func() {
-		p.headerView()
-		p.addPanelView()
-		p.alertView()
-		p.contentView()
+		kit.PageContent(12, true, func() {
+			p.headerView()
+			p.addPanelView()
+			p.alertView()
+			p.contentView()
+		})
 	})
 }
 

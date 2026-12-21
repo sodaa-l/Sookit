@@ -271,16 +271,6 @@ func statusBlock(running *ui.Signal[bool], status *ui.Signal[string], progress *
 	return col
 }
 
-// pageContent centers a readable-width column inside the page ScrollView so
-// wide windows do not stretch forms across the whole content area.
-func pageContent(body func()) ui.Element {
-	row := ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Start))
-	row.Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(920), s.Gap(16)).Children(body)
-	})
-	return row
-}
-
 // outputStrip is the quiet destination preview below the form fields. The
 // badge reflects whether the default naming/directory is in effect.
 func outputStrip(text func() string, mode func() string, pathKey, badgeKey string) ui.Element {

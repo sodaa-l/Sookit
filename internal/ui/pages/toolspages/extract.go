@@ -63,7 +63,7 @@ func (p *ExtractPage) View() {
 	ui.ScrollView().Style(kit.PageStyle, s.PaddingTop(kit.PageHeaderTopPadding)).Key("extract-page").
 		OnFileDrop(func(files []string) { p.handleDropFiles(files) }).
 		OnFileDragOver(func(over bool) { recordDropOver(p.dropOver, dropTargetPage, over) }).Children(func() {
-		pageContent(func() {
+		kit.PageContent(16, false, func() {
 			kit.PageHeader(kit.PageHeaderOptions{
 				Icon:        "extract",
 				Title:       "音频提取",

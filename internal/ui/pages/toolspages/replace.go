@@ -68,7 +68,7 @@ func (p *ReplacePage) View() {
 	ui.ScrollView().Style(kit.PageStyle, s.PaddingTop(kit.PageHeaderTopPadding)).Key("replace-page").
 		OnFileDrop(func(files []string) { p.handleDropFiles("", files) }).
 		OnFileDragOver(func(over bool) { recordDropOver(p.dropOver, dropTargetPage, over) }).Children(func() {
-		pageContent(func() {
+		kit.PageContent(16, false, func() {
 			kit.PageHeader(kit.PageHeaderOptions{
 				Icon:        "replace",
 				Title:       "音频覆盖",

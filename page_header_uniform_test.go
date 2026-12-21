@@ -67,6 +67,9 @@ func TestAllPageHeadersUseShared44DIPTileAndAlignWithSidebar(t *testing.T) {
 		if tile.W < 43.99 || tile.W > 44.01 || tile.H < 43.99 || tile.H > 44.01 {
 			t.Errorf("%s header icon tile = %.2fx%.2f, want 44x44 DIP", p.ID, tile.W, tile.H)
 		}
+		if tile.X < 223.99 || tile.X > 224.01 {
+			t.Errorf("%s header icon tile X = %.2f, want sidebar 200 + 24 DIP page padding = 224", p.ID, tile.X)
+		}
 		titleTop := -1
 		img := tt.Image()
 		for y := 0; y < 96 && titleTop < 0; y++ {
@@ -91,6 +94,23 @@ func TestAllPageHeadersUseShared44DIPTileAndAlignWithSidebar(t *testing.T) {
 					t.Errorf("%s still renders removed header badge text %q", p.ID, txt)
 				}
 			}
+		}
+	}
+
+	// Wide window: every page centers the same 1000 DIP content column inside
+	// 24 DIP page padding. Main pane = 1440-200 = 1240; padded = 1192;
+	// centered 1000 column starts at 200 + 24 + (1192-1000)/2 = 320 DIP.
+	tt.Resize(1440, 900)
+	tt.Frame()
+	for _, p := range ps.list {
+		h.Go(p.ID)
+		tt.Frame()
+		tile, ok := tt.Find("页头图标")
+		if !ok {
+			t.Fatalf("%s header icon tile missing at 1440 wide", p.ID)
+		}
+		if tile.X < 319.99 || tile.X > 320.01 {
+			t.Errorf("%s header icon tile X at 1440 = %.2f, want centered 1000 DIP column at 320", p.ID, tile.X)
 		}
 	}
 }

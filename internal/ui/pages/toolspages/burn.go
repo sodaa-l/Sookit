@@ -71,7 +71,7 @@ func (p *BurnPage) View() {
 	ui.ScrollView().Style(kit.PageStyle, s.PaddingTop(kit.PageHeaderTopPadding)).Key("burn-page").
 		OnFileDrop(func(files []string) { p.handleDropFiles("", files) }).
 		OnFileDragOver(func(over bool) { recordDropOver(p.dropOver, dropTargetPage, over) }).Children(func() {
-		pageContent(func() {
+		kit.PageContent(16, false, func() {
 			kit.PageHeader(kit.PageHeaderOptions{
 				Icon:        "subtitle",
 				Title:       "字幕烧录",

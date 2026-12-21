@@ -383,3 +383,10 @@
 - `internal/ui/kit/page_header.go` 导出固定 `PageHeaderTopPadding float32 = 48`；嗅探删除本地 `headerTopPadding`，监控/动图/工具三页/队列/设置全部改为 `s.PaddingTop(kit.PageHeaderTopPadding)`（保留各自其他内边距与间距）。页头行顶 48 + 22 DIP 标题首行墨迹 6 = 54 DIP，等于侧栏导航顶部行盒顶 12+24+8+10=54；固定值使全屏无控件时仍齐平。
 - 根包测试改名 `TestAllPageHeadersUseShared44DIPTileAndAlignWithSidebar`：在 1131×731 真实壳层逐页切换八页，断言 `页头图标` 44×44、删除徽标不出现、主区标题首个深色墨迹行 Y=侧栏顶部导航行 Y=54；修复前监控等页失败，修复后八页全部通过。无头八页截图显示八页图标块顶均 Y=50.336、标题顶 54，目检无裁切/重叠；临时探针与截图已删除。
 - 验证：`CGO_ENABLED=0 go test -count=1 ./internal/ui/... .` 全绿；最终 `CGO_ENABLED=0 go test -count=1 -p 1 ./...`、`CGO_ENABLED=0 go vet ./...`、`CGO_ENABLED=0 go tool mygo vet ./...`、`CGO_ENABLED=0 go build ./...`、`git diff --check` 全部通过。未升版、未 push、未发布。
+
+## 2026-12-22 全页统一左右 24 DIP 页边距与 1000 DIP 居中内容（决策 137）
+
+- 用户询问各页卡片左右边距是否不同，核对后确认公共 `PageStyle` 为 24、动图 20、队列 28、工具页 24 但仅有本地 920 居中；用户确认“全部统一为 左右 24 DIP，最大宽度920 DIP 并居中”，随后改为“最大宽度改为 1000 DIP 吧”，最终以 1000 DIP 定稿。
+- 新增 `internal/ui/kit/page_content.go`：`PageHorizontalPadding=24`、`PageMaxWidth=1000`、`PageContent(gap, fill, body)`；`kit.PageStyle`/`PagePadding` 改用常量。八页正文统一放入 `PageContent`：嗅探16/监控12/动图10/队列18/设置16 均居中最大1000，前四页 `fill=true` 撑满剩余高度，设置与工具三页 `fill=false` 供 ScrollView；动图 PaddingX20→24、队列28→24，监控/工具/设置保持24；工具本地 `pageContent` 删除并改用共享 `kit.PageContent(16,false,...)`。
+- 新增 `internal/ui/kit/page_content_test.go`（1440/1000/800 宽 X=220/W1000、X=24/W952、X=24/W752；fill 内容 Y48/H252）。根包八页测试增加 1131 宽 `页头图标` X=224 与 `Resize(1440,900)` 后 X=320 断言。更新 `queuepage.TestCompletedGridMatchesLegacyLook`：1440 宽受 1000 DIP 居中列约束保持三列（封面 X=234..1206 对称），881 三列/720 两列不变。
+- 首轮全 `./internal/ui/... .` 时监控 `TestAutoCoverCancelledWhenCardRemoved` 在并行包负载下 3s 等待超时一次，单包与定向测试通过；其余 UI/根包测试通过。最终 `CGO_ENABLED=0 go test -count=1 -p 1 ./...`、`CGO_ENABLED=0 go vet ./...`、`CGO_ENABLED=0 go tool mygo vet ./...`、`CGO_ENABLED=0 go build ./...`、`git diff --check` 全部通过。未升版、未 push、未发布。

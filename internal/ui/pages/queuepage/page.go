@@ -236,12 +236,14 @@ func (p *Page) View() {
 	})
 
 	ui.Column().Style(pageStyle).Children(func() {
-		p.header()
-		p.tabs()
-		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Key("queue-scroll").Children(func() {
-			ui.Show(func() bool { return p.tab.Get() == tabActive }, p.activePane, p.completedPane)
+		kit.PageContent(18, true, func() {
+			p.header()
+			p.tabs()
+			ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Key("queue-scroll").Children(func() {
+				ui.Show(func() bool { return p.tab.Get() == tabActive }, p.activePane, p.completedPane)
+			})
+			p.deleteDialog()
 		})
-		p.deleteDialog()
 	})
 
 	// Thumbnail loads are triggered by snapshot changes; decoding and signal
@@ -351,7 +353,7 @@ func (p *Page) completedPane() {
 }
 
 var (
-	pageStyle = s.Of(kit.PageStyle, s.PaddingTop(kit.PageHeaderTopPadding), s.PaddingX(28), s.PaddingBottom(26), s.Gap(18))
+	pageStyle = s.Of(kit.PageStyle, s.PaddingTop(kit.PageHeaderTopPadding), s.PaddingX(kit.PageHorizontalPadding), s.PaddingBottom(26), s.Gap(18))
 
 	metaStyle  = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 	labelStyle = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))

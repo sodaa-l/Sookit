@@ -250,11 +250,13 @@ func (p *Page) View() {
 	ui.Column().Style(kit.PageStyle, s.PaddingTop(kit.PageHeaderTopPadding)).
 		OnFileDrop(p.handleDroppedFiles).
 		OnDataDrop(kit.TextDropOptions(), p.handleDroppedText).Children(func() {
-		p.headerView()
-		p.urlBarView()
-		p.mediaSurfaceView()
-		p.bottomBarView()
-		p.confirmDialog()
+		kit.PageContent(16, true, func() {
+			p.headerView()
+			p.urlBarView()
+			p.mediaSurfaceView()
+			p.bottomBarView()
+			p.confirmDialog()
+		})
 	})
 }
 
