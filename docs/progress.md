@@ -342,3 +342,4 @@
 - 验证：首次并行 `CGO_ENABLED=0 go test -count=1 ./...` 只有 `internal/proc.TestCaptureBytesContextCancelsProcessTree` 高负载超时（11.94s，历史时序抖动）；单包复测 5.595s 通过，随后 `CGO_ENABLED=0 go test -count=1 -p 1 ./...` 全量通过；`CGO_ENABLED=0 go build ./...`、`go vet ./...`、`go tool mygo vet ./...` 通过；`gofmt` 与 `git diff --check` 无差异。未升版、未 push、未发布。
 - 视觉：`ui.Tester` 881×640 无头渲染检查系统/自定义两种布局，下拉、路径、按钮与下载设置卡片无重叠或溢出；临时探针和截图已删除。
 - 文档：新增 `docs/decisions/131-default-download-location-switch.md`，106 加后续关系说明，同步 DEVELOPMENT 决策索引、DELIVERY 顶部增量与本文件。
+- 用户追加：设置页“下载设置”移至“常规”正下方（区块顺序：常规 → 下载设置 → 浏览器扩展 → 依赖更新 → 个性化 → 关于），新增顺序回归测试。

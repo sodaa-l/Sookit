@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,6 +18,22 @@ func saveCustomLocation(t *testing.T, a *app.App, dir string) {
 	t.Helper()
 	if err := a.Cfg.SaveDownloadLocation(config.DownloadLocation{Mode: config.DownloadLocationCustom, CustomDir: dir}); err != nil {
 		t.Fatalf("seed custom download location: %v", err)
+	}
+}
+
+func TestSettingsSectionOrderPlacesDownloadBelowGeneral(t *testing.T) {
+	_, p := buildTestPage(t, nil, nil)
+	tt := mountTest(t, p)
+	waitText(t, tt, "FFmpeg  —  7.1.1")
+	want := []string{"常规", "下载设置", "浏览器扩展", "依赖更新", "个性化", "关于"}
+	got := make([]string, 0, len(want))
+	for _, text := range tt.Texts() {
+		if slices.Contains(want, text) {
+			got = append(got, text)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("settings section order = %v, want %v (download settings directly below general)", got, want)
 	}
 }
 
