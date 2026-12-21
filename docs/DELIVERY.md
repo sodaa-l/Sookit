@@ -23,6 +23,8 @@
 
 > 2026-12-21 主题色按钮配色对齐侧栏选中态（决策 129，修订 128）：选中、悬停（含悬停已选中项）与按下统一使用激活态侧栏选中配色：`s.Palette.SurfacePressed` 底 + `Palette.Text` 字 + 同色描边（浅色薄荷绿主题 `#DCEDE8`、道奇蓝主题 `#D2ECFF`，文字 `#14221F`；深色 `#1D3A35`/`#123C59` + `#ECF3F1`）。未选中常态改为该选项自身颜色的纯色底 + 白字（薄荷绿 `#3A9B8A`、道奇蓝 `#0098ff`）。按用户说明“失焦不适用这几个按钮”，不引入窗口失焦切换（不读 `WindowActive`、未改 kit/shell）；按下不再加深。`TestAccentButtonSidebarSelectedColors` 验证明暗像素、实际文字颜色与对比度。未升版、未 push、未发布。
 
+> 2026-12-21 主题色按钮悬停对应各自主题色并加边框（决策 130，修订 129）：新增 `kit.AccentSurfacePressed(accent)` 按选项自身 accent 返回 SurfacePressed pair（薄荷绿 `#DCEDE8/#1D3A35`、道奇蓝 `#D2ECFF/#123C59`），不再沿用当前激活 accent。选中常态、悬停、按下都带 1px 选项主题色边框（薄荷绿 `#3A9B8A`、道奇蓝 `#0098ff`）；选中常态背景仍为当前 accent 的 `Palette.SurfacePressed` + `Palette.Text`，悬停任意选项背景改为该选项自身主题的 SurfacePressed + `Palette.Text`（薄荷绿选中时悬停道奇蓝为 `#D2ECFF`，蓝色选中时悬停薄荷绿为 `#DCEDE8`），按下同悬停配色；未选中常态保持选项自身纯色底 + 白字；失焦不适用。`TestAccentButtonHoverOwnAccentAndBorder` 验证明暗底色、边框与实际文字颜色；全量 `-p 1` 测试与构建通过。未升版、未 push、未发布。
+
 ## 1. 交付物位置
 
 | 类别 | 路径 |

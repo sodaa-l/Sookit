@@ -28,6 +28,8 @@ const (
 	// SurfacePressed follows the chosen accent's hue. Mint keeps the teal
 	// tints; Dodge Blue uses matching pale-blue/deep-blue pressed surfaces so
 	// a selected sidebar row does not look green under a blue accent.
+	mintSurfacePressedLight      = "#DCEDE8"
+	mintSurfacePressedDark       = "#1D3A35"
 	dodgeBlueSurfacePressedLight = "#D2ECFF"
 	dodgeBlueSurfacePressedDark  = "#123C59"
 
@@ -92,7 +94,7 @@ func themed(base *ui.Theme) *ui.Theme {
 		t.Background = s.Hex("#0F1315")
 		t.Surface = s.Hex("#181E21")
 		t.SurfaceHover = s.Hex("#212A2D")
-		t.SurfacePressed = s.Hex("#1D3A35")
+		t.SurfacePressed = s.Hex(mintSurfacePressedDark)
 		if dodgeBlue {
 			t.SurfacePressed = s.Hex(dodgeBlueSurfacePressedDark)
 		}
@@ -105,7 +107,7 @@ func themed(base *ui.Theme) *ui.Theme {
 		t.Background = s.Hex("#F1F5F4")
 		t.Surface = s.Hex("#FFFFFF")
 		t.SurfaceHover = s.Hex("#EFF6F4")
-		t.SurfacePressed = s.Hex("#DCEDE8")
+		t.SurfacePressed = s.Hex(mintSurfacePressedLight)
 		if dodgeBlue {
 			t.SurfacePressed = s.Hex(dodgeBlueSurfacePressedLight)
 		}
@@ -157,6 +159,18 @@ func LightTheme() *ui.Theme { return themed(ui.LightTheme()) }
 // DarkTheme returns the dark MyGo theme with Sookit's accent and CJK font
 // stack.
 func DarkTheme() *ui.Theme { return themed(ui.DarkTheme()) }
+
+// AccentSurfacePressed returns the light/dark SurfacePressed pair for a Sookit
+// accent, regardless of the accent currently selected on the window. Theme
+// colour buttons use it so hovering an option previews that option's own
+// selected-sidebar fill; any accent other than AccentDodgeBlue gets the mint
+// pair, matching themed.
+func AccentSurfacePressed(accent string) s.Color {
+	if accent == AccentDodgeBlue {
+		return s.LightDark(s.Hex(dodgeBlueSurfacePressedLight), s.Hex(dodgeBlueSurfacePressedDark))
+	}
+	return s.LightDark(s.Hex(mintSurfacePressedLight), s.Hex(mintSurfacePressedDark))
+}
 
 // ApplyTheme applies the current light/dark pair to c and keeps following
 // the system appearance. Call InstallTheme instead to also react to later

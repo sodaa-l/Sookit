@@ -838,18 +838,20 @@ func (p *Page) viewDownload() {
 
 func (p *Page) accentButton(c *ui.Context, color, label, key string) {
 	option := s.Hex(color)
-	// Selected and hovered use the active-window colours of a selected sidebar
-	// row: SurfacePressed fill with ordinary Palette.Text text. Pressed stays
-	// on the same colours so pressing does not flash the solid option fill.
+	optionSelected := kit.AccentSurfacePressed(color)
+	// Selected and hovered use a selected sidebar row's fill: SurfacePressed
+	// with ordinary Palette.Text text, plus a 1px border in the option's own
+	// colour. Hover uses the hovered option's own accent surface (not the
+	// active accent's). Pressed stays on the hover colours to avoid a flash.
 	hover := s.Hover(
-		s.Background(s.Palette.SurfacePressed),
+		s.Background(optionSelected),
 		s.TextColor(s.Palette.Text),
-		s.BorderColor(s.Palette.SurfacePressed),
+		s.BorderColor(option),
 	)
 	pressed := s.Pressed(
-		s.Background(s.Palette.SurfacePressed),
+		s.Background(optionSelected),
 		s.TextColor(s.Palette.Text),
-		s.BorderColor(s.Palette.SurfacePressed),
+		s.BorderColor(option),
 	)
 	ui.Button(label).Key(key).OnClick(func() { p.onPickAccent(c, color) }).Style(
 		s.Padding(8, 14), s.FontWeight(s.Medium),
@@ -857,7 +859,7 @@ func (p *Page) accentButton(c *ui.Context, color, label, key string) {
 			if p.accent.Get() == color {
 				return s.Of(
 					s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text),
-					s.BorderWidth(1), s.BorderColor(s.Palette.SurfacePressed),
+					s.BorderWidth(1), s.BorderColor(option),
 					hover, pressed,
 				)
 			}
@@ -870,7 +872,6 @@ func (p *Page) accentButton(c *ui.Context, color, label, key string) {
 		}),
 	)
 }
-
 func (p *Page) viewPersonalization(c *ui.Context) {
 	sectionTitle("个性化")
 	kit.Card("外观", func() {
