@@ -72,8 +72,13 @@ func TestMonitorCardGridMatchesCompletedThumbnailSize(t *testing.T) {
 				t.Errorf("%s: button %q = %.1fx%.1f, want equal-width buttons %.1fx%.1f", tag, label, r.W, r.H, bw, bh)
 			}
 		}
-		if rectDiff(bh, 30) > 0.5 {
-			t.Errorf("%s: button height = %.1f, want the compact 30 DIP style", tag, bh)
+		if rectDiff(bh, 34) > 0.5 {
+			t.Errorf("%s: button height = %.1f, want the comfortable 34 DIP style", tag, bh)
+		}
+		// Page padding 24 + grid padding 8 + card border 1 + card padding 12:
+		// content must stay clear of the card surface edge.
+		if title.X < 45-0.5 {
+			t.Errorf("%s: content starts at x=%.1f, want at least 45 DIP from the window edge", tag, title.X)
 		}
 	}
 

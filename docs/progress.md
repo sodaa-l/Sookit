@@ -261,3 +261,12 @@
 - 新增 `internal/ui/pages/monitorpage/card_layout_test.go` `TestMonitorCardGridMatchesCompletedThumbnailSize`：加载真实解码封面，在 881/1400/700 DIP 三宽度断言封面宽=卡片内容宽（约 244/236/292，处于已完成页同款 230–295 范围）、高按 16:9 且 ≥140、三按钮等分宽（容差 2 DIP 描边差）、高 30 DIP。临时 `ui.Tester.Image()` 无头预览（1100×860、881×640）已目检，脚本与图片已删除。
 - 文档：新增 `docs/decisions/123-monitor-card-grid-scale.md`，同步 DEVELOPMENT 索引、决策 113 修订备注、DELIVERY 顶部增量。未改版本号。
 - 验证：`CGO_ENABLED=0 go test -count=1 ./internal/ui/pages/monitorpage/...` 通过；`CGO_ENABLED=0 go build ./...` 通过；`gofmt` 无差异，`git diff --check` 通过。未跑全量 `go test ./...`（单文件 UI 局部改动，按 AGENTS 约定只跑受影响包测试）；未 push/发布。
+
+## 2026-12-21 监控卡片间距优化（决策 124，修订 123）
+
+- 用户提供新截图反馈“卡片内组件过于紧凑了，且组件距卡片边缘太近，请优化”。核对：决策 123 把卡片内边距 12→8、主间隔 10→8、详情行距 6→4、标题 16→15、按钮高约 36→30 后，内容贴边且四行详情挤在一起。
+- `internal/ui/pages/monitorpage/page.go`：`cardView` Padding 8→12 / Gap 8→12 / Radius 10→12；`cardDetails` Gap 4→6、标题 15→16；`cardError` 内边距/间隔/圆角恢复 (8,10)/6/8；`monitorActionButtonStyle` Height 30→34、Padding (4,8)→(6,8)（仍 `Grow(1), MinWidth(0), Radius(8), FontSize(13), Medium`，操作行 Gap 8 不变）。网格 `Padding(8)` + `RepeatAutoFill(Fr(1).Min(250).Max(500))` + GapX16/GapY24 与封面 Fill/16:9/MinHeight140/圆角8/Contain 均保持决策 123 值；卡片水平内边距 +8 后封面宽相应减 8（881/1400/700 测试宽度约 235.7/230.4/284，仍处已完成页 230–295 范围）。
+- `internal/ui/pages/monitorpage/card_layout_test.go`：按钮高度断言改 34 DIP；新增 `title.X ≥ 44.5` 断言（页边距 24 + 网格 8 + 描边 1 + 卡片内边距 12）防贴边回归；原封面比例/最小高与按钮等宽断言保留。
+- 用 `ui.Tester.Image()` 重新导出 1100×860、881×640 预览并目检：四周留白与详情行距明显改善，881 窄列下“立即开始”仍完整显示；临时 `tmp_visual2_test.go` 与 `.tmp/monitor-layout-v2-*.png` 已删除。
+- 文档：新增 `docs/decisions/124-monitor-card-breathing-room.md`，决策 123 加修订备注，同步 DEVELOPMENT 索引与 DELIVERY 顶部增量。未改版本号。
+- 验证：`CGO_ENABLED=0 go test -count=1 ./internal/ui/pages/monitorpage/...` 通过；`CGO_ENABLED=0 go build ./...` 通过；`gofmt` 无差异，`git diff --check` 通过。未跑全量 `go test ./...`（单文件 UI 局部改动，按 AGENTS 约定只跑受影响包测试）；未 push/发布。

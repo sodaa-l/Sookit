@@ -291,7 +291,8 @@ func (p *Page) emptyView() {
 
 func (p *Page) cardsView() {
 	// Same responsive thumbnail grid as queuepage.completedPane so the cover
-	// width matches the 已完成 page at any window width.
+	// width matches the 已完成 page. Each card then adds its own 12 DIP padding
+	// and 12 DIP section gap for breathing room around the smaller cover.
 	ui.Box().Style(
 		s.Width(s.Fill), s.Padding(8),
 		s.Columns(s.RepeatAutoFill(s.Fr(1).Min(250).Max(500))),
@@ -303,7 +304,7 @@ func (p *Page) cardsView() {
 
 func (p *Page) cardView(c *CardModel) {
 	ui.Column().Style(
-		s.Width(s.Fill), s.Padding(8), s.Gap(8), s.Radius(10),
+		s.Width(s.Fill), s.Padding(12), s.Gap(12), s.Radius(12),
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 	).Key("monitor-card-" + c.ID).Children(func() {
 		p.cardCover(c)
@@ -420,7 +421,7 @@ func (p *Page) cardProgress(c *CardModel) {
 func (p *Page) cardError(c *CardModel) {
 	ui.Show(func() bool { return c.track().Error != "" }, func() {
 		ui.Row().Style(
-			s.Width(s.Fill), s.Gap(4), s.Padding(6, 8), s.Radius(6), s.Align(s.Start),
+			s.Width(s.Fill), s.Gap(6), s.Padding(8, 10), s.Radius(8), s.Align(s.Start),
 			s.Background(s.Palette.Danger.Alpha(0.10)),
 			s.BorderWidth(1), s.BorderColor(s.Palette.Danger.Alpha(0.30)),
 		).Key("monitor-error-" + c.ID).Children(func() {
@@ -463,10 +464,11 @@ func (p *Page) cardActions(c *CardModel) {
 	})
 }
 
-// monitorActionButtonStyle keeps the three equal-width action buttons at the
-// same compact scale as the smaller monitor card (padding, height and label).
+// monitorActionButtonStyle keeps the three action buttons equal-width inside
+// the smaller card: a 34 DIP touch height with the full 13 DIP label and an
+// 8 DIP horizontal pad that still fits the narrowest grid column.
 var monitorActionButtonStyle = s.Of(
-	s.Grow(1), s.MinWidth(0), s.Height(30), s.Padding(4, 8), s.Radius(8),
+	s.Grow(1), s.MinWidth(0), s.Height(34), s.Padding(6, 8), s.Radius(8),
 	s.FontSize(13), s.FontWeight(s.Medium),
 )
 
@@ -498,7 +500,7 @@ func (p *Page) cardCover(c *CardModel) {
 // cardDetails is the legacy MonitorCard information block: two-line bold
 // title, channel line, live/waiting status text and the scheduled time line.
 func (p *Page) cardDetails(c *CardModel) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 		ui.Text(c.binding(func(st CardState) string {
 			if strings.TrimSpace(st.Title) == "" {
 				return c.URL
@@ -506,7 +508,7 @@ func (p *Page) cardDetails(c *CardModel) {
 			return st.Title
 		})).Key("monitor-title-"+c.ID).
 			Style(
-				s.Width(s.Fill), s.FontSize(15), s.FontWeight(s.Bold),
+				s.Width(s.Fill), s.FontSize(16), s.FontWeight(s.Bold),
 				s.LineHeight(1.3), s.BreakAll(true), s.MaxLines(2),
 			)
 		ui.Text(c.binding(func(st CardState) string {
