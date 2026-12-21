@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"image/png"
 	"math"
 	"os"
 	"path/filepath"
@@ -279,11 +280,81 @@ func solidCoverJPEG(t *testing.T, c color.RGBA) []byte {
 	return buf.Bytes()
 }
 
-// TestActiveCardLegacyCoverAndNoAccentBar locks the active-card refresh to
-// the legacy YtDlpTaskCard/FfmpegTaskCard layout: information on the left,
-// a fixed 270x152 rounded cover on the right, and no accent bar in the left
-// gutter. The cover uses the same thumbnail state as the completed tile.
-func TestActiveCardLegacyCoverAndNoAccentBar(t *testing.T) {
+// framedCoverPNG marks the four edges with a colored border so a rendered
+// cover can be checked for cropping (all four edges must remain visible).
+func framedCoverPNG(t *testing.T, w, h int, edge, center color.RGBA) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	border := min(w, h) / 10
+	if border < 4 {
+		border = 4
+	}
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			c := center
+			if x < border || y < border || x >= w-border || y >= h-border {
+				c = edge
+			}
+			img.SetRGBA(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// TestActiveCoverGeometryMatchesSniffPage verifies the active card uses the
+// sniff page rule: keep the 270x152 placeholder, then tighten the wrapper to
+// the largest rectangle matching the picture's own aspect ratio.
+func TestActiveCoverGeometryMatchesSniffPage(t *testing.T) {
+	if w, h := activeCoverGeometryFor(nil); absF32(w-270) > 0.01 || absF32(h-152) > 0.01 {
+		t.Errorf("placeholder geometry = %.2fx%.2f, want 270x152", w, h)
+	}
+	cases := []struct {
+		name string
+		w, h int
+	}{
+		{"16:9", 480, 270},
+		{"4:3", 320, 240},
+		{"square", 200, 200},
+		{"portrait", 180, 320},
+		{"wide", 630, 270},
+	}
+	for _, tc := range cases {
+		bmp, err := ui.DecodeBitmap(framedCoverPNG(t, tc.w, tc.h, color.RGBA{R: 220, G: 30, B: 40, A: 255}, color.RGBA{R: 40, G: 80, B: 200, A: 255}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, h := activeCoverGeometryFor(bmp)
+		bmp.ReleasePixels()
+		ratio := float32(tc.w) / float32(tc.h)
+		wantW, wantH := float32(270), float32(152)
+		if ratio >= 270.0/152.0 {
+			wantH = 270.0 / ratio
+		} else {
+			wantW = 152.0 * ratio
+		}
+		if absF32(w-wantW) > 0.05 || absF32(h-wantH) > 0.05 {
+			t.Errorf("%s geometry = %.2fx%.2f, want %.2fx%.2f", tc.name, w, h, wantW, wantH)
+		}
+		if w > 270.05 || h > 152.05 {
+			t.Errorf("%s geometry %.2fx%.2f exceeds the 270x152 slot", tc.name, w, h)
+		}
+		if absF32(w/h-ratio) > 0.01 {
+			t.Errorf("%s aspect = %.4f, want %.4f", tc.name, w/h, ratio)
+		}
+		if absF32(w-270) > 0.05 && absF32(h-152) > 0.05 {
+			t.Errorf("%s geometry %.2fx%.2f should fill one slot dimension (tight fit)", tc.name, w, h)
+		}
+	}
+}
+
+// TestActiveCardCoverAndNoAccentBar locks the active-card refresh: information
+// on the left, a fully visible rounded cover on the right, and no accent bar
+// in the left gutter. The cover uses the same thumbnail state as completed.
+func TestActiveCardCoverAndNoAccentBar(t *testing.T) {
 	h := newMenuStyleHarness(t, false)
 	h.tt.Resize(1131, 760)
 	const title = "进行中封面"
@@ -321,11 +392,12 @@ func TestActiveCardLegacyCoverAndNoAccentBar(t *testing.T) {
 	if !ok {
 		t.Fatalf("active cover image missing; texts=%q", h.tt.Texts())
 	}
-	if absF32(area.W-270) > 0.8 || absF32(area.H-152) > 0.8 {
-		t.Errorf("active cover region = %.2fx%.2f, want legacy 270x152", area.W, area.H)
+	const wantCoverH = 270.0 * 9.0 / 16.0
+	if absF32(area.W-270) > 0.8 || absF32(area.H-wantCoverH) > 0.8 {
+		t.Errorf("active 16:9 cover region = %.2fx%.2f, want 270x%.3f", area.W, area.H, wantCoverH)
 	}
 	if absF32(pic.X-area.X) > 0.8 || absF32(pic.Y-area.Y) > 0.8 || absF32(pic.W-area.W) > 0.8 || absF32(pic.H-area.H) > 0.8 {
-		t.Errorf("active cover image should fill its fixed slot: picture=%+v slot=%+v", pic, area)
+		t.Errorf("active cover image should equal the aspect-matched wrapper: picture=%+v wrapper=%+v", pic, area)
 	}
 	titleRect, ok := h.tt.Find(title)
 	if !ok {
@@ -369,13 +441,13 @@ func TestActiveCardLegacyCoverAndNoAccentBar(t *testing.T) {
 		t.Errorf("active card left gutter still contains %d accent pixels; the vertical status bar must be removed", barPixels)
 	}
 
-	// The cover is fixed-size rather than squeezing the info column away at
-	// the app's narrow desktop width (which leaves ~720 DIP for page content).
+	// A 16:9 cover keeps its 270 DIP width at the app's narrow desktop width
+	// (which leaves ~720 DIP for page content), and the info column wraps.
 	h.tt.Resize(720, 760)
 	h.tt.Frame()
 	narrow, ok := h.tt.Find("任务封面区域 " + title)
-	if !ok || absF32(narrow.W-270) > 0.8 || absF32(narrow.H-152) > 0.8 {
-		t.Errorf("narrow active cover = %+v ok=%v, want fixed 270x152", narrow, ok)
+	if !ok || absF32(narrow.W-270) > 0.8 || absF32(narrow.H-wantCoverH) > 0.8 {
+		t.Errorf("narrow active 16:9 cover = %+v ok=%v, want 270x%.3f", narrow, ok, wantCoverH)
 	}
 	narrowTitle, _ := h.tt.Find(title)
 	if narrowTitle.X >= narrow.X || narrowTitle.X+narrowTitle.W > narrow.X+1 {
@@ -390,6 +462,99 @@ func TestActiveCardLegacyCoverAndNoAccentBar(t *testing.T) {
 		return !state && !bitmap
 	})
 	h.checkClean()
+}
+
+// TestActiveCoverShowsWholePictureByAspect renders 16:9, 4:3, square,
+// portrait and ultra-wide bordered covers. The rendered wrapper must match
+// the picture's aspect (the sniff page rule), and all four colored edges plus
+// the center must remain visible with no Cover-style crop or letterboxing.
+func TestActiveCoverShowsWholePictureByAspect(t *testing.T) {
+	edge := color.RGBA{R: 232, G: 74, B: 82, A: 255}
+	center := color.RGBA{R: 38, G: 104, B: 190, A: 255}
+	cases := []struct {
+		name string
+		w, h int
+	}{
+		{"16:9", 480, 270},
+		{"4:3", 320, 240},
+		{"square", 200, 200},
+		{"portrait", 180, 320},
+		{"wide", 630, 270},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.tt.Resize(1131, 760)
+			title := "比例封面 " + tc.name
+			snap, err := h.m.AddTask(queue.TaskSpec{
+				TaskType: queue.TaskTypeFFMPEG,
+				Title:    title,
+				Metadata: map[string]any{"cover_data": framedCoverPNG(t, tc.w, tc.h, edge, center)},
+				Executor: func(ctx *queue.TaskContext) error {
+					<-ctx.Done()
+					return nil
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.waitText(title)
+			h.waitFor("aspect cover decoded", func() bool {
+				_, ok := h.tt.Find("任务封面 " + title)
+				return ok
+			})
+			area, ok := h.tt.Find("任务封面区域 " + title)
+			if !ok {
+				t.Fatalf("aspect cover wrapper missing")
+			}
+			pic, ok := h.tt.Find("任务封面 " + title)
+			if !ok {
+				t.Fatalf("aspect cover picture missing")
+			}
+			ratio := float32(tc.w) / float32(tc.h)
+			wantW, wantH := float32(270), float32(152)
+			if ratio >= 270.0/152.0 {
+				wantH = 270.0 / ratio
+			} else {
+				wantW = 152.0 * ratio
+			}
+			if absF32(area.W-wantW) > 0.8 || absF32(area.H-wantH) > 0.8 {
+				t.Errorf("%s wrapper = %.2fx%.2f, want %.2fx%.2f", tc.name, area.W, area.H, wantW, wantH)
+			}
+			if area.W > 270.8 || area.H > 152.8 {
+				t.Errorf("%s wrapper %.2fx%.2f exceeds 270x152 slot", tc.name, area.W, area.H)
+			}
+			if absF32(pic.X-area.X) > 0.8 || absF32(pic.Y-area.Y) > 0.8 || absF32(pic.W-area.W) > 0.8 || absF32(pic.H-area.H) > 0.8 {
+				t.Errorf("%s picture must coincide with its aspect-matched wrapper: picture=%+v wrapper=%+v", tc.name, pic, area)
+			}
+
+			frame := h.tt.Image()
+			x0, y0 := int(math.Round(float64(area.X))), int(math.Round(float64(area.Y)))
+			w0, h0 := int(math.Round(float64(area.W))), int(math.Round(float64(area.H)))
+			mx, my := x0+w0/2, y0+h0/2
+			for label, pt := range map[string]image.Point{
+				"left":   image.Pt(x0+4, my),
+				"right":  image.Pt(x0+w0-5, my),
+				"top":    image.Pt(mx, y0+4),
+				"bottom": image.Pt(mx, y0+h0-5),
+			} {
+				if got := frame.RGBAAt(pt.X, pt.Y); got != edge {
+					t.Errorf("%s %s edge at %v = %v, want %v (cover cropped?)", tc.name, label, pt, got, edge)
+				}
+			}
+			if got := frame.RGBAAt(mx, my); got != center {
+				t.Errorf("%s center at (%d,%d) = %v, want %v", tc.name, mx, my, got, center)
+			}
+
+			h.click("取消")
+			h.waitNoText(title)
+			h.waitFor("aspect thumbnail pruned", func() bool {
+				_, state := h.p.thumbState[snap.TaskID]
+				return !state
+			})
+			h.checkClean()
+		})
+	}
 }
 
 // TestActiveCoverPlaceholderLateURLAndCancel covers the no-source gray

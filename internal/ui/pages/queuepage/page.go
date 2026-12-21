@@ -485,26 +485,56 @@ const (
 	activeCoverHeight = 152
 )
 
-// activeCover mirrors the legacy YtDlpTaskCard/FfmpegTaskCard: a fixed
-// 270x152, 8 DIP rounded cover on the right of the active task's information,
-// using Cover scaling to fill the slot. A gray VIDEO/MUSIC placeholder stays
-// visible while the shared thumbnail chain is loading or has no usable source.
+// activeCover sizes the right-side cover like sniffpage: before a picture is
+// available it keeps the 270x152 placeholder slot; once decoded, the wrapper
+// tightens to the largest rectangle at the bitmap's own aspect ratio fitting
+// inside that slot. Fit(ui.Contain) fills the matching wrapper without
+// cropping, and rounding applies only to the drawn picture. A gray VIDEO/MUSIC
+// placeholder stays visible while the shared thumbnail chain is loading or has
+// no usable source.
 func (p *Page) activeCover(t queue.TaskSnapshot) {
 	id := t.TaskID
 	ui.Box().Key("task-cover-"+id).Label("任务封面区域 "+t.Title).Style(
-		s.Width(activeCoverWidth), s.Height(activeCoverHeight), s.NoShrink(true),
-		s.Radius(8), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center),
+		s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
+		s.Width(func() float32 {
+			w, _ := activeCoverGeometryFor(p.thumbnail(id))
+			return w
+		}),
+		s.Height(func() float32 {
+			_, h := activeCoverGeometryFor(p.thumbnail(id))
+			return h
+		}),
 	).Children(func() {
 		ui.Show(func() bool { return p.thumbnail(id) != nil }, func() {
 			ui.Image(func() ui.ImageSource { return p.thumbnail(id) }).
-				Fit(ui.Cover).
+				Fit(ui.Contain).
 				Label("任务封面 "+t.Title).
 				Key("task-cover-img-"+id).
-				Style(s.Width(s.Fill), s.Height(s.Fill))
+				Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(8))
 		}, func() {
 			taskCoverPlaceholder(t)
 		})
 	})
+}
+
+// activeCoverGeometryFor mirrors sniffpage.coverGeometryFor inside the
+// active card's 270x152 slot. Without a bitmap it returns the placeholder
+// box. With a bitmap it returns the tightest rectangle at the picture's own
+// aspect ratio, so the wrapper and the fully drawn picture coincide with no
+// letterbox bars and no cropping.
+func activeCoverGeometryFor(bmp *ui.Bitmap) (w, h float32) {
+	if bmp == nil {
+		return activeCoverWidth, activeCoverHeight
+	}
+	iw, ih := bmp.Size()
+	if iw <= 0 || ih <= 0 {
+		return activeCoverWidth, activeCoverHeight
+	}
+	r := float32(iw) / float32(ih)
+	if r >= float32(activeCoverWidth)/float32(activeCoverHeight) {
+		return activeCoverWidth, activeCoverWidth / r
+	}
+	return activeCoverHeight * r, activeCoverHeight
 }
 
 func (p *Page) completedCard(t queue.TaskSnapshot) {
