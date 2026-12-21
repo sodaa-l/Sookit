@@ -32,7 +32,7 @@ automation_e2e.go       仅 //go:build e2e：导入 MyGo plugins/automation 供�
 | `internal/paths` | `DataDir/CoverDir/LogDir/ToolsDir/ConfigFile/CompletedTasksFile/ActiveWorkspacesFile/UpdatesDir`；`%APPDATA%/Sookit`、`%LOCALAPPDATA%/Sookit` 与 `VIDEOTOOLBOX_*` 覆盖 |
 | `internal/config` | JSON 配置 `Store`：原子写、保留未知键、下载设置、关闭动作、主题/浏览器开关等；损坏配置 fail-closed 规则见决策 77 |
 | `internal/proc` | `Command/Exit/Running`、`Start/Run/Capture/CaptureBytes/CaptureBytesContext`、`KillTreePID/PausePID/ResumePID`；默认隐藏窗口（`Command.ShowWindow` 供 Explorer 等 GUI 显式显示，决策 126）、合并输出、进程树 |
-| `internal/applog` | 1MB×3 轮转日志、订阅、最近 500 行；关闭后不再重开文件 |
+| `internal/applog` | 1MB×3 轮转日志 + stderr 控制台同步输出（同旧仓 StreamHandler，决策 139）；文件不可用时仅控制台；关闭后不再输出或重开文件；无订阅/内存缓存 |
 | `internal/autostart` | HKCU Run 键 `Sookit` = `"<exe>" --silent` |
 | `internal/media` | FFmpeg/FFprobe 探测、`BurnSubtitles`、`ReplaceAudio`、`ExtractAudio`、`ExtractFrame`、时长/大小格式化 |
 | `internal/sniff` | yt-dlp 定位/参数、`Sniff`、平台元数据/频道/直播/GIF 列表、默认视图选项、格式分类、缩略图 |
@@ -213,6 +213,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 | 136 | 所有页面页头与侧栏导航顶部齐平（修订 133/134） | 新增 `kit.PageHeaderTopPadding=48`，八页根容器统一 `s.PaddingTop(kit.PageHeaderTopPadding)`（嗅探本地常量删除；监控原 18/动图原 14/工具原 20/队列原 20/设置原 20 全部替换）；页头行顶 48 + 22 DIP 标题墨迹 6 = 54 DIP，等于侧栏导航顶部行盒顶 12+24+8+10=54；固定值兼容全屏，其他内边距/间距/徽标/业务/Key 不变；根包八页真实壳层测试逐页断言标题墨迹顶=侧栏导航顶 | [136-all-page-headers-flush-with-sidebar.md](decisions/136-all-page-headers-flush-with-sidebar.md) |
 | 137 | 全页统一左右 24 DIP 页边距与 1000 DIP 居中内容宽度 | 新增 `kit.PageHorizontalPadding=24`、`kit.PageMaxWidth=1000`、`PageContent(gap, fill, body)`（全宽 Row 居中 + 最大 1000 Column；fill 供非滚动页撑满高度）；`PageStyle`/`PagePadding` 改用常量；八页正文统一接入（嗅探16/监控12/动图10/队列18/设置16+滚动/工具三页16+滚动）；动图 PaddingX20→24、队列28→24、监控/工具/设置保持24；删除工具本地 pageContent；1131 宽八页内容左缘 X=224，1440 宽居中 1000 列 X=320；更新 queue 宽屏网格测试与 kit 居中测试 | [137-uniform-page-insets-and-max-width.md](decisions/137-uniform-page-insets-and-max-width.md) |
 | 138 | 下载设置拆分为默认下载位置、yt-dlp、aria2c 三张卡片 | `settingspage.viewDownload` 单卡改为三张 `kit.Card`（`download-default-card`/`download-ytdlp-card`/`download-aria2c-card`）：默认下载位置及目录显示、yt-dlp 并发分片数、aria2c 开关+连接数+缺失提示；小节标题与16 DIP卡间距保留，全部 Key/交互/回滚不变 | [138-split-download-settings-cards.md](decisions/138-split-download-settings-cards.md) |
+| 139 | 日志同步输出到 stderr 控制台并清理日志面板残留 | `applog.New` 每条 `HH:MM:SS [级别] 消息` 同步写 `os.Stderr` 后再写 1MB×3 轮转文件（同旧仓 StreamHandler；控制台/文件失败互不影响，`Close` 后全部静默，`Nop` 全丢弃）；删除仅服务已移除 UI 日志面板的 `Entry`/`Subscribe`/订阅 goroutine/`Recent` 500 行缓存与 `kit.LogView` 及测试；GUI exe 从终端启动不自动附着控制台，与旧仓 `console=False` 一致 | [139-console-log-and-remove-log-panel-remnants.md](decisions/139-console-log-and-remove-log-panel-remnants.md) |
 | 旧 01–73 | 旧版行为决策（迁移参考） | 详见适用性矩阵；行为参考不等于当前实现已逐项对齐，具体以代码/交付说明为准 | [README.md](decisions/README.md) |
 
 ## 迁移说明

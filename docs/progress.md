@@ -395,3 +395,12 @@
 
 - 用户要求把“下载设置”单卡拆成默认下载、yt-dlp、aria2c 三张。`settingspage.viewDownload` 改为三张 `kit.Card`：`download-default-card`（默认下载位置选择 + 系统目录/自定义目录块）、`download-ytdlp-card`（yt-dlp 并发分片数）、`download-aria2c-card`（加速开关 + 分隔线 + 连接数 + 缺失 aria2c 提示）。小节标题与 16 DIP 卡间距沿用；全部 Key、控件交互、禁用/保存/回滚逻辑不变。
 - 验证：`CGO_ENABLED=0 go test -count=1 ./internal/ui/pages/settingspage` 与 `CGO_ENABLED=0 go build ./...` 通过。未升版、未 push、未发布。
+
+## 2026-12-22 日志输出到 stderr 控制台并清理日志面板残留（决策 139）
+
+- 用户要求“日志应该像原仓一样打印到控制台上”，随后补充界面已无日志面板，去掉相关冗余代码。对照旧仓 `src/sookit/__main__.py` 的 `logging.StreamHandler()`（默认 stderr）+ `RotatingFileHandler(1MB×3)`。
+- `internal/applog/applog.go`：`New` → `newLogger(path, os.Stderr)`；每条日志按 `HH:MM:SS [级别] 消息` 在锁内同步写 stderr 后再写文件；控制台错误/无控制台忽略，文件打开失败仅控制台；`Close` 后全部静默；`Nop` 全丢弃。删除 `Entry`、`Subscribe`、`subs/nextID`、异步订阅 goroutine、`Recent` 与最近 500 行缓存。文件 1MB×3 轮转与行格式不变。
+- `internal/ui/kit/components.go` / `kit_test.go`：删除无人调用的 `LogView` 及静态/信号测试、`slices` 导入；工具页使用的 `MonoStyle` 保留；页面既有的“不渲染日志面板”断言保留。
+- 测试：`TestWritesToConsoleAndFile`（控制台与文件逐行一致、多行拆分）、`TestConsoleOnlyWhenFileUnavailable`、`TestClosedLoggerIsSilent`、`TestNopIsSilent`、`TestRotatesAtOneMegabyte`；另用临时 `.tmp/logsmoke` 真实运行 `applog.New` 确认 stderr 打印两行且文件一致（临时目录已删除）。
+- 边界：源码运行（`go run .`、`启动Sookit.bat`）stderr 可见；`go tool mygo build` 的 GUI exe 从终端启动不自动附着父控制台（与旧仓 `console=False` 一致），本次未引入 `AttachConsole`。
+- 验证：`CGO_ENABLED=0 go test -count=1 ./internal/applog ./internal/ui/kit`、全量 `CGO_ENABLED=0 go test -count=1 -p 1 ./...` 全部通过；`CGO_ENABLED=0 go build ./...`、`go vet ./...`、`CGO_ENABLED=0 go tool mygo vet ./...`、`gofmt`、`git diff --check` 通过。文档同步决策 139、DEVELOPMENT 模块表/索引、CHANGELOG、本文件。未升版、未 push、未发布。

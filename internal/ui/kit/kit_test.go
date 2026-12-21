@@ -1,7 +1,6 @@
 package kit
 
 import (
-	"slices"
 	"testing"
 
 	s "github.com/egoist/mygo/style"
@@ -57,7 +56,6 @@ func TestSharedComponents(t *testing.T) {
 			Dot(ToneSuccess)
 			PrimaryButton("主要操作").OnClick(func() { clicks++ })
 			SecondaryButton("次要操作")
-			LogView([]string{"第一行", "第二行"}, "log-static")
 		})
 	}, 800, 1200)
 	t.Cleanup(tt.Close)
@@ -66,7 +64,7 @@ func TestSharedComponents(t *testing.T) {
 		"标签", "标签控件", "字段", "字段控件", "仅标签", "后加控件",
 		"拖放提示", "空标题", "空说明",
 		"信息提示", "警告提示", "错误提示", "成功提示",
-		"徽标", "主要操作", "次要操作", "第一行", "第二行",
+		"徽标", "主要操作", "次要操作",
 	} {
 		if !tt.HasText(text) {
 			t.Errorf("missing text %q; texts=%q", text, tt.Texts())
@@ -77,36 +75,6 @@ func TestSharedComponents(t *testing.T) {
 	}
 	if clicks != 1 {
 		t.Errorf("primary button clicks = %d, want 1", clicks)
-	}
-	cleanTester(t, tt)
-}
-
-func TestLogViewSignalAndEmpty(t *testing.T) {
-	logs := ui.NewSignalFunc([]string(nil), slices.Equal[[]string])
-	tt := ui.NewTester(func() {
-		LogView(logs, "log-test")
-	}, 500, 300)
-	t.Cleanup(tt.Close)
-	if !tt.HasText("暂无日志") {
-		t.Fatalf("empty log placeholder missing; texts=%q", tt.Texts())
-	}
-	logs.Set([]string{"alpha"})
-	tt.Frame()
-	if tt.HasText("暂无日志") {
-		t.Error("placeholder still visible after adding a log line")
-	}
-	if !tt.HasText("alpha") {
-		t.Errorf("log line missing; texts=%q", tt.Texts())
-	}
-	logs.Set([]string{"alpha", "beta"})
-	tt.Frame()
-	if !tt.HasText("alpha") || !tt.HasText("beta") {
-		t.Errorf("updated log lines missing; texts=%q", tt.Texts())
-	}
-	logs.Set(nil)
-	tt.Frame()
-	if !tt.HasText("暂无日志") {
-		t.Error("placeholder missing after clearing logs")
 	}
 	cleanTester(t, tt)
 }

@@ -165,45 +165,6 @@ func EmptyState(title, desc string) ui.Element {
 	})
 }
 
-// LogView is a fixed-height, scrollable monospace log area. It accepts
-// either a []string snapshot or a *ui.Signal[[]string] it follows. When the
-// log is empty it shows a muted placeholder inside the same frame. An
-// optional key names the scroll element for automation.
-func LogView[T []string | *ui.Signal[[]string]](logs T, key ...string) ui.Element {
-	box := ui.ScrollView().Style(
-		s.Width(s.Fill), s.Height(160), s.NoShrink(true), s.Padding(10, 12),
-		s.Radius(8), s.Background(s.Palette.Background),
-		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-	)
-	if len(key) > 0 && key[0] != "" {
-		box.Key(key[0])
-	}
-	placeholder := func() {
-		ui.Text("暂无日志").Style(SmallStyle)
-	}
-	switch v := any(logs).(type) {
-	case []string:
-		box.Children(func() {
-			if len(v) == 0 {
-				placeholder()
-				return
-			}
-			ui.Text(strings.Join(v, "\n")).Style(MonoStyle).Selectable()
-		})
-	case *ui.Signal[[]string]:
-		box.Children(func() {
-			if v == nil {
-				placeholder()
-				return
-			}
-			ui.Show(func() bool { return len(v.Get()) == 0 }, placeholder, func() {
-				ui.Text(func() string { return strings.Join(v.Get(), "\n") }).Style(MonoStyle).Selectable()
-			})
-		})
-	}
-	return box
-}
-
 // Badge is a small accent pill that follows a string signal or function.
 func Badge[V ui.StringValue](text V) ui.Element {
 	return ui.Badge(text).Style(

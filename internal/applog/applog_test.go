@@ -1,60 +1,97 @@
 package applog
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
-	"time"
 )
 
-func TestWritesAndSubscribes(t *testing.T) {
+var linePattern = regexp.MustCompile(`^[0-9]{2}:[0-9]{2}:[0-9]{2} \[(INFO|WARN|ERROR|DEBUG)\] `)
+
+func TestWritesToConsoleAndFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "log", "sookit.log")
-	l := New(path)
+	var console bytes.Buffer
+	l := newLogger(path, &console)
 	defer l.Close()
-	ch := make(chan Entry, 4)
-	unsub := l.Subscribe(func(e Entry) { ch <- e })
-	defer unsub()
 	l.Infof("hello %s", "world")
 	l.Error("multi\nline")
-	// Subscriber callbacks run on their own goroutines, so entries may arrive
-	// in a different order than they were logged; Recent() and the file keep
-	// the original order.
-	seen := map[string]bool{}
-	timeout := time.After(2 * time.Second)
-	for len(seen) < 3 {
-		select {
-		case e := <-ch:
-			seen[e.Level+"|"+e.Msg] = true
-		case <-timeout:
-			t.Fatalf("subscriber entries = %v; want INFO hello world and both ERROR lines", seen)
+	l.Warnf("warn %d", 1)
+
+	want := []string{"[INFO] hello world", "[ERROR] multi", "[ERROR] line", "[WARN] warn 1"}
+	consoleLines := strings.Split(strings.TrimRight(console.String(), "\n"), "\n")
+	if len(consoleLines) != len(want) {
+		t.Fatalf("console lines = %q, want %d entries", consoleLines, len(want))
+	}
+	for i, w := range want {
+		if !linePattern.MatchString(consoleLines[i]) || !strings.HasSuffix(consoleLines[i], w) {
+			t.Errorf("console line %d = %q, want prefix and suffix %q", i, consoleLines[i], w)
 		}
 	}
-	for _, want := range []string{"INFO|hello world", "ERROR|multi", "ERROR|line"} {
-		if !seen[want] {
-			t.Fatalf("subscriber entries = %v; missing %s", seen, want)
+
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read log file: %v", err)
+	}
+	fileLines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+	if len(fileLines) != len(consoleLines) {
+		t.Fatalf("file lines = %q, console lines = %q", fileLines, consoleLines)
+	}
+	for i := range consoleLines {
+		if fileLines[i] != consoleLines[i] {
+			t.Errorf("line %d differs: file %q, console %q", i, fileLines[i], consoleLines[i])
 		}
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		b, _ := os.ReadFile(path)
-		if strings.Contains(string(b), "hello world") && strings.Contains(string(b), "[ERROR] line") {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("log file missing entries: %q", string(b))
-		}
-		time.Sleep(10 * time.Millisecond)
+}
+
+func TestConsoleOnlyWhenFileUnavailable(t *testing.T) {
+	dir := t.TempDir()
+	blocker := filepath.Join(dir, "blocker")
+	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if r := l.Recent(); len(r) != 3 || !strings.HasSuffix(r[1], "multi") || !strings.HasSuffix(r[2], "line") {
-		t.Fatalf("recent = %v", r)
+	var console bytes.Buffer
+	l := newLogger(filepath.Join(blocker, "sookit.log"), &console)
+	defer l.Close()
+	l.Info("console survives")
+	if got := console.String(); !linePattern.MatchString(got) || !strings.HasSuffix(got, "[INFO] console survives\n") {
+		t.Fatalf("console = %q, want formatted line despite unwritable log file", got)
 	}
+}
+
+func TestClosedLoggerIsSilent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sookit.log")
+	var console bytes.Buffer
+	l := newLogger(path, &console)
+	l.Info("before close")
+	written := console.Len()
+	l.Close()
+	l.Info("after close")
+	if console.Len() != written {
+		t.Errorf("console changed after Close: %q", console.String())
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read log file: %v", err)
+	}
+	if strings.Contains(string(b), "after close") {
+		t.Errorf("file log written after Close: %q", string(b))
+	}
+}
+
+func TestNopIsSilent(t *testing.T) {
+	l := Nop()
+	l.Infof("discarded %d", 1)
+	l.Close()
 }
 
 func TestRotatesAtOneMegabyte(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sookit.log")
-	l := New(path)
+	l := newLogger(path, io.Discard)
 	defer l.Close()
 	big := strings.Repeat("x", 40000)
 	for i := 0; i < 80; i++ { // 3.2MB total
