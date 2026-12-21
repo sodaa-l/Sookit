@@ -285,7 +285,7 @@ func (p *Page) paramsView() {
 		})
 		kit.Field("输出目录", func() {
 			ui.TextInput(p.outDir).
-				Placeholder("默认: 下载").
+				Placeholder("默认下载目录").
 				Label("输出目录输入").
 				Style(s.Grow(1), s.MinWidth(0)).
 				Key("gif-output-dir")

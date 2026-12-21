@@ -78,3 +78,17 @@ func TestAutoCoverUsesConfiguredDefaultWhenTaskOutputBlank(t *testing.T) {
 		return err == nil && string(b) == "jpeg-cover-bytes"
 	})
 }
+
+func TestMonitorOutDirPlaceholderNamesDefaultDownloadLocation(t *testing.T) {
+	h := newHarness(t)
+	info, ok := h.tt.AccessNamed("保存目录")
+	if !ok {
+		t.Fatal("missing monitor output directory input")
+	}
+	if info.Value != "" {
+		t.Fatalf("monitor output directory input defaults to %q, want empty", info.Value)
+	}
+	if info.Placeholder != "默认下载目录" {
+		t.Fatalf("monitor empty output directory placeholder = %q, want %q", info.Placeholder, "默认下载目录")
+	}
+}

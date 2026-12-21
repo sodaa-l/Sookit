@@ -341,6 +341,8 @@
 - 新增/扩展 `internal/config/download_location_test.go`、`internal/app/download_location_test.go`、设置页、嗅探、动图、监控及 `internal/queue/workspace_test.go` 回归：覆盖配置兼容/校验/缓存回滚、首次选择/修改/系统-自定义切换复用、取消与错误回滚、各入口与队列动态回退；测试使用临时目录、注入钩子或本机 `httptest`，不做公网真实下载。
 - 验证：首次并行 `CGO_ENABLED=0 go test -count=1 ./...` 只有 `internal/proc.TestCaptureBytesContextCancelsProcessTree` 高负载超时（11.94s，历史时序抖动）；单包复测 5.595s 通过，随后 `CGO_ENABLED=0 go test -count=1 -p 1 ./...` 全量通过；`CGO_ENABLED=0 go build ./...`、`go vet ./...`、`go tool mygo vet ./...` 通过；`gofmt` 与 `git diff --check` 无差异。未升版、未 push、未发布。
 - 视觉：`ui.Tester` 881×640 无头渲染检查系统/自定义两种布局，下拉、路径、按钮与下载设置卡片无重叠或溢出；临时探针和截图已删除。
+- 文档：新增 `docs/decisions/131-default-download-location-switch.md`，106 加后续关系说明，同步 DEVELOPMENT 决策索引、DELIVERY 顶部增量与本文件。
+- 用户追加：设置页“下载设置”移至“常规”正下方（区块顺序：常规 → 下载设置 → 浏览器扩展 → 依赖更新 → 个性化 → 关于），新增顺序回归测试。
 
 ## 2026-12-21 浏览器扩展设置三张卡片合并（决策 132）
 
@@ -348,5 +350,9 @@
 - `browser_test.go` 新增 `TestBrowserSettingsCardsShareOneContinuousSurface`：无头渲染并与卡片内边距表面像素比较，防止“Chrome 扩展”“本机组件”重新变成独立卡片；881×640 目检三组内容在同一张卡片内且无重叠/溢出，临时探针与 `.tmp` 截图已删除。
 - 验证：`CGO_ENABLED=0 go test -count=1 -run 'TestBrowser|TestRenderAllSections|TestSettingsSectionOrder' ./internal/ui/pages/settingspage` 通过；随后运行设置页全量测试、`CGO_ENABLED=0 go build ./...` 与 `go tool mygo vet ./internal/ui/pages/settingspage`。未升版、未 push、未发布。
 - 文档：新增 `docs/decisions/132-browser-settings-single-card.md`，同步 DEVELOPMENT 索引、DELIVERY 顶部与本文件。
-- 文档：新增 `docs/decisions/131-default-download-location-switch.md`，106 加后续关系说明，同步 DEVELOPMENT 决策索引、DELIVERY 顶部增量与本文件。
-- 用户追加：设置页“下载设置”移至“常规”正下方（区块顺序：常规 → 下载设置 → 浏览器扩展 → 依赖更新 → 个性化 → 关于），新增顺序回归测试。
+
+## 2026-12-21 动图与直播监控默认下载目录空文案统一（决策 131 追加）
+
+- 用户要求两个页面保存路径为空时的文案统一为“默认下载目录”。`internal/ui/pages/gifpage/page.go` 的输出目录输入框占位由“默认: 下载”改为“默认下载目录”；`internal/ui/pages/monitorpage/page.go` 的保存目录输入框占位由“默认: /下载”改为“默认下载目录”。仅改空值占位文案，不改变显式目录优先、默认目录解析、任务元数据和既有任务目标。
+- 两页 `download_location_test.go` 新增占位文案断言：输入值保持为空，`AccessInfo.Placeholder == "默认下载目录"`。验证 `CGO_ENABLED=0 go test -count=1 ./internal/ui/pages/gifpage ./internal/ui/pages/monitorpage` 通过；随后运行 `CGO_ENABLED=0 go build ./...`、`go vet` 上述两包与 `go tool mygo vet` 上述两包。未升版、未 push、未发布。
+- 文档：`docs/decisions/131-default-download-location-switch.md` 追加空路径提示条目与占位测试说明；本文件同步追加，并整理上一提交误置的 131 索引行到对应小节。

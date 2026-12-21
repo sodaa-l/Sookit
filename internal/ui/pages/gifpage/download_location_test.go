@@ -38,3 +38,17 @@ func TestEnqueueUsesConfiguredDefaultOutDirWhenBlank(t *testing.T) {
 		t.Fatalf("explicit GIF output directory = %+v, want %q", specs, explicit)
 	}
 }
+
+func TestEmptyOutDirPlaceholderNamesDefaultDownloadLocation(t *testing.T) {
+	h := newHarness(t)
+	info, ok := h.tt.AccessNamed("输出目录输入")
+	if !ok {
+		t.Fatal("missing GIF output directory input")
+	}
+	if info.Value != "" {
+		t.Fatalf("GIF output directory input defaults to %q, want empty", info.Value)
+	}
+	if info.Placeholder != "默认下载目录" {
+		t.Fatalf("GIF empty output directory placeholder = %q, want %q", info.Placeholder, "默认下载目录")
+	}
+}

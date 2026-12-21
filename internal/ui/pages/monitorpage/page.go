@@ -232,7 +232,7 @@ func (p *Page) addPanelView() {
 			})
 			ui.Column().Style(s.Grow(1), s.MinWidth(200), s.Gap(4)).Children(func() {
 				ui.Text("保存到:").Style(settingLabelStyle)
-				ui.TextInput(p.outDir).Placeholder("默认: /下载").Label("保存目录").
+				ui.TextInput(p.outDir).Placeholder("默认下载目录").Label("保存目录").
 					Key("monitor-outdir").Style(s.Width(s.Fill))
 			})
 			ui.Column().Style(s.Gap(4), s.NoShrink(true)).Children(func() {
