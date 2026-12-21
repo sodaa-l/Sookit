@@ -619,10 +619,17 @@ func (p *Page) completedByID(id string) (queue.TaskSnapshot, bool) {
 	return queue.TaskSnapshot{}, false
 }
 
+// completedMenuBackground is the command bar's panel fill: pure white in the
+// light theme, and the window background (unchanged) in the dark theme.
+var completedMenuBackground = s.LightDark(s.Hex("#FFFFFF"), s.Palette.Background)
+
 // completedMenu draws the legacy Flyout command bar inside a MyGo popover.
 func (p *Page) completedMenu(panel ui.Element, t queue.TaskSnapshot, menu *ui.Signal[bool]) {
 	panel.Label("任务操作")
-	panel.Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.Padding(4), s.Radius(10))
+	panel.Style(
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.Padding(4), s.Radius(10),
+		s.Background(completedMenuBackground),
+	)
 	path := completedTaskPath(t)
 	batch := path == "" || pathIsDirectory(path)
 	if !batch {

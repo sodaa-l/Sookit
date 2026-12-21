@@ -278,3 +278,10 @@
 - `internal/ui/pages/monitorpage/card_layout_test.go` 的按钮高度断言改回 30 DIP；其余封面宽度/比例与按钮等宽断言、`title.X ≥ 44.5` 贴边断言保留。
 - 同步更新 `docs/decisions/124-monitor-card-breathing-room.md`（最终值）、决策 123 修订备注、DEVELOPMENT 索引与 DELIVERY 顶部说明。
 - 验证：`CGO_ENABLED=0 go test -count=1 ./internal/ui/pages/monitorpage/...` 通过；`CGO_ENABLED=0 go build ./...` 通过；`gofmt` 无差异，`git diff --check` 通过。未升版、未 push/发布。
+
+## 2026-12-21 完成卡片命令条浅色底色改为纯白（决策 125，修订 95）
+
+- 用户要求“底色改为#FFFFFF”。`internal/ui/pages/queuepage/page.go` 新增包级 `completedMenuBackground = s.LightDark(s.Hex("#FFFFFF"), s.Palette.Background)`，`completedMenu` 面板样式加入 `s.Background(completedMenuBackground)`：浅色 `#F1F5F4`→`#FFFFFF`，深色保持 `#0F1315`；悬停/危险色、描边、圆角 10、Padding/Gap、按钮与 Key 不变。
+- 新增 `internal/ui/pages/queuepage/menu_style_test.go` 的 `TestCompletedMenuBackgroundColor`：在明/暗 Sookit 主题下点击已完成卡片封面打开命令条，采样面板内边距像素断言 `#FFFFFF` / `#0F1315`；修改前浅色断言失败（旧底色 `#F1F5F4`），修改后通过。
+- 文档：新增 `docs/decisions/125-completed-menu-white-background.md`，决策 95 加修订备注，同步 DEVELOPMENT 索引与 DELIVERY 顶部增量。未改版本号。
+- 验证：`CGO_ENABLED=0 go test -count=1 ./internal/ui/pages/queuepage/...` 通过；`CGO_ENABLED=0 go build ./...` 通过；`gofmt` 无差异，`git diff --check` 通过。未跑全量 `go test ./...`（单个页面局部改动，按 AGENTS 约定只跑受影响包测试）；未 push/发布。
