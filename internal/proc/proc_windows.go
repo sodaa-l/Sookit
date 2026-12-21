@@ -24,7 +24,13 @@ var (
 	ntResumeProcessProc  = ntdll.NewProc("NtResumeProcess")
 )
 
-func platformProcAttr() *syscall.SysProcAttr {
+// platformProcAttr hides background tools, except GUI shell commands that
+// ask for their window to show: Explorer started with HideWindow or
+// CREATE_NO_WINDOW creates an invisible folder window instead of revealing it.
+func platformProcAttr(showWindow bool) *syscall.SysProcAttr {
+	if showWindow {
+		return &syscall.SysProcAttr{CreationFlags: createNewProcessGroup}
+	}
 	return &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow | createNewProcessGroup}
 }
 
@@ -39,7 +45,7 @@ func killTree(pid int) error {
 		taskkill = filepath.Join(root, "System32", "taskkill.exe")
 	}
 	cmd := exec.Command(taskkill, "/PID", strconv.Itoa(pid), "/T", "/F")
-	cmd.SysProcAttr = platformProcAttr()
+	cmd.SysProcAttr = platformProcAttr(false)
 	return cmd.Run()
 }
 

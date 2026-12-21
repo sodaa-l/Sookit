@@ -20,6 +20,10 @@ type Command struct {
 	Args []string
 	Dir  string
 	Env  []string
+	// ShowWindow lets a GUI program (for example Explorer, started to reveal
+	// a folder) create its window normally. Background CLI launches leave it
+	// false and stay hidden with no console window.
+	ShowWindow bool
 }
 
 // Exit is the result of a finished process.
@@ -56,7 +60,7 @@ func Start(c Command, onLine func(string), onStart func(*Running)) (*Running, er
 	} else {
 		cmd.Env = os.Environ()
 	}
-	cmd.SysProcAttr = platformProcAttr()
+	cmd.SysProcAttr = platformProcAttr(c.ShowWindow)
 	cmd.WaitDelay = 0
 	pr, pw, err := os.Pipe()
 	if err != nil {
@@ -175,7 +179,7 @@ func CaptureBytes(c Command) (stdout []byte, stderr string, ex Exit) {
 	} else {
 		cmd.Env = os.Environ()
 	}
-	cmd.SysProcAttr = platformProcAttr()
+	cmd.SysProcAttr = platformProcAttr(c.ShowWindow)
 	var out, errb bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errb
@@ -204,7 +208,7 @@ func CaptureBytesTimeout(c Command, timeout time.Duration) (stdout []byte, stder
 	} else {
 		cmd.Env = os.Environ()
 	}
-	cmd.SysProcAttr = platformProcAttr()
+	cmd.SysProcAttr = platformProcAttr(c.ShowWindow)
 	var out, errb bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errb
@@ -282,7 +286,7 @@ func CaptureBytesContext(ctx context.Context, c Command, timeout time.Duration) 
 	} else {
 		cmd.Env = os.Environ()
 	}
-	cmd.SysProcAttr = platformProcAttr()
+	cmd.SysProcAttr = platformProcAttr(c.ShowWindow)
 	var out, errb bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errb

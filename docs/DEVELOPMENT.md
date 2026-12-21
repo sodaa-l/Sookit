@@ -31,7 +31,7 @@ automation_e2e.go       仅 //go:build e2e：导入 MyGo plugins/automation 供�
 | `internal/app` | `App{Version,Root,DataDir,CoverDir,Cfg,Log,Queue,SniffOpts,Hooks}`、`EnqueueYTDLP`、`DownloadBrowserCover`、`Close` |
 | `internal/paths` | `DataDir/CoverDir/LogDir/ToolsDir/ConfigFile/CompletedTasksFile/ActiveWorkspacesFile/UpdatesDir`；`%APPDATA%/Sookit`、`%LOCALAPPDATA%/Sookit` 与 `VIDEOTOOLBOX_*` 覆盖 |
 | `internal/config` | JSON 配置 `Store`：原子写、保留未知键、下载设置、关闭动作、主题/浏览器开关等；损坏配置 fail-closed 规则见决策 77 |
-| `internal/proc` | `Command/Exit/Running`、`Start/Run/Capture/CaptureBytes/CaptureBytesContext`、`KillTreePID/PausePID/ResumePID`；隐藏窗口、合并输出、进程树 |
+| `internal/proc` | `Command/Exit/Running`、`Start/Run/Capture/CaptureBytes/CaptureBytesContext`、`KillTreePID/PausePID/ResumePID`；默认隐藏窗口（`Command.ShowWindow` 供 Explorer 等 GUI 显式显示，决策 126）、合并输出、进程树 |
 | `internal/applog` | 1MB×3 轮转日志、订阅、最近 500 行；关闭后不再重开文件 |
 | `internal/autostart` | HKCU Run 键 `Sookit` = `"<exe>" --silent` |
 | `internal/media` | FFmpeg/FFprobe 探测、`BurnSubtitles`、`ReplaceAudio`、`ExtractAudio`、`ExtractFrame`、时长/大小格式化 |
@@ -79,7 +79,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 
 ## 外部进程与取消检查点（迁移自旧「子进程参数约定 / 下载取消检查点」）
 
-- **统一经 `internal/proc` 启动外部进程**，页面/领域函数不得各自 `os/exec` 裸起子进程（测试注入的 Runner 除外）。Windows 使用 `CREATE_NO_WINDOW` + 隐藏窗口 + 合并 stdout/stderr 逐行；取消/超时用 `taskkill /PID ... /T /F`（`SystemRoot\System32\taskkill.exe` 绝对路径）杀整棵进程树。
+- **统一经 `internal/proc` 启动外部进程**，页面/领域函数不得各自 `os/exec` 裸起子进程（测试注入的 Runner 除外）。Windows 使用 `CREATE_NO_WINDOW` + 隐藏窗口 + 合并 stdout/stderr 逐行；打开文件夹等 GUI shell 是唯一例外，必须设置 `proc.Command.ShowWindow`（决策 126），否则 Explorer 会创建不可见窗口。取消/超时用 `taskkill /PID ... /T /F`（`SystemRoot\System32\taskkill.exe` 绝对路径）杀整棵进程树。
 - 暂停/恢复使用 `NtSuspendProcess`/`NtResumeProcess` 仅作用于主 PID（旧版一致边界，见旧决策 5）；取消/退出时只清理登记的 workspace/进程树。
 - 外部 CLI 参数必须放在可执行路径之后，禁止把参数误拼到 `Path`；日志/文本按 UTF-8 处理（yt-dlp 带 `--encoding utf-8`），避免中文路径/GBK 乱码。
 - **yt-dlp 宽容退出 vs 严格字幕清单**（旧决策 6/61）：媒体模式允许非零退出码但输出文件存在且非空时成功；字幕/评论下载走严格模式：要求零退出码且逐项校验期望清单，不能沿用媒体兜底。`--no-check-formats`、内置优先来源、诊断回放 `-v` 尾部见旧决策 36/42/34。
@@ -199,6 +199,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 | 123 | 监控卡片改用已完成页缩略图网格并等比缩小 | `cardsView` 改为 `Padding(8)` + `RepeatAutoFill(Fr(1).Min(250).Max(500))` + `GapX(16)/GapY(24)`，卡片 `Width(Fill)`（移除 48.5%/Min320/Max520）；卡片内边距 12→8、间隔 10→8、圆角 12→10，封面增 `MinHeight(140)` 圆角 10→8；标题 16→15，详情间隔 6→4，错误块收紧；三按钮共用 `Height(30), Padding(4,8), Radius(8), FontSize(13), Medium`；行为/Key/顺序不变；新增 `card_layout_test.go` 三宽度几何回归 | [123-monitor-card-grid-scale.md](decisions/123-monitor-card-grid-scale.md) |
 | 124 | 监控卡片放宽内边距与内容间距（修订 123） | `cardView` Padding 8→12、Gap 8→12、Radius 10→12；`cardDetails` Gap 4→6、标题 15→16；`cardError` 恢复 `(8,10)/6/8`；按钮 `Height(30)`（曾放宽 34，按用户要求改回）、`Padding(4,8)`，仍等分宽；网格/封面 16:9·MinHeight140·圆角8 不变；测试按钮高 30 + 新增 `title.X≥44.5` 贴边回归，三宽度通过 | [124-monitor-card-breathing-room.md](decisions/124-monitor-card-breathing-room.md) |
 | 125 | 已完成卡片命令条浅色底色改为纯白 `#FFFFFF`（修订 95） | `completedMenu` 面板样式改用包级 `completedMenuBackground = s.LightDark(s.Hex("#FFFFFF"), s.Palette.Background)`：浅色 `Palette.Background` `#F1F5F4`→`#FFFFFF`，深色保持 `#0F1315`；圆角 10、1px Border、Padding(4)/Gap(2)、悬停/危险色与按钮/Key 不变；新增明暗主题像素回归测试 | [125-completed-menu-white-background.md](decisions/125-completed-menu-white-background.md) |
+| 126 | 修复打开文件夹：Explorer 使用可见窗口启动 | `internal/proc.Command` 新增 `ShowWindow`：默认仍 `HideWindow + CREATE_NO_WINDOW`，为 true 仅保留 `CREATE_NEW_PROCESS_GROUP`；`Start/CaptureBytes/CaptureBytesTimeout/CaptureBytesContext` 传递该字段、非 Windows 忽略；`desktop.openFolder` 经 `openFolderCommand(p)` 用 `explorer.exe <目录>` 或 `/select,<文件>` 启动并设 `ShowWindow:true`，失败日志覆盖 `Err != nil || Code > 1`；新增 proc 属性测试、Explorer 命令测试与真实可见窗口复现 | [126-open-folder-visible-explorer.md](decisions/126-open-folder-visible-explorer.md) |
 | 旧 01–73 | 旧版行为决策（迁移参考） | 详见适用性矩阵；行为参考不等于当前实现已逐项对齐，具体以代码/交付说明为准 | [README.md](decisions/README.md) |
 
 ## 迁移说明

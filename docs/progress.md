@@ -285,3 +285,12 @@
 - 新增 `internal/ui/pages/queuepage/menu_style_test.go` 的 `TestCompletedMenuBackgroundColor`：在明/暗 Sookit 主题下点击已完成卡片封面打开命令条，采样面板内边距像素断言 `#FFFFFF` / `#0F1315`；修改前浅色断言失败（旧底色 `#F1F5F4`），修改后通过。
 - 文档：新增 `docs/decisions/125-completed-menu-white-background.md`，决策 95 加修订备注，同步 DEVELOPMENT 索引与 DELIVERY 顶部增量。未改版本号。
 - 验证：`CGO_ENABLED=0 go test -count=1 ./internal/ui/pages/queuepage/...` 通过；`CGO_ENABLED=0 go build ./...` 通过；`gofmt` 无差异，`git diff --check` 通过。未跑全量 `go test ./...`（单个页面局部改动，按 AGENTS 约定只跑受影响包测试）；未 push/发布。
+
+## 2026-12-21 修复完成卡片「打开文件夹」不生效（决策 126）
+
+- 用户反馈菜单的“打开文件夹”不生效。排查：完成记录路径均存在、业务回调测试通过，日志无失败；`desktop.openFolder` 经 `internal/proc` 启动 `explorer.exe` 时继承 `HideWindow:true + CREATE_NO_WINDOW|CREATE_NEW_PROCESS_GROUP`，Shell COM 枚举显示新建窗口 `Visible=False`（用户环境已有多个隐藏的 Downloads/PikPakDownloads 窗口），去掉隐藏参数后同一调用新增 `Visible=True` 窗口。
+- `internal/proc/runner.go`/`proc_windows.go`/`proc_other.go`/`doc.go`：`Command` 新增 `ShowWindow bool`；`platformProcAttr(bool)` 在 true 时仅 `CREATE_NEW_PROCESS_GROUP`，默认隐藏属性不变；四处启动统一传 `c.ShowWindow`，`killTree` 仍隐藏。
+- `desktop.go`：抽出 `openFolderCommand(p)`（目录→`explorer.exe <dir>`，文件→`/select,<file>`，设 `ShowWindow:true`）；`openFolder` 用该命令，失败日志条件改为 `ex.Err != nil || ex.Code > 1` 并记录 Err。
+- 新增 `internal/proc/proc_windows_test.go` 的 `TestShowWindowProcAttributes` 与 `desktop_openfolder_test.go` 的 `TestOpenFolderCommandShowsExplorerWindow`；临时实验程序通过真实 `proc.Run(... ShowWindow:true)` 打开实验目录，COM 确认 `Visible=True`，测试后窗口已关闭、临时目录已删除（`.tmp/openfolder-experiment` 与 `%TEMP%/sookit-open-folder-experiment`）。未关闭用户既有的隐藏 Explorer 窗口。
+- 文档：新增 `docs/decisions/126-open-folder-visible-explorer.md`，决策 95 加修复备注，同步 DEVELOPMENT 索引与 DELIVERY 顶部增量。未改版本号。
+- 验证：`CGO_ENABLED=0 go test -count=1 . ./internal/proc/... ./internal/ui/pages/queuepage/...` 通过；`CGO_ENABLED=0 go build ./...`、`go vet ./internal/proc/... .` 通过；`gofmt` 无差异，`git diff --check` 通过。未跑全量 `go test ./...`（修改集中在桌面/进程包，按 AGENTS 约定跑受影响包）；未 push/发布。

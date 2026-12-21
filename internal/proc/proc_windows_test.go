@@ -118,3 +118,14 @@ func TestStartFailure(t *testing.T) {
 		t.Fatal("expected start failure")
 	}
 }
+
+func TestShowWindowProcAttributes(t *testing.T) {
+	hidden := platformProcAttr(false)
+	if !hidden.HideWindow || hidden.CreationFlags&createNoWindow == 0 {
+		t.Fatalf("default attributes = %+v, want hidden with no console", hidden)
+	}
+	shown := platformProcAttr(true)
+	if shown.HideWindow || shown.CreationFlags&createNoWindow != 0 {
+		t.Fatalf("ShowWindow attributes = %+v, want a visible window", shown)
+	}
+}

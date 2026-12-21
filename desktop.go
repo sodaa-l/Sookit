@@ -371,17 +371,22 @@ func (d *desktop) openFolder(path string) error {
 		return fmt.Errorf("路径为空")
 	}
 	go func() {
-		var ex proc.Exit
-		if info, err := os.Stat(p); err == nil && !info.IsDir() {
-			ex = proc.Run(proc.Command{Path: "explorer.exe", Args: []string{"/select," + filepath.Clean(p)}}, nil)
-		} else {
-			ex = proc.Run(proc.Command{Path: "explorer.exe", Args: []string{filepath.Clean(p)}}, nil)
-		}
-		if ex.Code > 1 { // explorer.exe returns 1 for a successful open
-			d.a.Log.Warnf("[open] 打开文件夹失败: %s (退出码 %d)", p, ex.Code)
+		ex := proc.Run(openFolderCommand(p), nil)
+		if ex.Err != nil || ex.Code > 1 { // explorer.exe returns 1 for a successful open
+			d.a.Log.Warnf("[open] 打开文件夹失败: %s (%v, 退出码 %d)", p, ex.Err, ex.Code)
 		}
 	}()
 	return nil
+}
+
+// openFolderCommand builds the Explorer launch for a folder, or selects a
+// file inside its parent folder. ShowWindow is required: the shared hidden
+// process attributes make Explorer create an invisible folder window.
+func openFolderCommand(p string) proc.Command {
+	if info, err := os.Stat(p); err == nil && !info.IsDir() {
+		return proc.Command{Path: "explorer.exe", Args: []string{"/select," + filepath.Clean(p)}, ShowWindow: true}
+	}
+	return proc.Command{Path: "explorer.exe", Args: []string{filepath.Clean(p)}, ShowWindow: true}
 }
 
 // openFile opens an existing local file with its default desktop application,

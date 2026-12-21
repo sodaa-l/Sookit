@@ -15,6 +15,8 @@
 
 > 2026-12-21 完成卡片命令条底色（决策 125，修订 95）：点击已完成卡片封面弹出的横向菜单底色调为纯白 `#FFFFFF`（浅色主题）；深色主题保持原 `Palette.Background`（`#0F1315`）不变，描边/圆角/内距/悬停/按钮与删除流程不变；新增明暗主题像素回归测试。未升版、未 push、未发布。
 
+> 2026-12-21 修复「打开文件夹」不生效（决策 126）：根因是 `desktop.openFolder` 经 `internal/proc` 隐藏属性启动 Explorer，文件夹窗口被创建为 `Visible=False`。新增 `proc.Command.ShowWindow`（Explorer 命令为 true，其余子进程默认仍隐藏/无控制台）；`openFolderCommand` 统一生成目录/文件 `/select,` 命令并记录启动失败。实测修复后实验目录窗口 `Visible=True`，新增属性与命令测试。未升版、未 push、未发布。
+
 ## 1. 交付物位置
 
 | 类别 | 路径 |

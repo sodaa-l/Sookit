@@ -3,6 +3,7 @@
 > 决策索引：[DEVELOPMENT.md](../DEVELOPMENT.md#决策索引)
 > 日期：2026-12-20　来源：用户提供旧仓「已完成」页截图并要求「“已完成”页的UI请模仿原仓重做」。
 > 修订：命令条面板浅色底色改为纯白 `#FFFFFF`（深色保持 `Palette.Background`），见决策 125；其余布局/交互不变。
+> 修复：命令条「打开文件夹」因 Explorer 继承 `HideWindow`/`CREATE_NO_WINDOW` 被创建为隐藏窗口，见决策 126（`proc.Command.ShowWindow` 显式显示窗口）。
 
 ## 背景与目标
 

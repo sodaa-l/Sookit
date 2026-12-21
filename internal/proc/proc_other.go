@@ -8,7 +8,7 @@ import (
 	"syscall"
 )
 
-func platformProcAttr() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setpgid: true} }
+func platformProcAttr(_ bool) *syscall.SysProcAttr { return &syscall.SysProcAttr{Setpgid: true} }
 
 func killTree(pid int) error {
 	if pid <= 0 {
