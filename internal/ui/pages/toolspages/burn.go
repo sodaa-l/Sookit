@@ -38,6 +38,9 @@ type BurnPage struct {
 	errMsg      *ui.Signal[string]
 	depsMissing *ui.Signal[bool]
 	runSeq      uint64
+	// dropFocus tracks which path input currently has focus so a file
+	// dropped elsewhere on the page fills the focused field (video default).
+	dropFocus string
 }
 
 // NewBurn creates the subtitle burn-in page bound to a's queue.
@@ -61,7 +64,8 @@ func NewBurn(a *app.App) *BurnPage {
 func (p *BurnPage) View() {
 	c := ui.Current()
 	startFFmpegCheck(c, p.depsMissing)
-	ui.ScrollView().Style(kit.PageStyle).Key("burn-page").Children(func() {
+	ui.ScrollView().Style(kit.PageStyle).Key("burn-page").
+		OnFileDrop(func(files []string) { p.handleDropFiles("", files) }).Children(func() {
 		pageContent(func() {
 			headerView("subtitle", "字幕烧录", "将 ASS/SRT 字幕永久烧录到视频画面中", "FFmpeg", "burn-badge")
 			ui.Show(p.depsMissing, func() {
@@ -75,7 +79,9 @@ func (p *BurnPage) View() {
 							Placeholder("选择或输入视频文件路径（mp4 / mkv / avi / mov）").
 							Label("视频文件路径").
 							Key("burn-video").
-							Style(s.Grow(1), s.MinWidth(0))
+							Style(s.Grow(1), s.MinWidth(0)).
+							OnFocus(func(in bool) { p.setDropFocus("video", in) }).
+							OnFileDrop(func(files []string) { p.handleDropFiles("video", files) })
 						browseButton(c, "burn-browse-video", "浏览视频", "浏览…", false, videoFilters(), p.Pick, p.video)
 					})
 				})
@@ -85,7 +91,9 @@ func (p *BurnPage) View() {
 							Placeholder("选择或输入字幕文件路径（ass / srt）").
 							Label("字幕文件路径").
 							Key("burn-subtitle").
-							Style(s.Grow(1), s.MinWidth(0))
+							Style(s.Grow(1), s.MinWidth(0)).
+							OnFocus(func(in bool) { p.setDropFocus("subtitle", in) }).
+							OnFileDrop(func(files []string) { p.handleDropFiles("subtitle", files) })
 						browseButton(c, "burn-browse-subtitle", "浏览字幕", "浏览…", false, subtitleFilters(), p.Pick, p.subtitle)
 					})
 				})
@@ -274,4 +282,38 @@ func (p *BurnPage) postFailure(c *ui.Context, token uint64, msg string) {
 		}
 		p.errMsg.Set("烧录失败：" + msg)
 	})
+}
+
+// setDropFocus remembers which path input owns keyboard focus; clearing only
+// touches our own target so blur cannot erase a newer focus value.
+func (p *BurnPage) setDropFocus(target string, focused bool) {
+	if focused {
+		p.dropFocus = target
+	} else if p.dropFocus == target {
+		p.dropFocus = ""
+	}
+}
+
+// handleDropFiles fills the dropped local file into the explicit target, the
+// focused input when target is empty, or the video field by default. Only the
+// first path is used, matching the legacy single-file drop handler.
+func (p *BurnPage) handleDropFiles(target string, files []string) {
+	path := kit.FirstDroppedPath(files)
+	if path == "" {
+		p.errMsg.Set("拖入的路径无效，请拖入本地视频或字幕文件")
+		return
+	}
+	if target == "" {
+		if p.dropFocus == "subtitle" {
+			target = "subtitle"
+		} else {
+			target = "video"
+		}
+	}
+	p.errMsg.Set("")
+	if target == "subtitle" {
+		p.subtitle.Set(path)
+	} else {
+		p.video.Set(path)
+	}
 }

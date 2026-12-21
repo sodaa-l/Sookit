@@ -64,3 +64,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1
 - 浏览器桥接仅监听当前用户+SYSTEM 的命名管道，验证固定扩展 origin/URL 白名单，总闸损坏时 fail-closed。
 - Sookit 普通权限主进程负责定时/手动检查版本并提醒；用户确认“下载并安装更新”后才通过 UAC 启动同一 exe 的提权 helper，由 MyGo Updater 核心做签名校验/原子替换/回滚，成功后普通主进程重启（详见决策 111）。更新私钥仅放 GitHub Secret `MYGO_UPDATER_PRIVATE_KEY`；没有 Authenticode 代码签名。yt-dlp/Deno 后台检查仍独立可用。
 - 禁止 `ui.WebView`、cgo；`plugins/automation` 仅存在于 `//go:build e2e` 文件，Release 不包含。
+- yt-dlp/Deno 更新在 Program Files 等受限目录会自动通过 UAC 启动同一 exe 的提权组件助手（可取消，进度/结果经状态文件回报）；可写目录保持进程内更新。真实 UAC 组件更新见人工后续步骤（决策 114）。
+- 封面显示受 MyGo `ui.DecodeBitmap` 支持范围限制（PNG/JPEG/GIF）；WEBP/AVIF 等远程封面会显示“暂无封面/无法解码”等明确占位，但封面文件下载、自动保存 `标题_cover.jpg`、视频下载与转换不受影响（决策 118）。

@@ -379,6 +379,10 @@ func TestToolsUpdateNeedsElevation(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			status := update.ToolsUpdateStatus{Phase: update.ToolsPhaseStarting}
+			started := make(chan struct{}, 2)
+			cancelled := make(chan struct{}, 2)
 			_, p := buildTestPage(t, func(a *app.App) { prepareToolFiles(t, a) }, func(p *Page) {
 				p.VersionProbe = func(tool string) (string, error) {
 					switch tool {
@@ -403,17 +407,55 @@ func TestToolsUpdateNeedsElevation(t *testing.T) {
 				p.DownloadDeno = func(context.Context, *http.Client, update.ToolsOptions) (update.Status, error) {
 					return tc.denoState, tc.denoErr
 				}
+				p.StartToolsUpdateHelper = func() error {
+					started <- struct{}{}
+					return nil
+				}
+				p.ReadToolsUpdateStatus = func() (update.ToolsUpdateStatus, error) {
+					mu.Lock()
+					defer mu.Unlock()
+					return status, nil
+				}
+				p.RequestToolsUpdateCancel = func() error {
+					cancelled <- struct{}{}
+					return nil
+				}
 			})
+			setStatus := func(st update.ToolsUpdateStatus) {
+				mu.Lock()
+				status = st
+				mu.Unlock()
+			}
 			tt := mountTest(t, p)
 			waitFor(t, tt, "auto check needs update", func() bool {
 				info, ok := tt.AccessNamed("yt-dlp 更新操作")
 				return ok && !info.Disabled && tt.HasText("yt-dlp 有新版本：当前 2026.03.17，最新 2026.04.01")
 			})
 			clickVisible(t, tt, "yt-dlp 更新操作")
-			waitText(t, tt, "更新失败：目标目录不可写，需要管理员权限。")
-			waitText(t, tt, "请以管理员身份运行 Sookit 后重试")
-			waitText(t, tt, "手动前往 https://github.com/yt-dlp/yt-dlp/releases 下载更新。")
-			waitFor(t, tt, "idle after elevation failure", func() bool {
+			select {
+			case <-started:
+			case <-time.After(4 * time.Second):
+				t.Fatal("elevated tools helper was not started after ErrNeedsElevation")
+			}
+			waitText(t, tt, "正在请求管理员权限并准备更新组件…")
+			setStatus(update.ToolsUpdateStatus{Phase: update.ToolsPhaseDownloading, Component: "yt-dlp", Percent: 64})
+			waitText(t, tt, "正在下载 yt-dlp：64%")
+			if _, ok := tt.AccessNamed("取消组件更新"); !ok {
+				t.Fatal("cancel button missing during elevated download")
+			}
+			clickVisible(t, tt, "取消组件更新")
+			select {
+			case <-cancelled:
+			case <-time.After(4 * time.Second):
+				t.Fatal("cancel marker request was not sent to the helper")
+			}
+			setStatus(update.ToolsUpdateStatus{
+				Phase:       update.ToolsPhaseCancelled,
+				YtdlpStatus: update.ToolResultUpdated,
+				DenoStatus:  update.ToolResultCancelled,
+			})
+			waitText(t, tt, "已取消：yt-dlp 已更新；Deno 已取消。已完成的部分更新已保留，可重新发起更新。")
+			waitFor(t, tt, "idle after canceled helper", func() bool {
 				info, ok := tt.AccessNamed("yt-dlp 更新操作")
 				return ok && !info.Disabled && tt.HasText("下载/更新")
 			})

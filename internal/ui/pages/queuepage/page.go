@@ -145,6 +145,32 @@ func (p *Page) Refresh() {
 	}
 }
 
+// SelectTab requests the active (false) or completed (true) task list
+// the next time the queue view is shown. It is safe to call from
+// notification callbacks on other goroutines; the write is posted to the UI context.
+func (p *Page) SelectTab(completed bool) {
+	tab := tabActive
+	if completed {
+		tab = tabCompleted
+	}
+	p.mu.Lock()
+	c := p.attached
+	live := c != nil && !p.detached
+	p.mu.Unlock()
+	if !live {
+		p.tab.Set(tab)
+		return
+	}
+	c.Post(func() {
+		p.mu.Lock()
+		ok := p.attached == c && !p.detached
+		p.mu.Unlock()
+		if ok {
+			p.tab.Set(tab)
+		}
+	})
+}
+
 // Entered is called by the shell when the queue page becomes current. When
 // there are no active tasks but completed records exist, it shows the
 // completed tab.

@@ -50,6 +50,18 @@ type Page struct {
 	CheckTimeout time.Duration
 	// ChannelTimeout bounds one channel sniff; zero uses 30 seconds.
 	ChannelTimeout time.Duration
+	// FetchCover downloads one monitor card's thumbnail bytes; nil uses a
+	// bounded HTTP GET with User-Agent Mozilla/5.0. Tests replace it to avoid
+	// network access.
+	FetchCover func(ctx context.Context, rawURL string) ([]byte, error)
+	// CoverThumbs returns the thumbnail tiers for a card/completed video URL;
+	// nil uses sniff.GetThumbnailsList.
+	CoverThumbs func(rawURL string) []sniff.Thumbnail
+	// DownloadCoverFile writes the best thumbnail to the automatic
+	// "<safe_title>_cover.jpg" path after a monitor download completes; nil
+	// uses the context-aware HTTP writer in cover.go. Tests replace it to
+	// assert paths/cancellation without network access.
+	DownloadCoverFile func(ctx context.Context, rawURL, dest string) error
 
 	url      *ui.Signal[string]
 	interval *ui.Signal[string]
@@ -74,6 +86,14 @@ type Page struct {
 	sniffCancel    context.CancelFunc
 	sniffDone      chan struct{}
 
+	coverBase   context.Context
+	coverCancel context.CancelFunc
+	coverWG     sync.WaitGroup
+	coverJobs   map[string][]context.CancelFunc
+	// terminalHandled deduplicates terminal queue events and the fast-path
+	// reconciliation in finishEnqueueUI (key: "failed:"+taskID etc.).
+	terminalHandled map[string]bool
+
 	nextID int // UI goroutine only
 
 	logMu    sync.Mutex
@@ -96,7 +116,9 @@ func New(a *app.App) *Page {
 		pollSec:    defaultPollSeconds,
 		workers:    map[string]*cardWorker{},
 		queueOwner: map[string]string{},
+		coverJobs:  map[string][]context.CancelFunc{},
 	}
+	p.coverBase, p.coverCancel = context.WithCancel(context.Background())
 	p.subscribeQueue()
 	return p
 }
@@ -140,7 +162,8 @@ func (p *Page) View() {
 
 	ui.Column().Style(
 		kit.PageStyle, s.Gap(12), s.PaddingTop(kit.PageTop(18)), s.PaddingX(24), s.PaddingBottom(20),
-	).Children(func() {
+	).OnFileDrop(p.handleDroppedFiles).
+		OnDataDrop(kit.TextDropOptions(), p.handleDroppedText).Children(func() {
 		p.headerView()
 		p.addPanelView()
 		p.alertView()
@@ -277,11 +300,11 @@ func (p *Page) cardsView() {
 func (p *Page) cardView(c *CardModel) {
 	ui.Column().Style(
 		s.Width(s.Percent(48.5)), s.MinWidth(320), s.MaxWidth(520), s.Grow(1),
-		s.Padding(14), s.Gap(10), s.Radius(12),
+		s.Padding(12), s.Gap(10), s.Radius(12),
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 	).Key("monitor-card-" + c.ID).Children(func() {
-		p.cardHeader(c)
-		p.cardMeta(c)
+		p.cardCover(c)
+		p.cardDetails(c)
 		p.cardProgress(c)
 		p.cardError(c)
 		p.cardActions(c)
@@ -411,26 +434,91 @@ func (p *Page) cardError(c *CardModel) {
 }
 
 func (p *Page) cardActions(c *CardModel) {
-	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
-		ui.Button("打开链接").Key("monitor-watch-" + c.ID).
+	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Button("观看").Key("monitor-watch-"+c.ID).
 			Tooltip("在浏览器中打开该链接").
+			Style(s.Grow(1), s.MinWidth(0)).
 			OnClick(func() { p.openURL(c.URL) })
 		ui.Show(func() bool {
 			st := c.track()
 			return st.Waiting && !st.Downloading
 		}, func() {
-			ui.PrimaryButton("立即开始").Key("monitor-start-" + c.ID).
+			ui.PrimaryButton("立即开始").Key("monitor-start-"+c.ID).
 				Tooltip("跳过等待，立即检测直播状态").
+				Style(s.Grow(1), s.MinWidth(0)).
 				OnClick(func() { p.startNow(c) })
 		})
-		ui.Box().Style(s.Grow(1))
 		ui.Button(func() string {
 			if c.track().Downloading {
 				return "取消"
 			}
-			return "移除"
-		}).Key("monitor-remove-" + c.ID).
+			return "删除"
+		}).Key("monitor-remove-"+c.ID).
 			Tooltip("停止监控并从列表移除；下载中会同时取消队列任务").
+			Style(s.Grow(1), s.MinWidth(0)).
 			OnClick(func() { p.removeCard(c.ID) })
+	})
+}
+
+// cardCover is the legacy MonitorCard top cover slot: a 16:9 rounded image,
+// with "封面加载中…" / "暂无封面" placeholder text while no bitmap exists.
+func (p *Page) cardCover(c *CardModel) {
+	ui.Box().Style(
+		s.Width(s.Fill), s.AspectRatio(16.0/9.0), s.Radius(10), s.Overflow(s.Clip),
+		s.Background(s.Palette.Background), s.Align(s.Center), s.Justify(s.Center),
+	).Key("monitor-cover-" + c.ID).Children(func() {
+		ui.Show(func() bool { return c.cover != nil && c.cover.Get() != nil }, func() {
+			ui.Image(func() ui.ImageSource { return c.cover.Get() }).
+				Fit(ui.Contain).
+				Label("监控封面").
+				Key("monitor-cover-img-"+c.ID).
+				Style(s.Width(s.Fill), s.Height(s.Fill))
+		}, func() {
+			ui.Text(func() string {
+				if c.coverState == nil {
+					return ""
+				}
+				return c.coverState.Get()
+			}).Key("monitor-cover-placeholder-"+c.ID).
+				Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+		})
+	})
+}
+
+// cardDetails is the legacy MonitorCard information block: two-line bold
+// title, channel line, live/waiting status text and the scheduled time line.
+func (p *Page) cardDetails(c *CardModel) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+		ui.Text(c.binding(func(st CardState) string {
+			if strings.TrimSpace(st.Title) == "" {
+				return c.URL
+			}
+			return st.Title
+		})).Key("monitor-title-"+c.ID).
+			Style(
+				s.Width(s.Fill), s.FontSize(16), s.FontWeight(s.Bold),
+				s.LineHeight(1.3), s.BreakAll(true), s.MaxLines(2),
+			)
+		ui.Text(c.binding(func(st CardState) string {
+			if strings.TrimSpace(st.Channel) == "" {
+				return "频道：待获取"
+			}
+			return "频道：" + st.Channel
+		})).Key("monitor-channel-"+c.ID).
+			Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"))
+		ui.Text(c.binding(func(st CardState) string {
+			if strings.TrimSpace(st.StatusText) != "" {
+				return st.StatusText
+			}
+			return st.Status
+		})).Key("monitor-status-"+c.ID).
+			Style(s.FontSize(13), s.TextColor(s.Palette.Text), s.LineHeight(1.35), s.BreakAll(true), s.MaxLines(2))
+		ui.Text(c.binding(func(st CardState) string {
+			if st.Scheduled > 0 {
+				return "预计开播：" + formatScheduled(st.Scheduled)
+			}
+			return "开播时间待定"
+		})).Key("monitor-scheduled-"+c.ID).
+			Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"))
 	})
 }

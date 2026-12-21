@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/transfer"
+
 	"sookit/internal/sniff"
 	"sookit/internal/ui/kit"
 )
@@ -200,6 +202,7 @@ func (p *Page) addCardWithMetadata(gen uint64, rawURL, title, channel string) *C
 	next = append(next, card)
 	p.cards.Set(next)
 	p.startCardWorker(card, gen)
+	p.startCardCover(card, gen)
 	return card
 }
 
@@ -277,7 +280,7 @@ func (p *Page) finishChannelSniff(rawURL string, ch *sniff.Channel, err error) {
 
 func (p *Page) notify(title, body string) {
 	if p.a != nil {
-		p.a.Notify(title, body, nil)
+		p.a.Notify(title, body, func() { p.a.ShowPage("monitor") })
 	}
 }
 
@@ -300,6 +303,7 @@ func (p *Page) removeCard(id string) {
 	next = append(next, cur[:idx]...)
 	next = append(next, cur[idx+1:]...)
 	p.cards.Set(next)
+	p.cancelCardCovers(id)
 
 	qid := target.State().QueueTaskID
 	p.mu.Lock()
@@ -344,4 +348,23 @@ func (p *Page) openURL(rawURL string) {
 	if p.a != nil {
 		p.a.OpenURL(rawURL)
 	}
+}
+
+// handleDroppedFiles explains that monitor links are entered as text/URLs;
+// local files are not accepted by the URL field.
+func (p *Page) handleDroppedFiles(files []string) {
+	_ = files
+	p.setAlert("仅支持拖入链接文本，不支持本地文件", kit.ToneWarn)
+}
+
+// handleDroppedText fills the monitor URL field with a dragged link or
+// single-line link text, mirroring the legacy focused-LineEdit drop.
+func (p *Page) handleDroppedText(drop transfer.Drop) {
+	link := kit.DroppedText(drop)
+	if link == "" {
+		p.setAlert("拖入的内容不是有效链接，请拖入网页链接文本", kit.ToneWarn)
+		return
+	}
+	p.url.Set(link)
+	p.setAlert("", kit.ToneInfo)
 }

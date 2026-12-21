@@ -79,6 +79,14 @@ func newBrowserTestEnv(t *testing.T, withYTDLP bool, completed ...map[string]any
 		LookPath: func(string) (string, error) { return "", errors.New("not on PATH") },
 	}
 	pages := buildPageSet(a)
+	// Monitor cards load thumbnails in the background (and save an auto-cover
+	// after completion); never hit the real network from these tests.
+	pages.monitor.FetchCover = func(context.Context, string) ([]byte, error) {
+		return nil, errors.New("test: cover fetch disabled")
+	}
+	pages.monitor.DownloadCoverFile = func(context.Context, string, string) error {
+		return errors.New("test: cover download disabled")
+	}
 	d := newDesktop(a, false)
 	d.pages = pages
 	d.host = shell.New([]shell.Page{
@@ -198,8 +206,8 @@ func TestBrowserSniffFromExtensionStartsAndRejectsBusy(t *testing.T) {
 	default:
 		t.Fatal("SniffFunc did not receive the normalized URL")
 	}
-	if !env.tt.HasText("嗅探中…") {
-		t.Fatal("sniff button should show 嗅探中… while SniffFunc is in flight")
+	if !env.tt.HasText("停止嗅探") {
+		t.Fatal("sniff button should switch to 停止嗅探 while SniffFunc is in flight")
 	}
 	// A second request while sniffing is rejected, does not call SniffFunc
 	// again and does not switch the page (legacy sniff_from_browser).
@@ -215,8 +223,8 @@ func TestBrowserSniffFromExtensionStartsAndRejectsBusy(t *testing.T) {
 	env.d.host.Go("sniff")
 	close(release)
 	env.waitFor("sniff completes", func() bool { return env.tt.HasText("浏览器嗅探") })
-	if env.tt.HasText("嗅探中…") {
-		t.Fatal("嗅探中… should disappear after the sniff finishes")
+	if env.tt.HasText("停止嗅探") {
+		t.Fatal("停止嗅探 should disappear after the sniff finishes")
 	}
 }
 
@@ -232,7 +240,7 @@ func TestBrowserSniffNeedsYTDLP(t *testing.T) {
 	if calls.Load() != 0 {
 		t.Fatal("missing yt-dlp must reject before starting a sniff")
 	}
-	if env.tt.HasText("嗅探中…") {
+	if env.tt.HasText("停止嗅探") {
 		t.Fatal("sniffing should not start after the yt-dlp precheck")
 	}
 }

@@ -22,6 +22,7 @@ const (
 	statusCompleted   = "已完成"
 	statusFailed      = "失败"
 	statusCancelled   = "已取消"
+	statusRetry       = "等待重试"
 )
 
 // isChannelURL mirrors the legacy check: a path segment starting with '@' or

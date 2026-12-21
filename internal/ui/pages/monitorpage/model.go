@@ -35,9 +35,11 @@ type CardModel struct {
 	ID  string
 	URL string
 
-	rev   *ui.Signal[int]
-	mu    sync.Mutex
-	state CardState
+	rev        *ui.Signal[int]
+	mu         sync.Mutex
+	state      CardState
+	cover      *ui.Signal[*ui.Bitmap] // nil until a decodable cover arrives
+	coverState *ui.Signal[string]     // "封面加载中…" / "暂无封面" / "" with bitmap
 }
 
 func newCardModel(id, rawURL, title string) *CardModel {
@@ -45,9 +47,11 @@ func newCardModel(id, rawURL, title string) *CardModel {
 		title = rawURL
 	}
 	return &CardModel{
-		ID:  id,
-		URL: rawURL,
-		rev: ui.NewSignal(0),
+		ID:         id,
+		URL:        rawURL,
+		rev:        ui.NewSignal(0),
+		cover:      ui.NewSignal[*ui.Bitmap](nil),
+		coverState: ui.NewSignal("封面加载中…"),
 		state: CardState{
 			ID: id, URL: rawURL, Title: title,
 			Status: "检测中", StatusText: "检测中",

@@ -300,13 +300,15 @@ func TestSniffShowsLoadingAndBlocksDuplicate(t *testing.T) {
 	env := newTestEnv(t)
 	p := env.page
 	started := make(chan struct{})
-	release := make(chan struct{})
 	var calls atomic.Int32
+	canceled := make(chan struct{}, 2)
 	p.SniffFunc = func(ctx context.Context, rawURL string, opts *sniff.Options) (*sniff.Info, error) {
 		if calls.Add(1) == 1 {
 			close(started)
+			<-ctx.Done()
+			canceled <- struct{}{}
+			return nil, ctx.Err()
 		}
-		<-release
 		return sampleInfo(), nil
 	}
 	tt := env.mount(t)
@@ -323,25 +325,74 @@ func TestSniffShowsLoadingAndBlocksDuplicate(t *testing.T) {
 		t.Fatal("sniff did not start")
 	}
 	waitFor(t, tt, "loading state", func() bool {
-		return tt.HasText("嗅探中…") && tt.HasText("嗅探中") && tt.HasText("正在嗅探…")
+		return tt.HasText("停止嗅探") && tt.HasText("嗅探中") && tt.HasText("正在嗅探…")
 	})
 	if !p.sniffing.Peek() {
 		t.Fatal("sniffing signal should be true while SniffFunc blocks")
 	}
-	_ = tt.Click("嗅探中…")
-	settle(tt)
-	if got := calls.Load(); got != 1 {
-		t.Fatalf("SniffFunc called %d times while loading, want 1", got)
+	tt.Click("停止嗅探")
+	waitFor(t, tt, "sniff stopped", func() bool {
+		return !p.sniffing.Peek() && tt.HasText("嗅探已停止") && !tt.HasText("停止嗅探")
+	})
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stop did not cancel the in-flight sniff context")
 	}
-	close(release)
-	waitFor(t, tt, "sniff finished", func() bool {
+	if tt.HasText("嗅探失败") {
+		t.Fatalf("manual stop must not report failure: %q", tt.Texts())
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("SniffFunc called %d times after stopping, want 1", got)
+	}
+	// The page is immediately reusable: a second sniff starts without waiting
+	// for the 60 second timeout.
+	tt.Focus("视频链接")
+	tt.Type(testVideoURL)
+	tt.Click("嗅探")
+	waitFor(t, tt, "second sniff finished", func() bool {
 		return tt.HasText("测试视频") && !p.sniffing.Peek()
 	})
-	if got := calls.Load(); got != 1 {
-		t.Fatalf("SniffFunc called %d times, want 1", got)
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("SniffFunc called %d times, want 2", got)
 	}
-	if tt.HasText("嗅探中…") {
-		t.Fatal("loading label should be gone after finishing")
+	if tt.HasText("停止嗅探") {
+		t.Fatal("stop label should be gone after finishing")
+	}
+}
+
+func TestStopSniffDropsLateResultWithoutNotification(t *testing.T) {
+	env := newTestEnv(t)
+	p := env.page
+	started := make(chan struct{})
+	release := make(chan struct{})
+	p.SniffFunc = func(ctx context.Context, rawURL string, opts *sniff.Options) (*sniff.Info, error) {
+		close(started)
+		<-release // deliberately ignores ctx: a late result still arrives
+		return sampleInfo(), nil
+	}
+	tt := env.mount(t)
+	tt.Focus("视频链接")
+	tt.Type(testVideoURL)
+	tt.Click("嗅探")
+	select {
+	case <-started:
+	case <-time.After(4 * time.Second):
+		t.Fatal("sniff did not start")
+	}
+	waitFor(t, tt, "stop button while sniffing", func() bool { return tt.HasText("停止嗅探") })
+	tt.Click("停止嗅探")
+	waitFor(t, tt, "sniff stopped", func() bool { return !p.sniffing.Peek() })
+	close(release)
+	settle(tt)
+	if tt.HasText("测试视频") {
+		t.Fatal("stopped sniff's late result must not be shown")
+	}
+	if tt.HasText("嗅探失败") {
+		t.Fatalf("stopped sniff's late error must not be reported: %q", tt.Texts())
+	}
+	if p.sniffing.Peek() || !tt.HasText("嗅探已停止") {
+		t.Fatalf("stop state lost after late result: sniffing=%v texts=%q", p.sniffing.Peek(), tt.Texts())
 	}
 }
 

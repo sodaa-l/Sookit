@@ -461,10 +461,17 @@ func (p *Page) finishEnqueueUI(card *CardModel, snap queue.TaskSnapshot) {
 	}
 	if snap.TaskID != "" {
 		p.setQueueOwner(snap.TaskID, card.ID)
-		if p.a != nil && p.a.Queue != nil {
-			if fresh, ok := p.a.Queue.Get(snap.TaskID); ok {
-				snap = fresh
-			}
+		if fresh, ok := p.queueTaskSnapshot(snap.TaskID); ok {
+			snap = fresh
+		}
+		// A terminal event handled before this callback already reset the
+		// card (retry wait / completed). Never overwrite that newer state
+		// with the stale enqueue snapshot.
+		if snap.Status == queue.TaskStatusFailed && p.terminalClaimed("failed", snap.TaskID) {
+			return
+		}
+		if snap.Status == queue.TaskStatusCompleted && p.terminalClaimed("completed", snap.TaskID) {
+			return
 		}
 	}
 	card.apply(func(st *CardState) {
@@ -481,6 +488,70 @@ func (p *Page) finishEnqueueUI(card *CardModel, snap queue.TaskSnapshot) {
 		p.applyQueueSnapshot(card, snap)
 	}
 	p.appendLog(fmt.Sprintf("[%s] 已提交下载任务到队列: %s", card.ID, card.State().Title))
+	// A fast failure/completion can happen before the owner mapping above was
+	// registered, so its queue events were ignored. Reconcile the terminal
+	// state here exactly like handleQueueEventUI does.
+	switch snap.Status {
+	case queue.TaskStatusFailed:
+		if p.claimTerminal("failed", snap.TaskID) {
+			p.handleMonitorDownloadFailed(card, snap)
+		}
+	case queue.TaskStatusCompleted:
+		if p.claimTerminal("completed", snap.TaskID) {
+			p.startAutoCover(card.ID, snap)
+		}
+	}
+}
+
+// queueTaskSnapshot reads the newest active or completed snapshot for taskID.
+// Get only sees active tasks, so a task that completed between Enqueue and
+// this UI callback is found in Snapshot().Completed.
+func (p *Page) queueTaskSnapshot(taskID string) (queue.TaskSnapshot, bool) {
+	if p.a == nil || p.a.Queue == nil || taskID == "" {
+		return queue.TaskSnapshot{}, false
+	}
+	if fresh, ok := p.a.Queue.Get(taskID); ok {
+		return fresh, true
+	}
+	all := p.a.Queue.Snapshot()
+	for _, t := range all.Active {
+		if t.TaskID == taskID {
+			return t, true
+		}
+	}
+	for _, t := range all.Completed {
+		if t.TaskID == taskID {
+			return t, true
+		}
+	}
+	return queue.TaskSnapshot{}, false
+}
+
+func (p *Page) terminalClaimed(kind, taskID string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.terminalHandled[kind+":"+taskID]
+}
+
+// claimTerminal returns true the first time a terminal queue task outcome is
+// observed. The same task can reach the UI both through finishEnqueueUI's fast
+// path and through queued EventTaskUpdated/EventTaskFailed/EventTaskCompleted
+// callbacks; only the first may reset card state or start cover/retry work.
+func (p *Page) claimTerminal(kind, taskID string) bool {
+	if taskID == "" {
+		return true
+	}
+	key := kind + ":" + taskID
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.terminalHandled == nil {
+		p.terminalHandled = map[string]bool{}
+	}
+	if p.terminalHandled[key] {
+		return false
+	}
+	p.terminalHandled[key] = true
+	return true
 }
 
 func (p *Page) cancelQueueTask(taskID string) {
@@ -621,8 +692,106 @@ func (p *Page) onQueueEvent(ev queue.Event) {
 		if card == nil {
 			return
 		}
-		p.applyQueueSnapshot(card, snap)
+		p.handleQueueEventUI(card, snap)
 	})
+}
+
+// handleQueueEventUI folds one owned queue event into the card on the UI
+// goroutine. Failed downloads switch to the retry wait, remove the stale
+// FAILED queue record and restart polling after one configured interval;
+// completed downloads also schedule the automatic "<title>_cover.jpg" save.
+func (p *Page) handleQueueEventUI(card *CardModel, snap queue.TaskSnapshot) {
+	if card == nil {
+		return
+	}
+	switch snap.Status {
+	case queue.TaskStatusFailed:
+		if !p.claimTerminal("failed", snap.TaskID) {
+			return
+		}
+		p.applyQueueSnapshot(card, snap)
+		p.handleMonitorDownloadFailed(card, snap)
+	case queue.TaskStatusCompleted:
+		if !p.claimTerminal("completed", snap.TaskID) {
+			return
+		}
+		p.applyQueueSnapshot(card, snap)
+		p.startAutoCover(card.ID, snap)
+	default:
+		p.applyQueueSnapshot(card, snap)
+	}
+}
+
+// handleMonitorDownloadFailed implements D-04 / legacy _on_queue_task_failed:
+// detach the failed queue task from the card, remove that FAILED record so it
+// does not accumulate, show "等待重试", and restart the card's poller after one
+// poll interval. There is no retry limit, matching the legacy monitor.
+func (p *Page) handleMonitorDownloadFailed(card *CardModel, snap queue.TaskSnapshot) {
+	taskID := snap.TaskID
+	msg := strings.TrimSpace(snap.Error)
+	if msg == "" {
+		msg = "下载失败"
+	}
+	p.mu.Lock()
+	if p.queueOwner[taskID] == card.ID {
+		delete(p.queueOwner, taskID)
+	}
+	// Detach whatever poller/wait entry is still registered for this card.
+	// The old poller may not have run its defer cleanup yet after submitting
+	// this download; replacing it here lets startCardRetry register the new
+	// waiter unconditionally (its defer compares worker identity before
+	// deleting, so the late cleanup cannot remove the new worker).
+	delete(p.workers, card.ID)
+	p.mu.Unlock()
+
+	card.apply(func(st *CardState) {
+		st.Status = statusRetry
+		st.StatusText = statusRetry
+		st.Downloading = false
+		st.Waiting = false
+		st.Progress = 0
+		st.Speed = ""
+		st.ETA = ""
+		st.ProgressText = ""
+		st.Error = ""
+		if st.QueueTaskID == taskID {
+			st.QueueTaskID = ""
+		}
+	})
+	p.appendLog(fmt.Sprintf("[%s] 下载失败，等待重试，%d秒后重新检测: %s", card.ID, p.pollSeconds(), msg))
+	if taskID != "" && p.a != nil && p.a.Queue != nil {
+		go func() { _ = p.a.Queue.RemoveFailed(taskID) }()
+	}
+	p.startCardRetry(card, p.currentGen())
+}
+
+// startCardRetry registers a fresh per-card worker that waits one poll
+// interval before its first live check. Registering it in p.workers lets the
+// normal remove-card and shutdown paths cancel the retry wait.
+func (p *Page) startCardRetry(card *CardModel, gen uint64) {
+	ctx, cancel := context.WithCancel(context.Background())
+	w := &cardWorker{
+		card: card, ctx: ctx, cancel: cancel,
+		done: make(chan struct{}), wake: make(chan struct{}, 1), gen: gen,
+	}
+	p.mu.Lock()
+	p.workers[card.ID] = w
+	p.mu.Unlock()
+	go func() {
+		defer close(w.done)
+		defer cancel()
+		defer func() {
+			p.mu.Lock()
+			if p.workers[card.ID] == w {
+				delete(p.workers, card.ID)
+			}
+			p.mu.Unlock()
+		}()
+		if !p.waitInterval(ctx, w) {
+			return
+		}
+		p.pollCard(w)
+	}()
 }
 
 // StopAll cancels every card poller and the channel sniff, then waits for
@@ -649,4 +818,5 @@ func (p *Page) StopAll() {
 	if doneSniff != nil {
 		<-doneSniff
 	}
+	p.stopCoverJobs()
 }

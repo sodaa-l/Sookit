@@ -209,19 +209,14 @@
 
 ## 2026-12-21 CI 失败排查与测试环境修复
 
-- push 触发的 CI run 50674617042（提交 3d34762）在 Pure Go tests 失败：16 个用例、4 个包。排查为 GitHub Windows runner 环境差异暴露的测试/诊断问题：1) runner Temp 路径是别名/符号链接，实际路径前缀 RUNNER~1 而 EvalSymlinks 得 runneradmin；browser 诊断只对 root 做 EvalSymlinks 导致缺失引用文件被误判为目录外（实际 bug），字幕测试比较 resolved workspace 与未解析 t.TempDir 路径（测试 bug）；2) 内置 Administrator 的管道 DACL 在 SDDL 显示别名 LA，ipc 测试只匹配原始 SID；3) runner 无 ffmpeg 导致 10 个 gifconv 真实编码夹具失败且 Tail 为空；4) queuepage 封面 tile 等待 3s 超时，本地重复 10 次均通过，属于慢/偶发余量不足。
-- 修复：internal/browser/diagnostics.go resolvePath 改为解析最近存在的祖先再拼接剩余组件（缺失目标与 root 同一 canonical 路径），新增 symlink/junction 根目录下缺失引用的回归测试（factory makeDirectoryAlias，Windows 用 mklink /J，失败才 skip）；ipc_windows_test 接受内置 Administrator SID 以 LA 别名呈现（并保留原本“仅当前用户 + SYSTEM”断言）；queuepage waitFor 统一 10s 时限；ci.yml 在 go test 前 choco install ffmpeg 并 Get-Command ffmpeg/ffprobe 验证。MANUAL_FOLLOWUPS 同步。
-- 本地验证：gofmt 通过；CGO_ENABLED=0 go test -count=1 ./internal/browser ./internal/ui/pages/queuepage 通过（symlink 回归测试实际运行，未 skip；pipe 测试通过）；全量测试结果与手动 workflow_dispatch CI run 结果待本轮继续记录。未改产品版本、未 push（此条记录时）。
 
-## 2026-12-21 CI 第二轮失败修复（提交 791c4c0 之后）
+## 2026-12-21 P1/P2 清单补齐（决策 113–118）
 
-- 手动 workflow_dispatch CI run 50675746349（791c4c0）验证：browser（symlink 回归）、gifconv（装 FFmpeg 后 10 个真实编码夹具）、queuepage（10s 等待）均通过；gifconv 新问题：choco 安装 FFmpeg 9.1.0 已移除 -filter_script:v，TestBurnSubtitlesIntegration 失败（FFmpeg 8.1.1 仅 deprecated）。另剩 applog 订阅监听按 goroutine 调度先收到 ERROR（测试误以为回调保序）、subtitle 两测试仍比较未解析 temp root、sniffpage TestAppCloseCancelsCoverFallbackProcess 3s 等 fallback yt-dlp 启动超时。
-- 修复：BurnSubtitles 改 `-vf subtitles=<basename>`（继续 cwd=字幕目录避免盘符冒号，不创建临时 .ff）；新增决策 112 并登记 DEVELOPMENT 索引，functions_test 断言改 -vf。applog_test 改为等待三条回调（INFO hello world、ERROR multi、ERROR line）不依赖 goroutine 到达顺序，仍检查 Recent 顺序。subtitle download_test dirEntries 先 filepath.EvalSymlinks。sniffpage test 直接 3s 通道等待全部改 10s、waitFor 5s 改 10s（cover_ui_test + sniffpage_test）。
-- 本地验证：八个受影响包（applog/media/subtitle/sniffpage 等）通过，含真实 FFmpeg 8.1.1 字幕烧录集成测试；go vet、go tool mygo vet 通过。某次全量测试中既有 proc TestCaptureBytesContextCancelsProcessTree 在负载下偶发 8.56s 超 4s 界限，单独重跑 ./internal/proc 立即通过（此前历史上也偶发）；其余各包通过。后续手动 CI 继续暴露并修复如下问题。
-
-## 2026-12-21 CI 最终验证通过（2c30b1d / run 50679445261）
-
-- run 50677497072（9a32d6a）：仅剩 queuepage TestCompletedDeleteCanDeleteDiskFileAndCoverCache 10s 超时。定位为测试时序：先 waitStatus(completed)，后写 covers/<id>.jpg；若 UI 先观察完成快照，ensureThumb 已 latch failed（空 cover_url 不重试），之后写文件永远不触发封面。修复（83eb9dc）用 started/release 通道保持 executor 到封面文件写完才完成，再 waitStatus；重复 20 次通过。
-- run 50677981098（83eb9dc）：仅剩 sniffpage TestAppCloseCancelsCoverFallbackProcess 10s 超时。定位为测试在 select <-started 时未驱动 UI 测试上下文，而兜底启动位于 c.Post 回调；改为 waitTestChannel 在等待时 tt.Frame()；同组两个 cover fallback 用例重复 20 次通过（703f689）。
-- run 50678524917（703f689）：全部 Go 测试与 NSIS 构建通过；Inspect release binaries 失败是 CI 自身正则误判：`build\s+-tags` 匹配到合法的 `build\t-tags=mygo_updates,mygo_nodownload,mygo_noinspector`。修为提取 tags 值后仅拒绝含 e2e 的条目（2c30b1d），本地真二进制与人工含 e2e 样例验证。
-- 最终手动 workflow_dispatch CI run 50679445261（2c30b1d）：windows job conclusion=success、status=completed；步骤含 Pure Go tests、go vet、mygo vet、依赖/许可检查、native host、MyGo app、NSIS 安装器构建、release binary module/tags 检查、Windows artifact 上传全部 ✓。最终分支 HEAD 2c30b1d 已 push；未 push 触发 CI（workflow_dispatch 手动验证）。发布版本仍 261220.13，未打 tag/未发布。
+- 用户授权不中途确认一次完成剩余 P1/P2，并明确监控页卡片/详情/按钮参照旧版截图、yt-dlp/Deno 更新参照 Sookit 自更新提权机制。
+- D-03/D-04（113）：监控卡片改 16:9 封面→标题→频道→状态→预计开播→观看/立即开始/删除（下载中取消），后台五档封面加载与占位；完成后后台写 `<safe_title>_cover.jpg`（旧版 Unicode 过滤、原子覆盖、取消清理、不占队列）；队列 FAILED 清理、等待重试并按轮询间隔自动重启（无次数上限），终结事件与入队快速路径按 taskID 去重；新增 cover_retry_test。
+- D-06（114）：同 exe `--sookit-tools-update-helper` UAC 助手 + `tools-update-status.json`/`tools-update-cancel`；受限目录预检/ErrNeedsElevation 自动转提权，可写目录进程内；逐组件状态/部分失败/取消可读，取消清理临时文件且不启后续组件；设置页取消按钮与状态进度；新增 tools_helper_test/deps_helper_test。
+- D-07（115）：kit/drop.go + 页面根 OnFileDrop/OnDataDrop + 输入目标/焦点；工具页填路径（提取页优先视频），URL 页填链接文本并提示拒绝本地文件/无效负载；新增各页 drop 测试。
+- D-08（116）：嗅探按钮运行中切换“停止嗅探”，代次作废+取消 context/进程树+取消封面兜底+复位提示不报失败；迟到结果丢弃可立即重嗅探；新增/更新 sniff 测试。
+- D-10/D-11（117）：监控/嗅探/动图/浏览器封面通知点击 ShowPage 对应页，队列通知切进行中/已完成标签，完成点击同时打开存在输出目录；status.dark 每次读取当前解析主题并可无重启切换；新增 route/desktop_d10_d11 测试。
+- D-12/B（118）：保留 PNG/JPEG/GIF 封面格式边界（监控 WEBP 占位回归），B-01～B-07 保留记录；文档更新 README/DEVELOPMENT 索引/DELIVERY/MANUAL_FOLLOWUPS/CHANGELOG/清单。
+- 验证：全量测试首轮除既有 `internal/proc` 取消用例在负载下偶发 6.9s 超时（单独 -count=2 通过）外全部通过；最终 gofmt/vet/mygo vet/build/重跑门禁见交付记录。未升版、未 push、未发布；真实 Program Files UAC 组件更新/Explorer 拖放/通知中心待人工验证。

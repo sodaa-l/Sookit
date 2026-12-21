@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	"sookit/internal/config"
@@ -146,10 +147,49 @@ func (p *Page) startSniff() {
 	}()
 }
 
+// onSniffButton toggles the primary URL-bar action: idle starts a sniff,
+// while a sniff is in flight the same button becomes "停止嗅探".
+func (p *Page) onSniffButton() {
+	if p.sniffing.Peek() {
+		p.stopSniff()
+		return
+	}
+	p.startSniff()
+}
+
+// stopSniff cancels the in-flight sniff (the yt-dlp process tree is killed by
+// the context-aware sniff runner), invalidates its generation so a late
+// result/error can never touch this round's UI or fire a failure
+// notification, and resets the page so another sniff can start immediately.
+func (p *Page) stopSniff() {
+	if !p.sniffing.Peek() {
+		return
+	}
+	p.gen.Add(1)
+	p.cancelMu.Lock()
+	if p.cancel != nil {
+		p.cancel()
+		p.cancel = nil
+	}
+	p.cancelMu.Unlock()
+	p.cancelCoverFallback()
+	p.sniffing.Set(false)
+	p.failed.Set(false)
+	p.sniffErr.Set("")
+	p.setAlert("嗅探已停止", kit.ToneInfo)
+	p.appendLog("嗅探已停止")
+}
+
 func (p *Page) finishSniff(gen uint64, rawURL string, info *sniff.Info, err error) {
 	if p.gen.Load() != gen {
 		return
 	}
+	p.cancelMu.Lock()
+	if p.cancel != nil {
+		p.cancel()
+		p.cancel = nil
+	}
+	p.cancelMu.Unlock()
 	p.sniffing.Set(false)
 	if err != nil {
 		msg := sniffErrorText(err)
@@ -941,6 +981,28 @@ func (p *Page) appendLog(line string) {
 
 func (p *Page) notify(title, body string) {
 	if p.app != nil {
-		p.app.Notify(title, body, nil)
+		p.app.Notify(title, body, func() { p.app.ShowPage("sniff") })
 	}
+}
+
+// handleDroppedFiles rejects local files dropped on the URL page with a clear
+// warning instead of treating a path as a video link. A page-level file drop
+// target also makes MyGo route drops even when no input happens to be under
+// the pointer.
+func (p *Page) handleDroppedFiles(files []string) {
+	_ = files
+	p.setAlert("仅支持拖入网页链接（文本或链接），不支持本地文件", kit.ToneWarn)
+	p.appendLog("已忽略拖入的本地文件：视频嗅探仅接受链接")
+}
+
+// handleDroppedText fills the URL field with a dragged link or single-line
+// link text. Empty, multi-line or binary payloads produce a readable warning.
+func (p *Page) handleDroppedText(drop transfer.Drop) {
+	link := kit.DroppedText(drop)
+	if link == "" {
+		p.setAlert("拖入的内容不是有效链接，请拖入网页链接文本", kit.ToneWarn)
+		return
+	}
+	p.url.Set(link)
+	p.setAlert("", kit.ToneInfo)
 }

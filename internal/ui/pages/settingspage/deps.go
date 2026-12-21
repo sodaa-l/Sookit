@@ -47,9 +47,15 @@ func (p *Page) viewDependencies(c *ui.Context) {
 			s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4), s.BreakAll(true),
 		)
 		ui.Show(func() bool { return p.ytProgress.Get() != "" }, func() {
-			ui.Text(func() string { return p.ytProgress.Get() }).Style(
-				s.FontSize(13), s.TextColor(s.Palette.Accent), s.LineHeight(1.4), s.BreakAll(true),
-			).Key("ytdlp-progress")
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(func() string { return p.ytProgress.Get() }).Style(
+					s.FontSize(13), s.TextColor(s.Palette.Accent), s.LineHeight(1.4), s.BreakAll(true),
+					s.Grow(1), s.MinWidth(0),
+				).Key("ytdlp-progress")
+				ui.Button("取消更新").Label("取消组件更新").Key("tools-update-cancel").
+					Disabled(func() bool { return !p.ytAction.Get().Busy }).
+					OnClick(func() { p.cancelToolsUpdate() })
+			})
 		})
 		ui.Show(func() bool { return p.ytNotice.Get().Text != "" }, func() {
 			coloredAlert(func() string { return p.ytNotice.Get().Text }, func() string { return p.ytNotice.Get().Tone }, "ytdlp-notice")
@@ -505,25 +511,284 @@ func (p *Page) onYtButton(c *ui.Context) {
 	}
 	p.ytNoticeManual.Store(true)
 	p.ytProgress.Set("")
+	ctx := p.beginToolsRunContext()
 	st := p.toolStatus()
 	switch st.Source {
 	case "path":
 		p.ytAction.Set(ytAction{Busy: true, Kind: ytKindCheckPath})
 		p.ytNotice.Set(notice{kit.ToneInfo, "正在检查 PATH 中 yt-dlp 的新版本…"})
-		go p.pathCheckWorker(c, st)
+		go p.pathCheckWorker(ctx, c, st)
 	case "tools":
 		p.ytAction.Set(ytAction{Busy: true, Kind: ytKindCheckTools})
 		p.ytNotice.Set(notice{kit.ToneInfo, "正在检查 yt-dlp（含 Deno 运行时）的新版本…"})
-		go p.toolsCheckWorker(c, st)
+		go p.toolsCheckWorker(ctx, c, st)
 	default:
 		p.ytAction.Set(ytAction{Busy: true, Kind: ytKindDownload})
 		p.ytNotice.Set(notice{kit.ToneInfo, "正在安装 yt-dlp（含 Deno 运行时）…"})
-		go p.toolsDownloadWorker(c, st)
+		p.ytProgress.Set("正在准备更新组件…")
+		go p.toolsDownloadWorker(ctx, c, st)
 	}
 }
 
-func (p *Page) pathCheckWorker(c *ui.Context, st sniff.Status) {
-	res := p.checkPathUpdate(context.Background(), update.ToolsOptions{Dir: st.YTDLPDir})
+// beginToolsRunContext creates the cancellable context for one manual tools
+// action and records it as the active in-process run.
+func (p *Page) beginToolsRunContext() context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	p.toolsRunMu.Lock()
+	if p.toolsRunCancel != nil {
+		p.toolsRunCancel()
+	}
+	p.toolsRunCancel = cancel
+	p.toolsActiveRun = "inproc"
+	p.toolsRunMu.Unlock()
+	return ctx
+}
+
+// markToolsHelperRun switches the active run to the elevated helper. The
+// in-process context is cancelled since that path is abandoned.
+func (p *Page) markToolsHelperRun() {
+	p.toolsRunMu.Lock()
+	if p.toolsRunCancel != nil {
+		p.toolsRunCancel()
+		p.toolsRunCancel = nil
+	}
+	p.toolsActiveRun = "helper"
+	p.toolsRunMu.Unlock()
+}
+
+// clearToolsRun ends the active run and releases its context.
+func (p *Page) clearToolsRun() {
+	p.toolsRunMu.Lock()
+	if p.toolsRunCancel != nil {
+		p.toolsRunCancel()
+		p.toolsRunCancel = nil
+	}
+	p.toolsActiveRun = ""
+	p.toolsRunMu.Unlock()
+}
+
+// cancelToolsUpdate is the "取消更新" button handler. In-process updates
+// cancel their context (killing aria2c and removing .part files); elevated
+// helper runs receive the shared cancellation marker file.
+func (p *Page) cancelToolsUpdate() {
+	p.toolsRunMu.Lock()
+	kind := p.toolsActiveRun
+	cancel := p.toolsRunCancel
+	p.toolsRunMu.Unlock()
+	if kind == "helper" {
+		req := p.RequestToolsUpdateCancel
+		if req == nil {
+			req = update.RequestToolsUpdateCancel
+		}
+		if err := req(); err != nil {
+			p.flash(kit.ToneError, "无法取消组件更新", err.Error())
+			return
+		}
+		p.ytProgress.Set("正在取消更新…")
+		return
+	}
+	if cancel != nil {
+		cancel()
+		p.ytProgress.Set("正在取消更新…")
+	}
+}
+
+// cancelToolsOnCleanup stops in-process downloads and asks an elevated helper
+// to cancel when the application exits.
+func (p *Page) cancelToolsOnCleanup() {
+	p.toolsRunMu.Lock()
+	kind := p.toolsActiveRun
+	cancel := p.toolsRunCancel
+	p.toolsRunMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if kind == "helper" {
+		req := p.RequestToolsUpdateCancel
+		if req == nil {
+			req = update.RequestToolsUpdateCancel
+		}
+		_ = req()
+	}
+}
+
+func (p *Page) probeToolsDir(dir string) error {
+	if p.ProbeToolsDir != nil {
+		return p.ProbeToolsDir(dir)
+	}
+	return update.EnsureWritableDir(dir)
+}
+
+// toolsHelperProgressText renders a helper status document for the settings
+// progress line, keeping component names and percentages readable.
+func toolsHelperProgressText(st update.ToolsUpdateStatus) string {
+	component := "yt-dlp"
+	if st.Component == "deno" {
+		component = "Deno"
+	}
+	switch st.Phase {
+	case "", update.ToolsPhaseStarting:
+		return "正在请求管理员权限并准备更新组件…"
+	case update.ToolsPhaseChecking:
+		return "正在检查 yt-dlp / Deno 更新…"
+	case update.ToolsPhaseDownloading:
+		if st.Percent > 0 {
+			return fmt.Sprintf("正在下载 %s：%d%%", component, st.Percent)
+		}
+		if strings.TrimSpace(st.Message) != "" {
+			return st.Message
+		}
+		return "正在下载 " + component + "…"
+	case update.ToolsPhaseExtracting:
+		if strings.TrimSpace(st.Message) != "" {
+			return st.Message
+		}
+		return "正在解压 Deno…"
+	case update.ToolsPhaseDone:
+		return "组件更新完成"
+	case update.ToolsPhaseFailed:
+		if strings.TrimSpace(st.Message) != "" {
+			return "组件更新失败：" + st.Message
+		}
+		return "组件更新失败"
+	case update.ToolsPhaseCancelled:
+		return "已取消组件更新"
+	default:
+		return st.Phase
+	}
+}
+
+func toolsHelperResultStatus(result string) update.Status {
+	switch result {
+	case update.ToolResultUpdated:
+		return update.StatusUpdated
+	case update.ToolResultUpToDate:
+		return update.StatusUpToDate
+	case update.ToolResultCompleted:
+		return update.StatusUpdated
+	default:
+		return ""
+	}
+}
+
+func toolsHelperResultError(result, msg string) error {
+	switch result {
+	case update.ToolResultFailed:
+		if strings.TrimSpace(msg) != "" {
+			return errors.New(strings.TrimSpace(msg))
+		}
+		return errors.New("未知错误")
+	case update.ToolResultCancelled:
+		return context.Canceled
+	default:
+		return nil
+	}
+}
+
+func (p *Page) finishToolsHelperStartError(c *ui.Context, err error) {
+	c.Post(func() {
+		p.clearToolsRun()
+		p.ytBusy.Store(false)
+		p.ytAction.Set(ytAction{})
+		p.ytProgress.Set("")
+		p.ytNotice.Set(notice{kit.ToneError, "无法启动管理员组件更新器：" + err.Error()})
+	})
+}
+
+func (p *Page) finishToolsHelperStatus(c *ui.Context, st update.ToolsUpdateStatus) {
+	if st.Phase == update.ToolsPhaseFailed && st.YtdlpStatus == "" && st.DenoStatus == "" {
+		msg := strings.TrimSpace(st.Message)
+		if msg == "" {
+			msg = "未知错误"
+		}
+		c.Post(func() {
+			p.clearToolsRun()
+			p.ytBusy.Store(false)
+			p.ytAction.Set(ytAction{})
+			p.ytProgress.Set("")
+			p.ytNotice.Set(notice{kit.ToneError, "组件更新失败：" + msg})
+		})
+		return
+	}
+	if st.Phase == update.ToolsPhaseCancelled && st.YtdlpStatus == "" && st.DenoStatus == "" {
+		c.Post(func() {
+			p.clearToolsRun()
+			p.ytBusy.Store(false)
+			p.ytAction.Set(ytAction{})
+			p.ytProgress.Set("")
+			p.ytNotice.Set(notice{kit.ToneInfo, "已取消：本次组件更新已取消，可随时重新发起。"})
+		})
+		return
+	}
+	ytStatus := toolsHelperResultStatus(st.YtdlpStatus)
+	denoStatus := toolsHelperResultStatus(st.DenoStatus)
+	ytErr := toolsHelperResultError(st.YtdlpStatus, st.YtdlpError)
+	denoErr := toolsHelperResultError(st.DenoStatus, st.DenoError)
+	c.Post(func() { p.finishToolsDownload(c, ytStatus, ytErr, denoStatus, denoErr) })
+}
+
+// runToolsHelper starts the elevated helper and polls its fixed status file
+// until done/failed/cancelled or timeout, mirroring the self-update flow.
+func (p *Page) runToolsHelper(c *ui.Context) {
+	p.markToolsHelperRun()
+	c.Post(func() { p.ytProgress.Set("正在请求管理员权限并准备更新组件…") })
+	start := p.StartToolsUpdateHelper
+	if start == nil {
+		start = update.StartToolsUpdateHelper
+	}
+	if err := start(); err != nil {
+		p.finishToolsHelperStartError(c, err)
+		return
+	}
+	deadline := time.Now().Add(40 * time.Minute)
+	var last update.ToolsUpdateStatus
+	for {
+		time.Sleep(160 * time.Millisecond)
+		read := p.ReadToolsUpdateStatus
+		if read == nil {
+			read = update.ReadToolsUpdateStatus
+		}
+		st, err := read()
+		if err == nil && st != last {
+			last = st
+			stCopy := st
+			c.Post(func() { p.ytProgress.Set(toolsHelperProgressText(stCopy)) })
+			switch st.Phase {
+			case update.ToolsPhaseDone, update.ToolsPhaseFailed, update.ToolsPhaseCancelled:
+				p.finishToolsHelperStatus(c, st)
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			c.Post(func() {
+				p.clearToolsRun()
+				p.ytBusy.Store(false)
+				p.ytAction.Set(ytAction{})
+				p.ytProgress.Set("")
+				p.ytNotice.Set(notice{kit.ToneError, "组件更新失败：等待管理员更新器超时"})
+			})
+			return
+		}
+	}
+}
+
+// finishToolsCanceledCheck ends a canceled version check without downloading.
+func (p *Page) finishToolsCanceledCheck(c *ui.Context) {
+	c.Post(func() {
+		p.clearToolsRun()
+		p.ytBusy.Store(false)
+		p.ytAction.Set(ytAction{})
+		p.ytProgress.Set("")
+		p.ytNotice.Set(notice{kit.ToneInfo, "已取消：本次更新检查已取消，可随时重新发起。"})
+	})
+}
+
+func (p *Page) pathCheckWorker(ctx context.Context, c *ui.Context, st sniff.Status) {
+	res := p.checkPathUpdate(ctx, update.ToolsOptions{Dir: st.YTDLPDir})
+	if ctx.Err() != nil {
+		p.finishToolsCanceledCheck(c)
+		return
+	}
 	var n notice
 	switch res.Status {
 	case update.StatusNewer:
@@ -536,6 +801,7 @@ func (p *Page) pathCheckWorker(c *ui.Context, st sniff.Status) {
 		n = notice{kit.ToneError, "检查更新失败：无法从 GitHub 获取 yt-dlp 最新版本信息，请检查网络或代理后重试；也可前往 https://github.com/yt-dlp/yt-dlp/releases 手动更新 PATH 中的 yt-dlp。"}
 	}
 	c.Post(func() {
+		p.clearToolsRun()
 		p.ytBusy.Store(false)
 		p.ytAction.Set(ytAction{})
 		p.ytProgress.Set("")
@@ -543,12 +809,17 @@ func (p *Page) pathCheckWorker(c *ui.Context, st sniff.Status) {
 	})
 }
 
-func (p *Page) toolsCheckWorker(c *ui.Context, st sniff.Status) {
-	res := p.checkToolsUpdate(context.Background(), update.ToolsOptions{Dir: st.YTDLPDir})
+func (p *Page) toolsCheckWorker(ctx context.Context, c *ui.Context, st sniff.Status) {
+	res := p.checkToolsUpdate(ctx, update.ToolsOptions{Dir: st.YTDLPDir})
+	if ctx.Err() != nil {
+		p.finishToolsCanceledCheck(c)
+		return
+	}
 	anyFailed := res.YtdlpState == update.StatusCheckFailed || res.DenoState == update.StatusCheckFailed
 	needed := res.YtdlpNeeded || res.DenoNeeded
 	if anyFailed && !needed {
 		c.Post(func() {
+			p.clearToolsRun()
 			p.ytBusy.Store(false)
 			p.ytAction.Set(ytAction{})
 			p.ytProgress.Set("")
@@ -558,6 +829,7 @@ func (p *Page) toolsCheckWorker(c *ui.Context, st sniff.Status) {
 	}
 	if !needed {
 		c.Post(func() {
+			p.clearToolsRun()
 			p.ytBusy.Store(false)
 			p.ytAction.Set(ytAction{})
 			p.ytProgress.Set("")
@@ -568,30 +840,57 @@ func (p *Page) toolsCheckWorker(c *ui.Context, st sniff.Status) {
 	c.Post(func() {
 		p.ytAction.Set(ytAction{Busy: true, Kind: ytKindDownload})
 		p.ytNotice.Set(notice{kit.ToneInfo, "正在更新 yt-dlp（含 Deno 运行时）…"})
+		p.ytProgress.Set("正在准备更新组件…")
 	})
-	p.toolsDownloadWorker(c, st)
+	p.toolsDownloadWorker(ctx, c, st)
 }
 
-func (p *Page) toolsDownloadWorker(c *ui.Context, st sniff.Status) {
-	ytStatus, ytErr := p.runDownloadYtdlp(c, st)
-	denoStatus, denoErr := p.runDownloadDeno(c, st)
+func (p *Page) toolsDownloadWorker(ctx context.Context, c *ui.Context, st sniff.Status) {
+	// A restricted install directory (for example Program Files) cannot be
+	// written by the normal-privilege process. Use the elevated tools helper
+	// immediately, before wasting a download; the in-process path is kept for
+	// writable portable installs.
+	if err := p.probeToolsDir(st.YTDLPDir); errors.Is(err, update.ErrNeedsElevation) {
+		p.runToolsHelper(c)
+		return
+	}
+	if ctx.Err() != nil {
+		c.Post(func() { p.finishToolsDownload(c, "", ctx.Err(), "", ctx.Err()) })
+		return
+	}
+	ytStatus, ytErr := p.runDownloadYtdlp(ctx, c, st)
+	if errors.Is(ytErr, update.ErrNeedsElevation) && ctx.Err() == nil {
+		p.runToolsHelper(c)
+		return
+	}
+	var denoStatus update.Status
+	var denoErr error
+	if ctx.Err() != nil {
+		denoErr = ctx.Err()
+	} else {
+		denoStatus, denoErr = p.runDownloadDeno(ctx, c, st)
+		if errors.Is(denoErr, update.ErrNeedsElevation) && ctx.Err() == nil {
+			p.runToolsHelper(c)
+			return
+		}
+	}
 	c.Post(func() { p.finishToolsDownload(c, ytStatus, ytErr, denoStatus, denoErr) })
 }
 
-func (p *Page) runDownloadYtdlp(c *ui.Context, st sniff.Status) (update.Status, error) {
+func (p *Page) runDownloadYtdlp(ctx context.Context, c *ui.Context, st sniff.Status) (update.Status, error) {
 	opts := p.downloadToolsOptions(c, st)
 	if p.DownloadYtdlp != nil {
-		return p.DownloadYtdlp(context.Background(), p.HTTPClient, opts)
+		return p.DownloadYtdlp(ctx, p.HTTPClient, opts)
 	}
-	return update.DownloadYtdlp(context.Background(), p.HTTPClient, opts)
+	return update.DownloadYtdlp(ctx, p.HTTPClient, opts)
 }
 
-func (p *Page) runDownloadDeno(c *ui.Context, st sniff.Status) (update.Status, error) {
+func (p *Page) runDownloadDeno(ctx context.Context, c *ui.Context, st sniff.Status) (update.Status, error) {
 	opts := p.downloadToolsOptions(c, st)
 	if p.DownloadDeno != nil {
-		return p.DownloadDeno(context.Background(), p.HTTPClient, opts)
+		return p.DownloadDeno(ctx, p.HTTPClient, opts)
 	}
-	return update.DownloadDeno(context.Background(), p.HTTPClient, opts)
+	return update.DownloadDeno(ctx, p.HTTPClient, opts)
 }
 
 func componentState(name string, status update.Status, err error) string {
@@ -612,6 +911,7 @@ func componentState(name string, status update.Status, err error) string {
 }
 
 func (p *Page) finishToolsDownload(c *ui.Context, ytStatus update.Status, ytErr error, denoStatus update.Status, denoErr error) {
+	p.clearToolsRun()
 	p.ytBusy.Store(false)
 	p.ytAction.Set(ytAction{})
 	p.ytProgress.Set("")
@@ -622,6 +922,8 @@ func (p *Page) finishToolsDownload(c *ui.Context, ytStatus update.Status, ytErr 
 	denoFailed := denoErr != nil && !errors.Is(denoErr, context.Canceled)
 	allUpToDate := ytErr == nil && denoErr == nil && ytStatus == update.StatusUpToDate && denoStatus == update.StatusUpToDate
 	anyUpdated := (ytErr == nil && ytStatus == update.StatusUpdated) || (denoErr == nil && denoStatus == update.StatusUpdated)
+	ytCanceled := errors.Is(ytErr, context.Canceled)
+	denoCanceled := errors.Is(denoErr, context.Canceled)
 
 	var n notice
 	switch {
@@ -643,14 +945,18 @@ func (p *Page) finishToolsDownload(c *ui.Context, ytStatus update.Status, ytErr 
 		}
 	case ytErr != nil || denoErr != nil:
 		// Only user cancellations remain: neutral, not an error.
-		n = notice{kit.ToneInfo, "已取消：本次更新已取消，可随时重新发起。"}
+		if anyUpdated {
+			n = notice{kit.ToneInfo, fmt.Sprintf("已取消：%s；%s。已完成的部分更新已保留，可重新发起更新。", ytState, denoState)}
+		} else {
+			n = notice{kit.ToneInfo, fmt.Sprintf("已取消：%s；%s。可随时重新发起更新。", ytState, denoState)}
+		}
 	case anyUpdated:
 		n = notice{kit.ToneSuccess, fmt.Sprintf("完成：%s；%s。", ytState, denoState)}
 	default:
 		n = notice{kit.ToneInfo, fmt.Sprintf("%s；%s。", ytState, denoState)}
 	}
 	p.ytNotice.Set(n)
-	if anyUpdated && p.app != nil {
+	if anyUpdated && !ytCanceled && !denoCanceled && p.app != nil {
 		p.app.Notify("组件更新完成", fmt.Sprintf("yt-dlp：%s；Deno：%s。", ytState, denoState), func() { p.app.ShowPage("settings") })
 	}
 

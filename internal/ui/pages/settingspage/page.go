@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	s "github.com/egoist/mygo/style"
@@ -134,6 +135,18 @@ type Page struct {
 	ReadSelfUpdateStatus    func() (update.SelfUpdateStatus, error)
 	RequestSelfUpdateCancel func() error
 	RelaunchApp             func()
+
+	// Tools update helper (D-06). Nil fields use the real internal/update
+	// implementation. Tests replace them to exercise UAC/helper flows without
+	// network or elevation.
+	StartToolsUpdateHelper   func() error
+	ReadToolsUpdateStatus    func() (update.ToolsUpdateStatus, error)
+	RequestToolsUpdateCancel func() error
+	ProbeToolsDir            func(dir string) error
+
+	toolsRunMu     sync.Mutex
+	toolsRunCancel context.CancelFunc
+	toolsActiveRun string // "inproc" or "helper" while an update/check is active
 
 	ctx *ui.Context
 
@@ -255,6 +268,10 @@ func (p *Page) initState() {
 	p.aboutLatest = ui.NewSignal("")
 	p.aboutIgnored = ui.NewSignal(false)
 	p.selfUpdateJob = ui.NewSignal(update.SelfUpdateStatus{})
+
+	if p.app != nil {
+		p.app.AddCleanup(p.cancelToolsOnCleanup)
+	}
 
 	p.fragments = ui.NewSignal(strconv.Itoa(fragmentChoice(fragments)))
 	p.useAria2c = ui.NewSignal(useAria2c)

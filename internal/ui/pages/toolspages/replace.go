@@ -38,6 +38,7 @@ type ReplacePage struct {
 	errMsg      *ui.Signal[string]
 	depsMissing *ui.Signal[bool]
 	runSeq      uint64
+	dropFocus   string
 }
 
 // NewReplace creates the audio replacement page bound to a's queue.
@@ -60,7 +61,8 @@ func NewReplace(a *app.App) *ReplacePage {
 func (p *ReplacePage) View() {
 	c := ui.Current()
 	startFFmpegCheck(c, p.depsMissing)
-	ui.ScrollView().Style(kit.PageStyle).Key("replace-page").Children(func() {
+	ui.ScrollView().Style(kit.PageStyle).Key("replace-page").
+		OnFileDrop(func(files []string) { p.handleDropFiles("", files) }).Children(func() {
 		pageContent(func() {
 			headerView("replace", "音频覆盖", "用外部音频替换视频中的原始音轨", "FFmpeg", "replace-badge")
 			ui.Show(p.depsMissing, func() {
@@ -74,7 +76,9 @@ func (p *ReplacePage) View() {
 							Placeholder("选择或输入视频文件路径（mp4 / mkv / avi / mov）").
 							Label("视频文件路径").
 							Key("replace-video").
-							Style(s.Grow(1), s.MinWidth(0))
+							Style(s.Grow(1), s.MinWidth(0)).
+							OnFocus(func(in bool) { p.setDropFocus("video", in) }).
+							OnFileDrop(func(files []string) { p.handleDropFiles("video", files) })
 						browseButton(c, "replace-browse-video", "浏览视频", "浏览…", false, videoFilters(), p.Pick, p.video)
 					})
 				})
@@ -84,7 +88,9 @@ func (p *ReplacePage) View() {
 							Placeholder("选择或输入音频文件路径（mp3 / wav / flac / aac）").
 							Label("音频文件路径").
 							Key("replace-audio").
-							Style(s.Grow(1), s.MinWidth(0))
+							Style(s.Grow(1), s.MinWidth(0)).
+							OnFocus(func(in bool) { p.setDropFocus("audio", in) }).
+							OnFileDrop(func(files []string) { p.handleDropFiles("audio", files) })
 						browseButton(c, "replace-browse-audio", "浏览音频", "浏览…", false, audioFilters(), p.Pick, p.audio)
 					})
 				})
@@ -274,4 +280,36 @@ func (p *ReplacePage) postFailure(c *ui.Context, token uint64, msg string) {
 		}
 		p.errMsg.Set("音频覆盖失败：" + msg)
 	})
+}
+
+// setDropFocus tracks the focused path input for page-wide file drops.
+func (p *ReplacePage) setDropFocus(target string, focused bool) {
+	if focused {
+		p.dropFocus = target
+	} else if p.dropFocus == target {
+		p.dropFocus = ""
+	}
+}
+
+// handleDropFiles fills the dropped local file into the explicit target, the
+// focused input when target is empty, or the video field by default.
+func (p *ReplacePage) handleDropFiles(target string, files []string) {
+	path := kit.FirstDroppedPath(files)
+	if path == "" {
+		p.errMsg.Set("拖入的路径无效，请拖入本地视频或音频文件")
+		return
+	}
+	if target == "" {
+		if p.dropFocus == "audio" {
+			target = "audio"
+		} else {
+			target = "video"
+		}
+	}
+	p.errMsg.Set("")
+	if target == "audio" {
+		p.audio.Set(path)
+	} else {
+		p.video.Set(path)
+	}
 }

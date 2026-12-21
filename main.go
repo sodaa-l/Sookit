@@ -18,6 +18,9 @@ import (
 const appVersion = "build.261220.13"
 
 func main() {
+	if update.IsToolsUpdateHelper(os.Args[1:]) {
+		os.Exit(update.RunToolsUpdateHelper())
+	}
 	if update.IsSelfUpdateHelper(os.Args[1:]) {
 		os.Exit(update.RunSelfUpdateHelper(strings.TrimPrefix(appVersion, "build.")))
 	}

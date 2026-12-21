@@ -247,7 +247,9 @@ func New(a *app.App) *Page {
 // panel, which takes the remaining height and scrolls internally), then a
 // fixed bottom bar with the save directory and the primary download action.
 func (p *Page) View() {
-	ui.Column().Style(kit.PageStyle).Children(func() {
+	ui.Column().Style(kit.PageStyle).
+		OnFileDrop(p.handleDroppedFiles).
+		OnDataDrop(kit.TextDropOptions(), p.handleDroppedText).Children(func() {
 		p.headerView()
 		p.urlBarView()
 		p.mediaSurfaceView()
@@ -340,11 +342,11 @@ func (p *Page) urlBarView() {
 				Key("sniff-url")
 			ui.PrimaryButton(func() string {
 				if p.sniffing.Get() {
-					return "嗅探中…"
+					return "停止嗅探"
 				}
 				return "嗅探"
-			}).Disabled(func() bool { return p.sniffing.Get() }).Style(s.MinWidth(88)).
-				Key("sniff-button").OnClick(p.startSniff)
+			}).Style(s.MinWidth(88)).
+				Key("sniff-button").OnClick(p.onSniffButton)
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Checkbox(p.remote, "增强嗅探 (使用 ejs)").Key("sniff-remote").

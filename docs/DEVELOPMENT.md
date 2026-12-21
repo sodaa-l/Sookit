@@ -138,6 +138,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 - 浏览器直推：`status/activate/download_best/download_cover/sniff/parse_gif/monitor` 已接（决策 80/107/108）；直推动作尚无 Chrome 扩展端真机全链路复测（单测覆盖回执与页面状态）；动图解析结果通知已由决策 109 补齐（成功含数量摘要/失败超时/未找到，点击回 gif）。
 - 平台限制：MyGo v1.0.0-beta.14 Windows 原生标题按钮为独立子窗口（截图/自动化可能只捕获客户区）；`Host.dispatch` 以 `ui.Context.Post` 为主，goroutine 判定为兜底，不依赖特定 Go Dump 格式作核心契约。
 - 尚未真机验证：NVENC 硬编码路径、公网 YouTube/X 反爬、NSIS 实际安装/卸载、UAC 提权、真实系统关机与多显示器托盘通知（列为人工/后续验证）。
+- P1/P2 补齐（2026-12-21，决策 113–118）：监控卡片封面/自动封面文件/失败自动重试、组件更新提权助手与取消、文件/链接拖放、嗅探手动停止、通知点击路由、status.dark 真实主题、封面格式边界与 B 系列保留记录均已实现与测试；仍需真机验证真实 UAC 组件更新（Program Files）、Explorer 拖放、通知中心与真实 Chrome 公网链路。
 - 低风险审计残余：外部系统直接退出路径主线程 `Queue.Close` 同步清理；动作 2 复检至关机极窄 TOCTOU；`pendingPost` 非严格 FIFO——记录于 `docs/audit-fixes.md`。
 
 ## 决策索引
@@ -184,6 +185,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 | 110 | D-05 MyGo 原生更新与工具后台检查 | 正常构建 `mygo.Use(updater.New(...))`（Enabled 时）；mygo.json updates.publicKey+github+tagPrefix build.；设置页原生开关/检查/可用版本，托盘检查更新；降级保留手动 Release+忽略版本；工具 watcher 2s→4h±15%/失败 5m→1h，通知去重+门控+点击设置；release.yml 由 tag 触发草稿发布并上传签名更新与规范安装器 | [110-d05-native-updater-and-tool-watch.md](decisions/110-d05-native-updater-and-tool-watch.md) |
 | 111 | Program Files 自维护 NSIS 与提权更新 helper | 删除 `plugins/updater` 注册/原生设置界面与托盘检查；普通权限 `internal/update.CheckSelfUpdate` 手动/自动检查+忽略；点击后 runas 同 exe `--sookit-update-helper`，`mygo.Updater.Check/Update.Install` 完成签名校验/替换/回滚，状态文件回报进度/取消，成功后普通主进程 `App.Relaunch()`；自维护 NSIS（Program Files 默认、自定义组件/预设页、FFmpeg 固定/yt-dlp+Deno latest+SHA、`.mygo-files`、HKLM 卸载、可选删两数据目录、默认不删）；release 不再构建 MyGo 安装器；真实 UAC/Program Files 待人工 | [111-self-maintained-nsis-and-elevated-update-helper.md](decisions/111-self-maintained-nsis-and-elevated-update-helper.md) |
 | 112 | 字幕烧录内联 -vf 滤镜（FFmpeg 9 兼容） | FFmpeg 9.1 移除 `-filter_script:v`；`BurnSubtitles` 改用 `-vf subtitles=<basename>`，仍将子进程 cwd 设为字幕目录避免盘符冒号，不再创建临时 .ff；媒体单测/集成测试更新 | [112-inline-subtitle-filter-ffmpeg9.md](decisions/112-inline-subtitle-filter-ffmpeg9.md) |
+| 113 | 监控卡片对齐旧版、封面与自动封面文件、失败自动重试（D-03/D-04） | 卡片结构改为 16:9 封面→标题→频道→状态→预计开播→观看/立即开始/删除（下载中取消）；后台按五档缩略图加载封面，失败占位“暂无封面”；完成后后台写 `<safe_title>_cover.jpg`（Unicode 字母数字+空格 `_-.,()[]` 过滤、临时文件原子覆盖、取消清理、不占队列）；FAILED 清理为“等待重试”、一个轮询间隔后重启，无上限；终结事件按 taskID 去重 | [113-monitor-legacy-card-cover-and-failed-retry.md](decisions/113-monitor-legacy-card-cover-and-failed-retry.md) |
+| 114 | 组件（yt-dlp/Deno）提权更新助手与取消（D-06） | 固定参数 `--sookit-tools-update-helper` 同 exe runas；只从安装位置推导 `paths.YTDLPDir()`；`tools-update-status.json`/`tools-update-cancel` 独立于自更新；逐组件状态与部分失败可读；受限目录预检/ErrNeedsElevation 自动转提权，可写目录仍进程内；取消 context/标记并清理 .part/临时文件、不启 Deno | [114-tools-update-elevated-helper-and-cancel.md](decisions/114-tools-update-elevated-helper-and-cancel.md) |
+| 115 | 本地文件/URL 文本拖放填入输入框（D-07） | kit/drop.go 清洗路径与解析 Text/URIList；页面根 OnFileDrop/OnDataDrop + 输入级目标；提取页 `_drop_target` 优先视频，烧录/覆盖按焦点选字段否则主视频，多文件取首；URL 页接收链接文本并警告拒绝本地文件/无效文本；仍走现有输出预检 | [115-global-drag-drop-inputs.md](decisions/115-global-drag-drop-inputs.md) |
+| 116 | 嗅探手动停止（D-08） | 嗅探中主按钮切换“停止嗅探”；点击增加代次作废、取消 context（杀 yt-dlp 进程树）、取消封面兜底、复位状态并提示且不发失败通知；迟到结果丢弃，可立即重嗅探；已完成封面缓存不清 | [116-sniff-manual-stop.md](decisions/116-sniff-manual-stop.md) |
+| 117 | 通知点击路由与浏览器 status.dark（D-10/D-11） | MyGo beta.14 通知无动作按钮已记录；监控/嗅探/动图/浏览器封面通知点击 ShowPage 对应页；队列通知点击选进行中/已完成标签，任务完成单次点击同时切页并打开已存在输出目录；status.dark 每次读取当前窗口解析主题（无窗口回退 ThemeSource+系统），无需重启 | [117-notification-click-routing-and-browser-dark.md](decisions/117-notification-click-routing-and-browser-dark.md) |
+| 118 | 封面格式边界与 B 系列行为差异确认（D-12/B-01～B-07） | 维持纯 Go PNG/JPEG/GIF 解码边界，WEBP 等显示占位并记入文档；监控卡新增 WEBP 占位回归；B-01～B-07 确认保留新仓行为/框架限制并记录 | [118-cover-format-boundary-and-behavior-diffs.md](decisions/118-cover-format-boundary-and-behavior-diffs.md) |
 | 旧 01–73 | 旧版行为决策（迁移参考） | 详见适用性矩阵；行为参考不等于当前实现已逐项对齐，具体以代码/交付说明为准 | [README.md](decisions/README.md) |
 
 ## 迁移说明

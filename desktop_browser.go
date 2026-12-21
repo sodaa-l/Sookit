@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
 	"sookit/internal/app"
 	"sookit/internal/browser"
 	"sookit/internal/sniff"
@@ -38,6 +41,58 @@ func browserFailure(msg string) browser.Response {
 	return browser.ErrorResponse(msg)
 }
 
+// resolveThemeDark maps a MyGo theme source and the system appearance to
+// whether the resolved appearance is dark. An empty or unknown source follows
+// the system, like MyGo's ThemeSystem.
+func resolveThemeDark(source mygo.ThemeSource, systemDark bool) bool {
+	switch source {
+	case mygo.ThemeDark:
+		return true
+	case mygo.ThemeLight:
+		return false
+	default:
+		return systemDark
+	}
+}
+
+// browserDarkMode reports the appearance the app is actually showing right
+// now. The window's resolved UI theme is authoritative (it already includes
+// the saved/in-app ThemeSource and a system-following switch). When no live
+// window context is mounted (headless callers), fall back to the saved
+// ThemeSource plus MyGo's resolved dark state.
+func (d *desktop) browserDarkMode() bool {
+	if d.themeDark != nil {
+		return d.themeDark()
+	}
+	dark := false
+	got := d.callOnUI(func() { dark = currentUIDark() })
+	if got {
+		return dark
+	}
+	source := mygo.ThemeSystem
+	if d.a != nil && d.a.Cfg != nil {
+		source = savedThemeSource(d.a.Cfg)
+	}
+	return resolveThemeDark(source, mygo.Theme.IsDark())
+}
+
+// currentUIDark reads the theme of the UI context currently being handled.
+// It never panics outside a window handler; callers fall back to the saved
+// appearance when the window is not available yet.
+func currentUIDark() (dark bool) {
+	defer func() {
+		if recover() != nil {
+			dark = false
+		}
+	}()
+	if c := ui.Current(); c != nil {
+		if th := c.Theme(); th != nil {
+			return th.Dark
+		}
+	}
+	return false
+}
+
 // handleBrowserRequest is called from a connection goroutine by
 // browser.Server. Keep it non-blocking; UI work is posted to the main thread.
 func (d *desktop) handleBrowserRequest(req browser.Request) browser.Response {
@@ -54,7 +109,7 @@ func (d *desktop) handleBrowserRequest(req browser.Request) browser.Response {
 			return browserFailure("无法确认浏览器扩展开关：" + err.Error())
 		}
 		color := d.a.Cfg.LoadThemeColor()
-		return browser.Response{"ok": true, "enabled": enabled, "theme_color": color, "dark": false}
+		return browser.Response{"ok": true, "enabled": enabled, "theme_color": color, "dark": d.browserDarkMode()}
 	case "activate":
 		d.showMain()
 		return browser.Response{"ok": true, "activated": true}
@@ -389,14 +444,14 @@ func (d *desktop) downloadBrowserCoverJob(url, title, fallback, vid, coverURL st
 		}
 	}
 	if len(urls) == 0 {
-		d.a.Notify("封面下载失败", "无法获取该视频的封面链接", nil)
+		d.a.Notify("封面下载失败", "无法获取该视频的封面链接", func() { d.a.ShowPage("sniff") })
 		return
 	}
 	path, err := d.a.DownloadBrowserCover(urls, title, fallback, "")
 	if err != nil {
 		if ctx.Err() == nil {
 			d.a.Log.Warnf("[browser] 封面下载失败: %v", err)
-			d.a.Notify("封面下载失败", err.Error(), nil)
+			d.a.Notify("封面下载失败", err.Error(), func() { d.a.ShowPage("sniff") })
 		}
 		return
 	}
@@ -404,7 +459,7 @@ func (d *desktop) downloadBrowserCoverJob(url, title, fallback, vid, coverURL st
 		return
 	}
 	d.a.Log.Infof("[browser] 封面已保存: %s", path)
-	d.a.Notify("封面下载完成", path, func() { d.a.OpenFolder(path) })
+	d.a.Notify("封面下载完成", path, func() { d.a.ShowPage("sniff") })
 }
 
 // ensurePackagedBrowserManifest keeps the Chrome native-messaging manifest

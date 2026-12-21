@@ -139,8 +139,12 @@ func DownloadDeno(ctx context.Context, client *http.Client, opts ToolsOptions) (
 		OnProcess:         opts.OnProcess,
 	})
 	if err == nil {
-		emitMessage(opts.Progress, "正在解压 Deno…")
-		err = ExtractDenoZip(zipPath, dir)
+		if cerr := ctx.Err(); cerr != nil {
+			err = cerr
+		} else {
+			emitMessage(opts.Progress, "正在解压 Deno…")
+			err = ExtractDenoZip(zipPath, dir)
+		}
 	}
 	// Always remove the zip and any temp leftovers (old finally/unlink rules).
 	_ = os.Remove(zipPath)

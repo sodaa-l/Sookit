@@ -42,9 +42,14 @@ type desktop struct {
 	browser *browser.Server
 
 	// Test hooks for the browser bridge. Nil uses app.EnqueueYTDLP and
-	// sniff.FetchXPosterURL; production leaves them nil.
+	// sniff.FetchXPosterURL; production leaves them nil. themeDark reports
+	// the resolved appearance for browser status (tests drive it directly).
 	enqueueYTDLP func(app.DownloadRequest) (queue.TaskSnapshot, error)
 	fetchXPoster func(ctx context.Context, rawURL string) string
+	themeDark    func() bool
+	// notifyHook, when set by tests, replaces the native notification sink but
+	// keeps the same wording/click-routing logic around it.
+	notifyHook func(title, body string, onClick func())
 
 	quitting atomic.Bool
 	notifyID atomic.Int64
@@ -311,6 +316,10 @@ func toastGateOpen(toastEnabled, focused, visible bool) bool {
 }
 
 func (d *desktop) notify(title, body string, onClick func()) {
+	if d.notifyHook != nil {
+		d.notifyHook(title, body, onClick)
+		return
+	}
 	toastEnabled := d.a.Cfg == nil || d.a.Cfg.LoadToastNotificationEnabled()
 	if !toastEnabled {
 		return
@@ -421,9 +430,12 @@ func (d *desktop) onQueueEvent(ev queue.Event) {
 			d.host.SetBadge("")
 		}
 	}
-	showQueue := func() {
+	showQueueTab := func(completed bool) {
 		if d.host != nil {
 			d.host.Go("queue")
+		}
+		if d.pages != nil && d.pages.queue != nil {
+			d.pages.queue.SelectTab(completed)
 		}
 	}
 	switch ev.Type {
@@ -437,11 +449,21 @@ func (d *desktop) onQueueEvent(ev queue.Event) {
 				if ch, _ := ev.Task.Metadata["channel"].(string); ch != "" {
 					body += " · " + ch
 				}
-				d.notify("下载已开始", ev.Task.Title+"："+body, showQueue)
+				d.notify("下载已开始", ev.Task.Title+"："+body, func() { showQueueTab(false) })
 			}
 		}
 	case queue.EventTaskCompleted:
-		d.notify("任务完成", ev.Task.Title+" 已完成", showQueue)
+		snap := ev.Task
+		// The legacy completion toast had a separate "打开文件夹" button and
+		// its body routed to the completed tab. MyGo beta.14 notifications have
+		// no action buttons, so the click does both: show the completed list
+		// and reveal the output directory when one exists.
+		d.notify("任务完成", snap.Title+" 已完成", func() {
+			showQueueTab(true)
+			if dir := resolveTaskOpenDir(snap); dir != "" {
+				_ = d.openFolder(dir)
+			}
+		})
 		d.scheduleAutoAction(pendingTaskCount(active))
 	case queue.EventTaskFailed:
 		msg := ev.Task.Error
@@ -452,9 +474,42 @@ func (d *desktop) onQueueEvent(ev queue.Event) {
 		if msg != "" {
 			body += "：" + msg
 		}
-		d.notify("任务失败", body, showQueue)
+		d.notify("任务失败", body, func() { showQueueTab(false) })
 		d.scheduleAutoAction(pendingTaskCount(active))
 	}
+}
+
+// resolveTaskOpenDir mirrors the legacy notifier._resolve_open_dir: the
+// output directory when it exists, else the directory of a reported output
+// file, else the directory of output_path (which may itself be a directory).
+func resolveTaskOpenDir(snap queue.TaskSnapshot) string {
+	isDir := func(p string) bool {
+		if strings.TrimSpace(p) == "" {
+			return false
+		}
+		info, err := os.Stat(p)
+		return err == nil && info.IsDir()
+	}
+	if outDir, _ := snap.Metadata["out_dir"].(string); isDir(outDir) {
+		return outDir
+	}
+	if snap.OutputDir != "" && isDir(snap.OutputDir) {
+		return snap.OutputDir
+	}
+	for _, f := range snap.OutputFiles {
+		if dir := filepath.Dir(f); isDir(dir) {
+			return dir
+		}
+	}
+	if snap.OutputPath != "" {
+		if isDir(snap.OutputPath) {
+			return snap.OutputPath
+		}
+		if dir := filepath.Dir(snap.OutputPath); isDir(dir) {
+			return dir
+		}
+	}
+	return ""
 }
 
 // scheduleAutoAction implements general.task_complete_action once no active

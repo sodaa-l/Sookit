@@ -56,7 +56,8 @@ func NewExtract(a *app.App) *ExtractPage {
 func (p *ExtractPage) View() {
 	c := ui.Current()
 	startFFmpegCheck(c, p.depsMissing)
-	ui.ScrollView().Style(kit.PageStyle).Key("extract-page").Children(func() {
+	ui.ScrollView().Style(kit.PageStyle).Key("extract-page").
+		OnFileDrop(func(files []string) { p.handleDropFiles(files) }).Children(func() {
 		pageContent(func() {
 			headerView("extract", "音频提取", "从视频文件中提取原始音频流", "FFmpeg", "extract-badge")
 			ui.Show(p.depsMissing, func() {
@@ -242,4 +243,17 @@ func (p *ExtractPage) postFailure(c *ui.Context, token uint64, msg string) {
 		}
 		p.errMsg.Set("音频提取失败：" + msg)
 	})
+}
+
+// handleDropFiles fills the extract page's declared drop target (the video
+// input) regardless of which other input such as the output directory has
+// focus. This mirrors the legacy _drop_target priority of the extract page.
+func (p *ExtractPage) handleDropFiles(files []string) {
+	path := kit.FirstDroppedPath(files)
+	if path == "" {
+		p.errMsg.Set("拖入的路径无效，请拖入本地视频文件")
+		return
+	}
+	p.errMsg.Set("")
+	p.video.Set(path)
 }

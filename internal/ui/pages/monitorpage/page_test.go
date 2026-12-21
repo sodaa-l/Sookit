@@ -48,6 +48,14 @@ func newHarness(t *testing.T) *harness {
 		Log:     applog.Nop(),
 	}
 	p := New(a)
+	// Avoid real thumbnail HTTP requests in every test unless a test injects
+	// its own cover fixtures after newHarness returns.
+	p.FetchCover = func(context.Context, string) ([]byte, error) {
+		return nil, errors.New("test: cover fetch disabled")
+	}
+	p.DownloadCoverFile = func(context.Context, string, string) error {
+		return errors.New("test: cover download disabled")
+	}
 	h := &harness{t: t, dir: dir, m: m, app: a, p: p}
 	t.Cleanup(func() { _ = m.Close() })
 	t.Cleanup(func() { p.StopAll() })
@@ -91,6 +99,20 @@ func (h *harness) waitCards(n int) {
 
 func (h *harness) click(name string) {
 	h.t.Helper()
+	// Cards now carry a 16:9 cover like the legacy page, so buttons may be
+	// below the fold in the fixed test window; scroll them into view first.
+	for i := 0; i < 120; i++ {
+		r, ok := h.tt.Find(name)
+		if ok && r.H > 0 && r.Y >= 4 && r.Y+r.H <= 636 {
+			break
+		}
+		dy := float32(120)
+		if ok && r.Y < 4 {
+			dy = -120
+		}
+		h.tt.Scroll(ui.Point{X: 440, Y: 400}, 0, dy)
+		h.tt.Frame()
+	}
 	if err := h.tt.Click(name); err != nil {
 		h.t.Fatalf("click %q: %v; texts=%q", name, err, h.tt.Texts())
 	}
@@ -219,7 +241,6 @@ func TestSingleVideoWasLiveEnqueuesExactlyOnce(t *testing.T) {
 	h.waitText("下载中")
 	h.waitText("测试直播回放")
 	h.waitText("测试频道")
-	h.waitText("02:05")
 
 	card := h.p.Cards()[0]
 	st := card.State()
@@ -497,7 +518,7 @@ func TestRemoveCancelsContextAndStopsPolling(t *testing.T) {
 	h.addURL("https://www.youtube.com/watch?v=remove12345")
 	h.waitText("直播中")
 	h.waitFor("second check started", func() bool { return calls.Load() >= 2 })
-	h.click("移除")
+	h.click("删除")
 	h.waitCards(0)
 	h.waitText("还没有监控任务")
 	select {
@@ -655,16 +676,22 @@ func TestQueueCompletionUpdatesCard(t *testing.T) {
 	h.checkClean()
 }
 
-func TestQueueFailureUpdatesCardWithError(t *testing.T) {
+func TestQueueFailureRetriesAndCleansFailedTask(t *testing.T) {
 	h := newHarness(t)
-	h.p.PollInterval = 5 * time.Millisecond
+	h.p.PollInterval = 80 * time.Millisecond
 	var checks atomic.Int32
+	var enqueued atomic.Int32
+	failedTask := make(chan string, 2)
 	h.p.CheckLive = func(ctx context.Context, rawURL string) (*sniff.LiveStatus, error) {
-		checks.Add(1)
-		return &sniff.LiveStatus{LiveStatus: "post_live", Title: "将要失败的任务"}, nil
+		n := checks.Add(1)
+		if n == 1 {
+			return &sniff.LiveStatus{LiveStatus: "post_live", Title: "将要失败的任务"}, nil
+		}
+		return &sniff.LiveStatus{LiveStatus: "is_live", Title: "将要失败的任务"}, nil
 	}
 	h.p.Enqueue = func(req app.DownloadRequest) (queue.TaskSnapshot, error) {
-		return h.m.AddTask(queue.TaskSpec{
+		enqueued.Add(1)
+		snap, err := h.m.AddTask(queue.TaskSpec{
 			TaskType:  queue.TaskTypeYTDLP,
 			Title:     req.Title,
 			OutputDir: req.OutputDir,
@@ -672,18 +699,34 @@ func TestQueueFailureUpdatesCardWithError(t *testing.T) {
 				return errors.New("网络中断，下载失败")
 			},
 		})
+		if err == nil {
+			failedTask <- snap.TaskID
+		}
+		return snap, err
 	}
 	h.addURL("https://www.youtube.com/watch?v=queuefail123")
-	h.waitText("失败")
-	h.waitText("网络中断，下载失败")
-	h.waitFor("failed state", func() bool { return h.p.Cards()[0].State().Status == statusFailed })
-	if got := checks.Load(); got != 1 {
-		t.Errorf("CheckLive called %d times, want 1", got)
+	var taskID string
+	select {
+	case taskID = <-failedTask:
+	case <-time.After(3 * time.Second):
+		t.Fatal("monitor did not enqueue a download")
 	}
-	time.Sleep(40 * time.Millisecond)
-	h.tt.Advance(5 * time.Millisecond)
-	if st := h.p.Cards()[0].State(); st.Status != statusFailed || st.Error == "" {
-		t.Errorf("failed card state should remain failed with an error, got %+v", st)
+	h.waitFor("failed task removed and card waits for retry", func() bool {
+		st := h.p.Cards()[0].State()
+		return st.Status == statusRetry && st.Error == "" && !st.Downloading && st.QueueTaskID == ""
+	})
+	h.waitText("等待重试")
+	for _, a := range h.m.Snapshot().Active {
+		if a.TaskID == taskID {
+			t.Fatalf("FAILED queue task %s was not removed from the active list", taskID)
+		}
+	}
+	// After one poll interval the restarted poller checks live again; here it
+	// reports is_live so no second download is submitted.
+	h.waitText("直播中")
+	h.waitFor("auto recheck after retry wait", func() bool { return checks.Load() >= 2 })
+	if got := enqueued.Load(); got != 1 {
+		t.Fatalf("Enqueue calls = %d, want 1 (no re-download for is_live)", got)
 	}
 	h.checkClean()
 }

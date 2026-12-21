@@ -870,7 +870,7 @@ func (p *Page) finishTask(ev queue.Event) {
 		p.setStatus("GIF 转换完成 · " + title)
 		p.appendLog("GIF 任务完成: " + title)
 		if p.app != nil {
-			p.app.Notify("GIF 转换完成", title, nil)
+			p.app.Notify("GIF 转换完成", title, func() { p.app.ShowPage("gif") })
 		}
 		return
 	}
