@@ -404,3 +404,11 @@
 - 测试：`TestWritesToConsoleAndFile`（控制台与文件逐行一致、多行拆分）、`TestConsoleOnlyWhenFileUnavailable`、`TestClosedLoggerIsSilent`、`TestNopIsSilent`、`TestRotatesAtOneMegabyte`；另用临时 `.tmp/logsmoke` 真实运行 `applog.New` 确认 stderr 打印两行且文件一致（临时目录已删除）。
 - 边界：源码运行（`go run .`、`启动Sookit.bat`）stderr 可见；`go tool mygo build` 的 GUI exe 从终端启动不自动附着父控制台（与旧仓 `console=False` 一致），本次未引入 `AttachConsole`。
 - 验证：`CGO_ENABLED=0 go test -count=1 ./internal/applog ./internal/ui/kit`、全量 `CGO_ENABLED=0 go test -count=1 -p 1 ./...` 全部通过；`CGO_ENABLED=0 go build ./...`、`go vet ./...`、`CGO_ENABLED=0 go tool mygo vet ./...`、`gofmt`、`git diff --check` 通过。文档同步决策 139、DEVELOPMENT 模块表/索引、CHANGELOG、本文件。未升版、未 push、未发布。
+
+## 2026-12-22 队列进行中卡片去掉状态竖线并增加右侧封面（决策 140）
+
+- 用户提供任务队列截图并要求“任务队列的卡片太丑了，去掉左侧竖线，同时参考旧仓增加封面显示”。对照旧仓 `src/sookit/widgets/task_card.py` 的 YtDlpTaskCard/FfmpegTaskCard：进行中卡片为左侧信息、右侧 270×152 圆角封面（8 DIP 圆角、铺满裁切、灰底 VIDEO/MUSIC 占位）。
+- `internal/ui/pages/queuepage/page.go`：`activeCard` 删除 4 DIP 宽状态色竖线，外层 Row Gap 14→18、Align Center；右侧新增 `activeCover`（固定 270×152、NoShrink、8 DIP 圆角 + Clip、`Fit(ui.Cover)`），无图复用 `taskCoverPlaceholder` 灰底（#DDDDDD/#999999）+ 42 DIP 图标。标题/徽标、进度、chips、输出目录、错误块、分隔线、所有按钮及 Key 不变；已完成页网格与命令条不变。
+- `View` 快照 Effect 把 Active 与 Completed 两列表都交给既有 `ensureThumb`，共用 covers 缓存→cover_data→input_img→input_video 抽帧回写→cover_url 来源链，后台加载/抽帧/下载，UI 线程解码/发布；迟到封面可重试，任务完成直接复用已解码位图。`postSnapshot` 发布后调用 `pruneThumbs`，取消/移除后清 thumbState/thumbURL/位图，迟到 c.Post 不再发布无主缩略图。
+- 新增 `TestActiveCardLegacyCoverAndNoAccentBar`（270×152 封面几何与图像填满、标题/状态/进度/按钮不碰封面、原左侧竖线区域强调色像素为 0、720 宽仍固定尺寸且不重叠）、`TestActiveCoverPlaceholderLateURLAndCancel`（无来源占位→迟到 cover_url 只下载一次→取消清理状态/URL/位图）、`TestActiveCoverSurvivesCompletion`（完成前后同一 `*ui.Bitmap`，切到已完成直接显示）。用临时测试渲染 1131×760 浅色 Sookit 主题预览目检并删除临时文件。
+- 验证：`CGO_ENABLED=0 go test -count=1 ./internal/ui/pages/queuepage/...`、`CGO_ENABLED=0 go test -count=1 ./internal/ui/... .`、`CGO_ENABLED=0 go vet ./internal/ui/pages/queuepage/...`、`CGO_ENABLED=0 go tool mygo vet ./internal/ui/pages/queuepage/...`、`CGO_ENABLED=0 go build ./...`、`git diff --check` 全部通过。同步决策 140、DEVELOPMENT 模块表/数据约定/决策索引、决策 95 修订指向、CHANGELOG、DELIVERY。未升版、未 push、未发布。

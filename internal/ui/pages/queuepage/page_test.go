@@ -23,6 +23,7 @@ import (
 	"sookit/internal/applog"
 	"sookit/internal/config"
 	"sookit/internal/queue"
+	"sookit/internal/ui/kit"
 )
 
 // harness wires a real queue.Manager with temporary files to the page. The
@@ -259,6 +260,242 @@ func TestActiveLifecyclePauseResumeCancel(t *testing.T) {
 	}
 	if len(h.m.Active()) != 0 {
 		t.Errorf("active tasks remain: %v", h.m.Active())
+	}
+	h.checkClean()
+}
+
+func solidCoverJPEG(t *testing.T, c color.RGBA) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 480, 270))
+	for y := 0; y < 270; y++ {
+		for x := 0; x < 480; x++ {
+			img.SetRGBA(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// TestActiveCardLegacyCoverAndNoAccentBar locks the active-card refresh to
+// the legacy YtDlpTaskCard/FfmpegTaskCard layout: information on the left,
+// a fixed 270x152 rounded cover on the right, and no accent bar in the left
+// gutter. The cover uses the same thumbnail state as the completed tile.
+func TestActiveCardLegacyCoverAndNoAccentBar(t *testing.T) {
+	h := newMenuStyleHarness(t, false)
+	h.tt.Resize(1131, 760)
+	const title = "进行中封面"
+	coverBytes := solidCoverJPEG(t, color.RGBA{R: 32, G: 86, B: 170, A: 255})
+	outDir := filepath.Join(h.dir, "dl")
+	snap, err := h.m.AddTask(queue.TaskSpec{
+		TaskType:  queue.TaskTypeYTDLP,
+		Title:     title,
+		OutputDir: outDir,
+		Metadata:  map[string]any{"cover_data": coverBytes},
+		Executor: func(ctx *queue.TaskContext) error {
+			ctx.SetProgressDetails(queue.Progress{
+				Percent: 61, Speed: "10.20MiB/s", ETA: "00:03", Size: "83.79MiB", HasPercent: true, HasSpeed: true,
+			})
+			<-ctx.Done()
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.waitText(title)
+	h.waitText("下载中")
+	h.waitText("61%")
+	h.waitFor("active cover decoded from cover_data", func() bool {
+		_, ok := h.tt.Find("任务封面 " + title)
+		return ok
+	})
+
+	area, ok := h.tt.Find("任务封面区域 " + title)
+	if !ok {
+		t.Fatalf("active cover region missing; texts=%q", h.tt.Texts())
+	}
+	pic, ok := h.tt.Find("任务封面 " + title)
+	if !ok {
+		t.Fatalf("active cover image missing; texts=%q", h.tt.Texts())
+	}
+	if absF32(area.W-270) > 0.8 || absF32(area.H-152) > 0.8 {
+		t.Errorf("active cover region = %.2fx%.2f, want legacy 270x152", area.W, area.H)
+	}
+	if absF32(pic.X-area.X) > 0.8 || absF32(pic.Y-area.Y) > 0.8 || absF32(pic.W-area.W) > 0.8 || absF32(pic.H-area.H) > 0.8 {
+		t.Errorf("active cover image should fill its fixed slot: picture=%+v slot=%+v", pic, area)
+	}
+	titleRect, ok := h.tt.Find(title)
+	if !ok {
+		t.Fatalf("active title missing")
+	}
+	if titleRect.X >= area.X || titleRect.X+titleRect.W > area.X+1 {
+		t.Errorf("title must stay in the left info column: title=%+v cover=%+v", titleRect, area)
+	}
+	pauseRect, _ := h.tt.Find("暂停")
+	if area.Y < titleRect.Y || area.Y > pauseRect.Y {
+		t.Errorf("cover should align within the card's information block: title=%+v cover=%+v footer=%+v", titleRect, area, pauseRect)
+	}
+	for _, label := range []string{"下载中", "61%", "暂停", "取消", "打开文件夹"} {
+		r, found := h.tt.Find(label)
+		if !found {
+			t.Fatalf("active info control %q missing; texts=%q", label, h.tt.Texts())
+		}
+		if r.X+r.W > area.X {
+			t.Errorf("active info control %q must not overlap the right-side cover: control=%+v cover=%+v", label, r, area)
+		}
+	}
+
+	// The removed accent bar occupied the gutter directly left of the title
+	// (4 DIP wide, spanning the row). Sample that whole strip instead of
+	// depending on a private node key so the regression guards the visual.
+	frame := h.tt.Image()
+	accent := kit.LightTheme().Accent
+	wantAccent := color.RGBA{R: accent.R, G: accent.G, B: accent.B, A: 255}
+	barPixels := 0
+	for y := int(titleRect.Y) - 8; y < int(pauseRect.Y+pauseRect.H)+8; y++ {
+		for x := int(titleRect.X) - 20; x < int(titleRect.X)-2; x++ {
+			if x < 0 || y < 0 || x >= frame.Bounds().Dx() || y >= frame.Bounds().Dy() {
+				continue
+			}
+			if frame.RGBAAt(x, y) == wantAccent {
+				barPixels++
+			}
+		}
+	}
+	if barPixels > 0 {
+		t.Errorf("active card left gutter still contains %d accent pixels; the vertical status bar must be removed", barPixels)
+	}
+
+	// The cover is fixed-size rather than squeezing the info column away at
+	// the app's narrow desktop width (which leaves ~720 DIP for page content).
+	h.tt.Resize(720, 760)
+	h.tt.Frame()
+	narrow, ok := h.tt.Find("任务封面区域 " + title)
+	if !ok || absF32(narrow.W-270) > 0.8 || absF32(narrow.H-152) > 0.8 {
+		t.Errorf("narrow active cover = %+v ok=%v, want fixed 270x152", narrow, ok)
+	}
+	narrowTitle, _ := h.tt.Find(title)
+	if narrowTitle.X >= narrow.X || narrowTitle.X+narrowTitle.W > narrow.X+1 {
+		t.Errorf("narrow layout overlaps title and cover: title=%+v cover=%+v", narrowTitle, narrow)
+	}
+
+	h.click("取消")
+	h.waitNoText(title)
+	h.waitFor("cancelled active thumbnail pruned", func() bool {
+		_, state := h.p.thumbState[snap.TaskID]
+		_, bitmap := h.p.thumbSig.Peek()[snap.TaskID]
+		return !state && !bitmap
+	})
+	h.checkClean()
+}
+
+// TestActiveCoverPlaceholderLateURLAndCancel covers the no-source gray
+// placeholder, a late cover_url arriving on an active task, and pruning the
+// decoded bitmap after cancellation (so removed cards cannot retain memory).
+func TestActiveCoverPlaceholderLateURLAndCancel(t *testing.T) {
+	h := newHarness(t)
+	const title = "等待迟到封面的任务"
+	coverBytes := solidCoverJPEG(t, color.RGBA{R: 184, G: 82, B: 42, A: 255})
+	var mu sync.Mutex
+	var downloads []string
+	h.p.downloadCoverFn = func(ctx context.Context, rawURL string) ([]byte, error) {
+		mu.Lock()
+		downloads = append(downloads, rawURL)
+		mu.Unlock()
+		return append([]byte(nil), coverBytes...), nil
+	}
+	snap, err := h.m.AddTask(queue.TaskSpec{
+		TaskType: queue.TaskTypeYTDLP,
+		Title:    title,
+		Executor: func(ctx *queue.TaskContext) error {
+			<-ctx.Done()
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.waitText(title)
+	h.waitFor("source-less active cover settles to placeholder", func() bool {
+		return h.p.thumbState[snap.TaskID] == "failed"
+	})
+	if _, ok := h.tt.Find("任务封面 " + title); ok {
+		t.Errorf("source-less active task must not show a cover image")
+	}
+	area, ok := h.tt.Find("任务封面区域 " + title)
+	if !ok || absF32(area.W-270) > 0.8 || absF32(area.H-152) > 0.8 {
+		t.Errorf("active placeholder cover slot = %+v ok=%v, want 270x152", area, ok)
+	}
+
+	if !h.m.UpdateCoverURL(snap.TaskID, "https://example.invalid/active-late.jpg") {
+		t.Fatalf("UpdateCoverURL did not apply to active task")
+	}
+	h.waitFor("late active cover decoded", func() bool {
+		_, ok := h.tt.Find("任务封面 " + title)
+		return ok
+	})
+	mu.Lock()
+	gotDownloads := append([]string(nil), downloads...)
+	mu.Unlock()
+	if len(gotDownloads) != 1 || gotDownloads[0] != "https://example.invalid/active-late.jpg" {
+		t.Errorf("active late cover downloads=%v, want exactly the late URL", gotDownloads)
+	}
+
+	h.click("取消")
+	h.waitNoText(title)
+	h.waitFor("cancelled active thumbnail pruned", func() bool {
+		_, state := h.p.thumbState[snap.TaskID]
+		_, url := h.p.thumbURL[snap.TaskID]
+		_, bitmap := h.p.thumbSig.Peek()[snap.TaskID]
+		return !state && !url && !bitmap
+	})
+	h.checkClean()
+}
+
+// TestActiveCoverSurvivesCompletion verifies that the active card and the
+// completed tile share one decoded bitmap rather than loading the cover twice.
+func TestActiveCoverSurvivesCompletion(t *testing.T) {
+	h := newHarness(t)
+	const title = "完成后沿用封面"
+	coverBytes := solidCoverJPEG(t, color.RGBA{R: 40, G: 132, B: 94, A: 255})
+	release := make(chan struct{})
+	snap, err := h.m.AddTask(queue.TaskSpec{
+		TaskType: queue.TaskTypeFFMPEG,
+		Title:    title,
+		Metadata: map[string]any{"cover_data": coverBytes},
+		Executor: func(*queue.TaskContext) error {
+			<-release
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.waitText(title)
+	h.waitFor("active cover decoded before completion", func() bool {
+		_, ok := h.tt.Find("任务封面 " + title)
+		return ok
+	})
+	before := h.p.thumbnail(snap.TaskID)
+	if before == nil {
+		t.Fatal("active thumbnail bitmap missing before completion")
+	}
+	close(release)
+	h.waitStatus(snap.TaskID, queue.TaskStatusCompleted)
+	h.waitNoText(title)
+	h.click("已完成")
+	h.waitText(title)
+	if _, ok := h.tt.Find("任务封面 " + title); !ok {
+		t.Errorf("completed tile did not reuse the active card's cover; texts=%q", h.tt.Texts())
+	}
+	if after := h.p.thumbnail(snap.TaskID); after == nil || after != before {
+		t.Errorf("completion should keep the same decoded bitmap: before=%p after=%p", before, after)
+	}
+	if h.p.thumbState[snap.TaskID] != "loaded" {
+		t.Errorf("thumbnail state after completion = %q, want loaded", h.p.thumbState[snap.TaskID])
 	}
 	h.checkClean()
 }

@@ -124,6 +124,7 @@ func (p *Page) postSnapshot(c *ui.Context) {
 			return
 		}
 		p.snap.Set(snap)
+		p.pruneThumbs(snap)
 	})
 }
 
@@ -246,10 +247,13 @@ func (p *Page) View() {
 		})
 	})
 
-	// Thumbnail loads are triggered by snapshot changes; decoding and signal
-	// writes happen in a c.Post callback on the UI thread.
+	// Thumbnail loads for both lists are triggered by snapshot changes;
+	// decoding and signal writes happen in a c.Post callback on the UI thread.
 	ui.Effect(func() {
 		snap := p.snap.Get()
+		for _, task := range snap.Active {
+			p.ensureThumb(c, task)
+		}
 		for _, task := range snap.Completed {
 			p.ensureThumb(c, task)
 		}
@@ -412,8 +416,7 @@ func (p *Page) activeCard(t queue.TaskSnapshot) {
 	dir := activeDir(t)
 	_, fg, _ := statusInfo(t)
 	ui.Column().Style(cardStyle).Key("task-card-" + t.TaskID).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Stretch)).Children(func() {
-			ui.Box().Style(s.Width(4), s.MinHeight(48), s.Radius(2), s.Background(fg))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(18), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(10)).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
 					ui.Text(t.Title).Style(s.FontSize(16), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0), s.BreakAll(true))
@@ -472,6 +475,34 @@ func (p *Page) activeCard(t queue.TaskSnapshot) {
 					}
 				})
 			})
+			p.activeCover(t)
+		})
+	})
+}
+
+const (
+	activeCoverWidth  = 270
+	activeCoverHeight = 152
+)
+
+// activeCover mirrors the legacy YtDlpTaskCard/FfmpegTaskCard: a fixed
+// 270x152, 8 DIP rounded cover on the right of the active task's information,
+// using Cover scaling to fill the slot. A gray VIDEO/MUSIC placeholder stays
+// visible while the shared thumbnail chain is loading or has no usable source.
+func (p *Page) activeCover(t queue.TaskSnapshot) {
+	id := t.TaskID
+	ui.Box().Key("task-cover-"+id).Label("任务封面区域 "+t.Title).Style(
+		s.Width(activeCoverWidth), s.Height(activeCoverHeight), s.NoShrink(true),
+		s.Radius(8), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center),
+	).Children(func() {
+		ui.Show(func() bool { return p.thumbnail(id) != nil }, func() {
+			ui.Image(func() ui.ImageSource { return p.thumbnail(id) }).
+				Fit(ui.Cover).
+				Label("任务封面 "+t.Title).
+				Key("task-cover-img-"+id).
+				Style(s.Width(s.Fill), s.Height(s.Fill))
+		}, func() {
+			taskCoverPlaceholder(t)
 		})
 	})
 }
@@ -501,22 +532,7 @@ func (p *Page) completedCard(t queue.TaskSnapshot) {
 					Key("task-cover-img-"+id).
 					Style(s.Width(s.Fill), s.Height(s.Fill))
 			}, func() {
-				// Legacy placeholder: #DDD (light) / #999 (dark) with a centered
-				// video or music glyph while there is no decodable cover.
-				ui.Box().Style(
-					s.Width(s.Fill), s.Height(s.Fill), s.Radius(8),
-					s.Align(s.Center), s.Justify(s.Center),
-					s.Dynamic(func() s.Attr {
-						if c := ui.Current(); c != nil && c.Theme() != nil && c.Theme().Dark {
-							return s.Background(s.Hex("#999999"))
-						}
-						return s.Background(s.Hex("#DDDDDD"))
-					}),
-				).Key("task-cover-placeholder-" + id).Children(func() {
-					ui.Icon(kit.Get(completedPlaceholderIcon(t))).Style(
-						s.Width(42), s.Height(42), s.TextColor(s.Palette.TextMuted),
-					)
-				})
+				taskCoverPlaceholder(t)
 			})
 			// Legacy CoverAreaWidget hover: a faint black veil over the cover.
 			ui.Box().Style(
@@ -538,6 +554,25 @@ func (p *Page) completedCard(t queue.TaskSnapshot) {
 		ui.Popover(anchor, menu, func(panel ui.Element) {
 			p.completedMenu(panel, t, menu)
 		}, ui.Placement{Side: ui.SideBottom, Align: s.Center, Offset: 6})
+	})
+}
+
+// taskCoverPlaceholder is the legacy gray fallback: #DDD (light) / #999
+// (dark) with a centered VIDEO/MUSIC glyph while there is no decodable cover.
+func taskCoverPlaceholder(t queue.TaskSnapshot) {
+	ui.Box().Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.Radius(8),
+		s.Align(s.Center), s.Justify(s.Center),
+		s.Dynamic(func() s.Attr {
+			if c := ui.Current(); c != nil && c.Theme() != nil && c.Theme().Dark {
+				return s.Background(s.Hex("#999999"))
+			}
+			return s.Background(s.Hex("#DDDDDD"))
+		}),
+	).Key("task-cover-placeholder-" + t.TaskID).Children(func() {
+		ui.Icon(kit.Get(completedPlaceholderIcon(t))).Style(
+			s.Width(42), s.Height(42), s.TextColor(s.Palette.TextMuted),
+		)
 	})
 }
 
@@ -791,6 +826,39 @@ func (p *Page) forgetThumb(id string) {
 	p.thumbSig.Set(next)
 }
 
+// pruneThumbs drops thumbnail state for tasks that left both lists (for
+// example a cancelled active download or a removed completed record).
+// Removing the loading state prevents its late c.Post callback from
+// publishing a bitmap that no card can release. It runs on the UI thread.
+func (p *Page) pruneThumbs(snap queue.QueueSnapshot) {
+	live := make(map[string]struct{}, len(snap.Active)+len(snap.Completed))
+	for _, task := range snap.Active {
+		live[task.TaskID] = struct{}{}
+	}
+	for _, task := range snap.Completed {
+		live[task.TaskID] = struct{}{}
+	}
+	for id := range p.thumbState {
+		if _, ok := live[id]; !ok {
+			delete(p.thumbState, id)
+			delete(p.thumbURL, id)
+		}
+	}
+	cur := p.thumbSig.Peek()
+	if len(cur) == 0 {
+		return
+	}
+	next := make(map[string]*ui.Bitmap, len(cur))
+	for id, bmp := range cur {
+		if _, ok := live[id]; ok {
+			next[id] = bmp
+		}
+	}
+	if len(next) != len(cur) {
+		p.thumbSig.Set(next)
+	}
+}
+
 // actionButton draws a button with a leading icon and its label as visible
 // text. Label names it for assistive technology and the Tester, which looks
 // elements up by label or text, not by Key.
@@ -1028,8 +1096,8 @@ func downloadCompletedCover(ctx context.Context, rawURL string) ([]byte, error) 
 	return data, nil
 }
 
-// ensureThumb loads a completed tile's thumbnail in the background using the
-// legacy CoverAreaWidget source order:
+// ensureThumb loads an active card's or completed tile's thumbnail in the
+// background using the legacy CoverAreaWidget source order:
 //
 //  1. covers/<task_id>.jpg
 //  2. metadata.cover_data
