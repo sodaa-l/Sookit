@@ -326,7 +326,7 @@ func RunArgs(cfg RunConfig) (Result, error) {
 		}
 	}
 
-	running, err := proc.Start(proc.Command{Path: argv[0], Args: argv[1:]}, lineHandler, onStart)
+	running, err := proc.Start(proc.Command{Path: argv[0], Args: argv[1:], Tee: os.Stderr}, lineHandler, onStart)
 	if err != nil {
 		return Result{}, fmt.Errorf("yt-dlp 执行失败: %w", err)
 	}

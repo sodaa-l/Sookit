@@ -2,6 +2,7 @@ package media
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 
@@ -22,7 +23,7 @@ type Callbacks struct {
 // as Python universal newlines did), waits for exit and returns nil on exit
 // code 0. Failures are reported as `ffmpeg 执行失败: ...`.
 func RunFFmpeg(bin string, args []string, cb Callbacks) error {
-	return runFFmpegCommand(proc.Command{Path: bin, Args: args}, cb)
+	return runFFmpegCommand(proc.Command{Path: bin, Args: args, Tee: os.Stderr}, cb)
 }
 
 func runFFmpegCommand(cmd proc.Command, cb Callbacks) error {
@@ -56,9 +57,9 @@ func lineForwarder(log func(string)) func(string) {
 	}
 }
 
-// RunFFmpegCaptured behaves like RunFFmpeg and additionally returns the
-// merged output (at most the last 400 trimmed lines), even when the command
-// fails. cb.Log, when non-nil, still receives every line.
+// RunFFmpegCaptured behaves like RunFFmpeg without the console mirror and
+// additionally returns the merged output (at most the last 400 trimmed lines),
+// even when the command fails. cb.Log, when non-nil, still receives every line.
 func RunFFmpegCaptured(bin string, args []string, cb Callbacks) (string, error) {
 	var (
 		mu       sync.Mutex
@@ -80,7 +81,7 @@ func RunFFmpegCaptured(bin string, args []string, cb Callbacks) (string, error) 
 			userLog(line)
 		}
 	}
-	err := RunFFmpeg(bin, args, capCB)
+	err := runFFmpegCommand(proc.Command{Path: bin, Args: args}, capCB)
 	mu.Lock()
 	finished = true
 	out := strings.Join(lines, "\n")

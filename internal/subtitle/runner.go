@@ -60,7 +60,7 @@ func (procRunner) Run(ctx context.Context, cmd []string, onLine func(string) err
 			cancelOnce.Do(func() { close(cancelCh) })
 		}
 	}
-	r, err := proc.Start(proc.Command{Path: cmd[0], Args: cmd[1:]}, line, func(r *proc.Running) {
+	r, err := proc.Start(proc.Command{Path: cmd[0], Args: cmd[1:], Tee: os.Stderr}, line, func(r *proc.Running) {
 		if onStart != nil {
 			onStart(r.PID())
 		}

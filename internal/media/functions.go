@@ -44,7 +44,7 @@ func BurnSubtitles(opt BurnOptions) error {
 	args := []string{"-i", opt.Video, "-vf", "subtitles=" + subName}
 	args = append(args, vcodec...)
 	args = append(args, "-c:a", "copy", opt.Output)
-	return runFFmpegCommand(proc.Command{Path: ffmpeg, Args: args, Dir: subDir}, opt.Callbacks)
+	return runFFmpegCommand(proc.Command{Path: ffmpeg, Args: args, Dir: subDir, Tee: os.Stderr}, opt.Callbacks)
 }
 
 type ReplaceAudioOptions struct {
@@ -82,7 +82,7 @@ func ReplaceAudio(opt ReplaceAudioOptions) error {
 			"-sample_fmt", "s32",
 			"-y", tempPath,
 		}
-		if err := runFFmpegCommand(proc.Command{Path: ffmpeg, Args: cmd1}, opt.Callbacks); err != nil {
+		if err := runFFmpegCommand(proc.Command{Path: ffmpeg, Args: cmd1, Tee: os.Stderr}, opt.Callbacks); err != nil {
 			return err
 		}
 		audio = tempPath
@@ -98,7 +98,7 @@ func ReplaceAudio(opt ReplaceAudioOptions) error {
 		"-shortest",
 		opt.Output,
 	}
-	return runFFmpegCommand(proc.Command{Path: ffmpeg, Args: args}, opt.Callbacks)
+	return runFFmpegCommand(proc.Command{Path: ffmpeg, Args: args, Tee: os.Stderr}, opt.Callbacks)
 }
 
 // ExtractAudioOptions describes an audio extraction job.
@@ -118,7 +118,7 @@ func ExtractAudio(opt ExtractAudioOptions) error {
 		ffmpeg = FindBins().FFmpeg
 	}
 	args := []string{"-y", "-i", opt.Video, "-vn", "-acodec", "copy", opt.Output}
-	return runFFmpegCommand(proc.Command{Path: ffmpeg, Args: args}, opt.Callbacks)
+	return runFFmpegCommand(proc.Command{Path: ffmpeg, Args: args, Tee: os.Stderr}, opt.Callbacks)
 }
 
 // FrameOptions describes a thumbnail frame capture.

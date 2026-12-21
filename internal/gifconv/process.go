@@ -175,7 +175,9 @@ func runStreaming(ctx context.Context, argv []string, log func(string), onProces
 			}
 		}
 	}
-	r, serr := proc.Start(toCommand(argv), forward, onProcess)
+	cmd := toCommand(argv)
+	cmd.Tee = os.Stderr
+	r, serr := proc.Start(cmd, forward, onProcess)
 	if serr != nil {
 		return proc.Exit{Code: -1, Err: serr}, "", false, serr
 	}

@@ -3,6 +3,7 @@
 package proc
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"slices"
@@ -39,6 +40,55 @@ func TestStreamsLinesAndBlocksNoConsole(t *testing.T) {
 	defer mu.Unlock()
 	if strings.Join(got, ",") != "A,B,C" {
 		t.Fatalf("lines = %v", got)
+	}
+}
+
+func TestTeeMirrorsMergedOutput(t *testing.T) {
+	var buf bytes.Buffer
+	var mu sync.Mutex
+	var lines []string
+	gotTwo := make(chan struct{})
+	ex := Run(Command{
+		Path: "cmd",
+		Args: []string{"/c", "echo out& echo err 1>&2"},
+		Tee:  &buf,
+	}, func(line string) {
+		mu.Lock()
+		lines = append(lines, line)
+		count := len(lines)
+		mu.Unlock()
+		if count == 2 {
+			close(gotTwo)
+		}
+	})
+	if !ex.OK() {
+		t.Fatalf("exit = %+v", ex)
+	}
+	select {
+	case <-gotTwo:
+	case <-time.After(2 * time.Second):
+		t.Fatal("onLine did not receive both lines")
+	}
+	mu.Lock()
+	onLines := strings.Join(lines, "\n")
+	mu.Unlock()
+	if strings.Join(strings.Fields(onLines), ",") != "out,err" {
+		t.Fatalf("onLine lines = %q, want out and err", onLines)
+	}
+	got := strings.TrimSuffix(buf.String(), "\n")
+	if got != onLines {
+		t.Fatalf("Tee output = %q, want the same merged stdout+stderr lines %q", got, onLines)
+	}
+	if strings.Join(strings.Fields(got), ",") != "out,err" {
+		t.Fatalf("Tee output = %q, want out and err", got)
+	}
+}
+
+func TestTeeSplitsCarriageReturnProgress(t *testing.T) {
+	var buf bytes.Buffer
+	teeOutput(&buf, "frame=1\rframe=2\r\rframe=3")
+	if got := buf.String(); got != "frame=1\nframe=2\nframe=3\n" {
+		t.Fatalf("Tee progress output = %q", got)
 	}
 }
 

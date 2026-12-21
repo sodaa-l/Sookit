@@ -24,6 +24,12 @@ type Command struct {
 	// a folder) create its window normally. Background CLI launches leave it
 	// false and stay hidden with no console window.
 	ShowWindow bool
+	// Tee, when non-nil, receives the merged stdout/stderr lines in addition
+	// to the onLine callback. Carriage-return progress segments are written
+	// as separate lines so ffmpeg's live meter stays readable. Callers that
+	// want task output in the launching terminal set this to os.Stderr;
+	// probes and metadata captures leave it nil.
+	Tee io.Writer
 }
 
 // Exit is the result of a finished process.
@@ -49,8 +55,9 @@ type Running struct {
 }
 
 // Start launches c with no console window and streams merged stdout+stderr
-// to onLine. onLine runs on the reader goroutine and must not block on the
-// UI thread. onStart, when non-nil, is called once the process exists.
+// to onLine and any c.Tee mirror. onLine runs on the reader goroutine and
+// must not block on the UI thread. onStart, when non-nil, is called once the
+// process exists.
 func Start(c Command, onLine func(string), onStart func(*Running)) (*Running, error) {
 	if strings.TrimSpace(c.Path) == "" {
 		return nil, errors.New("proc: empty program path")
@@ -78,14 +85,14 @@ func Start(c Command, onLine func(string), onStart func(*Running)) (*Running, er
 	}
 	pw.Close()
 	r := &Running{cmd: cmd, pid: cmd.Process.Pid, reader: pr}
-	go r.readLoop(onLine)
+	go r.readLoop(c.Tee, onLine)
 	if onStart != nil {
 		onStart(r)
 	}
 	return r, nil
 }
 
-func (r *Running) readLoop(onLine func(string)) {
+func (r *Running) readLoop(tee io.Writer, onLine func(string)) {
 	rd := bufio.NewReaderSize(r.reader, 64*1024)
 	for {
 		line, err := rd.ReadString('\n')
@@ -97,6 +104,9 @@ func (r *Running) readLoop(onLine func(string)) {
 				r.tail = r.tail[len(r.tail)-400:]
 			}
 			r.mu.Unlock()
+			if tee != nil {
+				teeOutput(tee, line)
+			}
 			if onLine != nil {
 				onLine(line)
 			}
@@ -104,6 +114,23 @@ func (r *Running) readLoop(onLine func(string)) {
 		if err != nil {
 			return
 		}
+	}
+}
+
+var teeMu sync.Mutex
+
+// teeOutput writes one diagnostic line to the caller's console writer.
+// A failed write is non-fatal: console output is a diagnostic mirror and
+// must never break a running task. The lock keeps lines from concurrent
+// tasks from interleaving.
+func teeOutput(w io.Writer, line string) {
+	teeMu.Lock()
+	defer teeMu.Unlock()
+	for _, part := range strings.Split(line, "\r") {
+		if strings.TrimSpace(part) == "" {
+			continue
+		}
+		_, _ = fmt.Fprintln(w, part)
 	}
 }
 
