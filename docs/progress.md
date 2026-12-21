@@ -303,3 +303,12 @@
 - 用 `ui.Tester.Image()` 目检悬停选中薄荷绿（深绿底白字）与悬停未选中道奇蓝（淡蓝底+蓝边+深字）两张整页截图；临时 `zz_accent_*_tmp_test.go` 与 `.tmp/settings-accent-hover-*.png` 已删除。
 - 文档：新增 `docs/decisions/127-accent-button-hover-states.md`，同步 DEVELOPMENT 索引与 DELIVERY 顶部增量。未改版本号。
 - 验证：`CGO_ENABLED=0 go test -count=1 ./internal/ui/pages/settingspage/...` 通过；`CGO_ENABLED=0 go build ./...` 通过；`gofmt` 与 `git diff --check` 无差异。未跑全量 `go test ./...`（仅设置页单个样式函数改动，按 AGENTS 约定跑受影响包）；未 push/发布。
+
+## 2026-12-21 主题色切换按钮选中态与悬停态对调（决策 128，修订 127）
+
+- 用户要求“把悬停态和选中态的样式调换一下吧”；确认选择“悬停预览 ↔ 选中样式对调”：选中项改为原悬停预览（淡色底+同色描边+深色字），未选中项的悬停改为原选中样式（选项自身纯色底+白字）。
+- `internal/ui/pages/settingspage/page.go` 的 `accentButton`：抽共享 `hover := s.Hover(Background(option), TextColor(Palette.AccentText), BorderColor(option))` 与 `pressed := s.Pressed(Background(option.Mix(#000000, 0.12)), TextColor(Palette.AccentText), BorderColor(pressedColor))`；选中分支常态 = `Background(option.Alpha(0.12)), TextColor(Palette.Text), BorderWidth(1), BorderColor(option.Alpha(0.65))` + hover/pressed；未选中常态保持 `SurfaceHover` + `Palette.Text` + `Palette.Border` + 同一 hover/pressed。悬停/按下优先于选中，移开回选中淡色；悬停使用候选色自身而非当前 accent。几何、Key、选择/保存/回滚逻辑不变。
+- 浅色实测：选中薄荷绿常态 `#E7F3F1` (231,243,241) → 悬停 `#3A9B8A` → 按下 `#338879` → 移开回 `#E7F3F1`；未选中道奇蓝常态 `#EFF6F4` → 悬停 `#0098ff` → 按下 `#0086E0`；点击选中蓝后指针仍悬停保持纯蓝，移开后为 `#E0F2FF`；蓝色选中时悬停薄荷绿仍为纯薄荷绿。深色：选中蓝常态 `#152C3C` (21,44,60)，悬停纯蓝；悬停未选中薄荷绿为纯薄荷绿。
+- `internal/ui/pages/settingspage/theme_accent_hover_test.go` 回归测试改名为 `TestAccentButtonSelectedHoverSwap` 并重写断言，覆盖明暗主题下上述状态、文字对比度（淡底深字 ≥7、纯色白字 ≥3）及点击后从悬停回落到选中淡色。目检浅色选中、浅色悬停、深色悬停三张整页截图；临时探针 `zz_accent_swap_probe_tmp_test.go` 与 `.tmp/swap-*.png` 已删除。
+- 文档：新增 `docs/decisions/128-accent-button-selected-hover-swap.md`，127 标注后续修订，同步 DEVELOPMENT 索引、DELIVERY 顶部与 progress。未改版本号。
+- 验证：`CGO_ENABLED=0 go test -count=1 -run TestAccentButtonSelectedHoverSwap ./internal/ui/pages/settingspage/ -v` 通过；随后执行设置页全量测试与 `CGO_ENABLED=0 go build ./...`。未 push/发布。
