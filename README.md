@@ -2,6 +2,8 @@
 
 一个 Windows 桌面音视频工具箱
 
+基于 Go 和 [MyGo](https://github.com/egoist/mygo) Native UI 构建
+
 自用，可能会有很多 bug
 
 > PyQt6 版本见 [`archive-pyqt6` 分支的 README](../../blob/archive-pyqt6/README.md)。
