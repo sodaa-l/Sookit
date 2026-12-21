@@ -41,6 +41,9 @@ type BurnPage struct {
 	// dropFocus tracks which path input currently has focus so a file
 	// dropped elsewhere on the page fills the focused field (video default).
 	dropFocus string
+	// dropOver is the current native file-drag target: an input id or the
+	// page-wide fallback. It drives only the visual highlight.
+	dropOver *ui.Signal[string]
 }
 
 // NewBurn creates the subtitle burn-in page bound to a's queue.
@@ -56,6 +59,7 @@ func NewBurn(a *app.App) *BurnPage {
 		status:      ui.NewSignal("就绪"),
 		errMsg:      ui.NewSignal(""),
 		depsMissing: ui.NewSignal(false),
+		dropOver:    ui.NewSignal(""),
 	}
 }
 
@@ -65,7 +69,8 @@ func (p *BurnPage) View() {
 	c := ui.Current()
 	startFFmpegCheck(c, p.depsMissing)
 	ui.ScrollView().Style(kit.PageStyle).Key("burn-page").
-		OnFileDrop(func(files []string) { p.handleDropFiles("", files) }).Children(func() {
+		OnFileDrop(func(files []string) { p.handleDropFiles("", files) }).
+		OnFileDragOver(func(over bool) { recordDropOver(p.dropOver, dropTargetPage, over) }).Children(func() {
 		pageContent(func() {
 			headerView("subtitle", "字幕烧录", "将 ASS/SRT 字幕永久烧录到视频画面中", "FFmpeg", "burn-badge")
 			ui.Show(p.depsMissing, func() {
@@ -79,8 +84,11 @@ func (p *BurnPage) View() {
 							Placeholder("选择或输入视频文件路径（mp4 / mkv / avi / mov）").
 							Label("视频文件路径").
 							Key("burn-video").
-							Style(s.Grow(1), s.MinWidth(0)).
+							Style(s.Grow(1), s.MinWidth(0), dropTargetHighlight(func() bool {
+								return dropHighlighted(p.dropOver, dropTargetVideo, p.pageDropTarget())
+							})).
 							OnFocus(func(in bool) { p.setDropFocus("video", in) }).
+							OnFileDragOver(func(over bool) { recordDropOver(p.dropOver, dropTargetVideo, over) }).
 							OnFileDrop(func(files []string) { p.handleDropFiles("video", files) })
 						browseButton(c, "burn-browse-video", "浏览视频", "浏览…", false, videoFilters(), p.Pick, p.video)
 					})
@@ -91,8 +99,11 @@ func (p *BurnPage) View() {
 							Placeholder("选择或输入字幕文件路径（ass / srt）").
 							Label("字幕文件路径").
 							Key("burn-subtitle").
-							Style(s.Grow(1), s.MinWidth(0)).
+							Style(s.Grow(1), s.MinWidth(0), dropTargetHighlight(func() bool {
+								return dropHighlighted(p.dropOver, dropTargetSubtitle, p.pageDropTarget())
+							})).
 							OnFocus(func(in bool) { p.setDropFocus("subtitle", in) }).
+							OnFileDragOver(func(over bool) { recordDropOver(p.dropOver, dropTargetSubtitle, over) }).
 							OnFileDrop(func(files []string) { p.handleDropFiles("subtitle", files) })
 						browseButton(c, "burn-browse-subtitle", "浏览字幕", "浏览…", false, subtitleFilters(), p.Pick, p.subtitle)
 					})
@@ -294,6 +305,15 @@ func (p *BurnPage) setDropFocus(target string, focused bool) {
 	}
 }
 
+// pageDropTarget returns the path input a page-wide file drop fills: the
+// focused subtitle input, otherwise the primary video input.
+func (p *BurnPage) pageDropTarget() string {
+	if p.dropFocus == dropTargetSubtitle {
+		return dropTargetSubtitle
+	}
+	return dropTargetVideo
+}
+
 // handleDropFiles fills the dropped local file into the explicit target, the
 // focused input when target is empty, or the video field by default. Only the
 // first path is used, matching the legacy single-file drop handler.
@@ -304,14 +324,10 @@ func (p *BurnPage) handleDropFiles(target string, files []string) {
 		return
 	}
 	if target == "" {
-		if p.dropFocus == "subtitle" {
-			target = "subtitle"
-		} else {
-			target = "video"
-		}
+		target = p.pageDropTarget()
 	}
 	p.errMsg.Set("")
-	if target == "subtitle" {
+	if target == dropTargetSubtitle {
 		p.subtitle.Set(path)
 	} else {
 		p.video.Set(path)

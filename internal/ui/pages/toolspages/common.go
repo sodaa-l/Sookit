@@ -37,6 +37,15 @@ const (
 	extractSuffix = ".m4a"
 )
 
+// Drop target identifiers shared by the reactive drag-over hint. dropTargetPage
+// is the page-wide fallback listener, not a path input of its own.
+const (
+	dropTargetVideo    = "video"
+	dropTargetSubtitle = "subtitle"
+	dropTargetAudio    = "audio"
+	dropTargetPage     = "page"
+)
+
 const missingFFmpegMsg = "依赖缺失：FFmpeg 未安装，此功能不可用。请将 FFmpeg 放入 tools/ffmpeg/ 目录，或安装并添加到 PATH。"
 
 // splitLegacyExt mirrors Python's os.path.splitext for the last path
@@ -319,4 +328,46 @@ func infoNote(text string) ui.Element {
 		ui.Text(text).Style(kit.SmallStyle, s.BreakAll(true), s.Grow(1), s.MinWidth(0))
 	})
 	return row
+}
+
+// dropTargetHighlight returns the reactive style for a path input that can
+// take dropped files. over reports whether this input is the drag destination.
+// The input keeps its normal 1 DIP border width; an outer accent ring and light
+// accent wash make the target distinct without moving the layout. Use the real
+// theme accent rather than s.Palette.Accent: MyGo fades the latter to
+// InactiveAccent while Explorer holds focus during an external file drag.
+func dropTargetHighlight(over func() bool) s.Attr {
+	return s.Dynamic(func() s.Attr {
+		if !over() {
+			return s.Of()
+		}
+		accent := kit.ActiveAccent()
+		return s.Of(
+			s.BorderColor(accent),
+			s.Background(accent.Alpha(0.08)),
+			s.Shadow(s.BoxShadow{Spread: 2, Color: accent}),
+		)
+	})
+}
+
+// recordDropOver stores which drop target currently shows the drag hint.
+// Clearing only the target that received the leave event prevents an old
+// input's exit from erasing the newly entered target during a handoff.
+func recordDropOver(sig *ui.Signal[string], target string, over bool) {
+	if over {
+		sig.Set(target)
+	} else if sig.Peek() == target {
+		sig.Set("")
+	}
+}
+
+// dropHighlighted reports whether target is the input a file drop would fill
+// now: the exact input under the pointer, or for page-wide drops the fallback
+// input selected by the page.
+func dropHighlighted(sig *ui.Signal[string], target, pageFallback string) bool {
+	over := sig.Get()
+	if over == target {
+		return true
+	}
+	return over == dropTargetPage && pageFallback == target
 }

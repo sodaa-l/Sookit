@@ -220,3 +220,27 @@
 - D-10/D-11（117）：监控/嗅探/动图/浏览器封面通知点击 ShowPage 对应页，队列通知切进行中/已完成标签，完成点击同时打开存在输出目录；status.dark 每次读取当前解析主题并可无重启切换；新增 route/desktop_d10_d11 测试。
 - D-12/B（118）：保留 PNG/JPEG/GIF 封面格式边界（监控 WEBP 占位回归），B-01～B-07 保留记录；文档更新 README/DEVELOPMENT 索引/DELIVERY/MANUAL_FOLLOWUPS/CHANGELOG/清单。
 - 验证：全量测试首轮除既有 `internal/proc` 取消用例在负载下偶发 6.9s 超时（单独 -count=2 通过）外全部通过；最终 gofmt/vet/mygo vet/build/重跑门禁见交付记录。未升版、未 push、未发布；真实 Program Files UAC 组件更新/Explorer 拖放/通知中心待人工验证。
+
+## 2026-12-21 工具页拖放目标主题色高亮（决策 119）
+
+- 用户反馈工具页拖入本地文件时难确认目标框；方案对齐并确认后实现：`internal/ui/pages/toolspages/{common,burn,replace,extract}.go` 用 MyGo `OnFileDragOver` 驱动单一悬停来源信号，只给实际接收输入框加主题色边框/外环/淡底纹；输入间切换交接、页面兜底、离开放下清除均与既有写入规则一致且几何不变。
+- 实测追加：用户指出 Sookit 未聚焦（Explorer 拖入）时高亮不能变灰。新增 `kit.ActiveAccent()` 返回当前真实主题强调色（绑定内读 `themeRevision`，不读失焦 `Palette.Accent`），三页高亮改为使用它；亮/暗 × 薄荷绿/道奇蓝在 `SetWindowActive(false/true)` 下均保持真实主题色。
+- 新增 `drop_highlight_test.go`：三页真实输入/页面兜底目标追踪、切换、离开与放下清除、路径写入、几何稳定；主题色矩阵 + 窗口失焦像素外环断言；过期 leave 防护单测。
+- 验证：定向测试通过；修改最终版 `CGO_ENABLED=0 go test -p 1 -count=1 ./...` 全包通过，`CGO_ENABLED=0 go test ./...` 通过；`go vet ./...`、`go tool mygo vet ./...`、`CGO_ENABLED=0 go build ./...`、`gofmt`、`git diff --check` 通过。默认并行早期在未改动的 `download/proc/queue/monitorpage` 偶发进程/3 秒计时超时，各包隔离多轮复跑通过（`proc ×3`、`monitorpage ×5`、`download ×3`、`queue ×3`），最终串行全量通过。未升版、未 push、未发布；真实 Explorer OLE 拖放仍待人工冒烟。
+
+## 2026-12-21 标题栏玻璃模糊限定到窗口控制按钮（决策 120）
+
+- 用户询问 title bar 的玻璃模糊能否只覆盖最小化/最大化/关闭三个键的范围；核对 MyGo beta.14 后确认应用层 `glass.Blur` 可限定到按钮矩形、`VibrancyUnderPage` 整窗材质不可裁剪，提出拆分方案并获确认后实施。
+- `internal/ui/shell/shell.go`：`page-top-edge` 保留全宽拖动/回退但移除 `MaterialFunc`；新增同级 `window-controls-glass`（Label「窗口按钮玻璃」、`IgnoreInput(true)`、右上角绝对定位、宽 `TitleBar.Right`、高 `kit.WindowTopInset()`、背景透明），仅 Vibrancy 且 `Right>0` 时返回无着色 `glass.Blur{Radius:6}`；三键矩形为 138×46 DIP，少按钮时收窄、全屏宽高归零。
+- 新增 `TestTitleBarBlurCoversOnlyWindowControls`：条纹页 + `Tester.Image` 像素断言（未模糊区对比度 255、按钮区 ≤8）、玻璃矩形 (862,0,138,46)、`IgnoreInput` 穿透拖动、`Right=46` 时宽 46 贴右、全屏零尺寸、无 Vibrancy 时整条顶部仍为不透明 #F3F3F3 回退。
+- 新增 `docs/decisions/120-titlebar-blur-over-window-controls-only.md`，决策 97/98 标注修订关系；同步 DEVELOPMENT 正文与索引、DELIVERY。未升版、未 push、未发布。
+- 验证：定向 shell 测试通过；gofmt 无差异、`git diff --check` 通过；`CGO_ENABLED=0 go test -count=1 ./...` 全包通过；`CGO_ENABLED=0 go build ./...`、`go vet ./...`、`go tool mygo vet ./...` 全部通过。无头 Tester 不绘制 MyGo 原生按钮，真实桌面视觉冒烟未做。
+
+## 2026-12-21 移除侧栏底部导航上方分隔线（决策 121）
+
+- 用户反馈底部“任务队列/设置”视觉上比顶部导航更松；核对截图与代码确认上下按钮参数、胶囊高度和间距一致（决策 100：项高 34 DIP、Sidebar 内边距 10、项间距 2），接着用户明确要求“把 Divider 分隔线隐藏掉就行了”。
+- `internal/ui/shell/shell.go` 的 `sidebar()` 删除 `hasPinned()` 分支里的 `ui.Divider()`；外层固定列、`nav-footer` 的贴底样式及所有导航项参数/状态完全不变，没有新增替代线或背景。
+- 新增 `TestSidebarHasNoFooterDivider`：通过 `Tester.AccessAll()` 断言无障碍树中不再有 `ui.RoleSeparator`；既有 `TestHostPinnedNavigationBadgeAndLayout` 等定向 shell 测试继续通过。
+- 新增 `docs/decisions/121-hide-sidebar-footer-divider.md`，同步决策 98 修订备注、DEVELOPMENT 索引与 DELIVERY。未升版、未提交或发布。
+- 验证范围：定向 shell 测试、gofmt 与 `git diff --check` 通过。全量测试启动后在既有 `internal/browser` 的 `TestBuiltNativeHostBinaryCapabilities` 遇到 Windows `0xc0000142` 构建错误，随后用户明确“全量测试不用跑了”，因此按指示停止，不重跑；全量 build/vet 本次未继续执行，不宣称全量门禁通过。
+- 补充（用户要求提交、AGENTS.md 更新提交门禁后）：以 `CGO_ENABLED=0 go test -p 1 -count=1 ./...` 重跑全量测试，全部包通过；`CGO_ENABLED=0 go build ./...` 与 `git diff --check` 通过；此前 `0xc0000142` 未复现。

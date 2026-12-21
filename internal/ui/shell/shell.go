@@ -1,8 +1,9 @@
 // Package shell is Sookit's native main-window shell: a fixed 200 DIP,
 // full-height branded navigation sidebar and a state-preserving page host.
 // Its chrome follows mygo-music's hidden-title-bar composition: the native
-// buttons stay above the view, the sidebar and a floating glass strip are
-// the drag handles, and page content scrolls under the strip.
+// buttons stay above the view, the sidebar and a floating transparent strip
+// are the drag handles, page content scrolls under the strip, and a glass
+// blur covers only the native buttons' top-right rectangle.
 package shell
 
 import (
@@ -340,7 +341,6 @@ func (h *Host) sidebar() {
 		}
 		if h.hasPinned() {
 			ui.Column().Style(s.NoShrink(true), s.Grow(0)).Children(func() {
-				ui.Divider()
 				ui.Sidebar(h.Current, func() {
 					for _, id := range []string{"queue", "settings"} {
 						if p, ok := h.findPage(id); ok {
@@ -416,7 +416,9 @@ func (h *Host) sidebarItem(p Page) {
 }
 
 func (h *Host) mainPane() {
-	vib := ui.Current().Vibrancy()
+	c := ui.Current()
+	vib := c.Vibrancy()
+	bar := c.TitleBar()
 	ui.Box().Style(
 		s.Grow(1), s.MinWidth(0), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0),
 		s.Dynamic(func() s.Attr {
@@ -465,11 +467,10 @@ func (h *Host) mainPane() {
 		})
 		// A floating, draggable strip over the page's first row: MyGo keeps
 		// the native minimize/maximize/close controls above it. It shares
-		// the main pane's Vibrancy/fallback background. In Vibrancy mode a
-		// tintless blur keeps content passing underneath readable without
-		// painting a coloured bar; without Vibrancy nil paints the opaque
-		// #F3F3F3 fallback. With no controls (full screen or a headless
-		// Tester) its height is zero and it takes no input.
+		// the main pane's Vibrancy/fallback background; without Vibrancy it
+		// still paints the opaque #F3F3F3 fallback across the strip. With no
+		// controls (full screen or a headless Tester) its height is zero and
+		// it takes no input.
 		ui.Box().Key("page-top-edge").Label("窗口顶部拖动区").DragWindow().Style(
 			s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0),
 			s.Height(func() float32 { return kit.WindowTopInset() }),
@@ -479,8 +480,20 @@ func (h *Host) mainPane() {
 				}
 				return s.Background(mainBackdropFallback)
 			}),
+		)
+		// Limit the blur to the native caption buttons' rectangle instead of
+		// painting a full-width frosted band. TitleBar.Right is the room the
+		// right-side controls take in DIPs (46 per button; 0 when hidden or in
+		// full screen); IgnoreInput passes presses through to the drag strip.
+		// The material stays off without Vibrancy, where the opaque fallback
+		// strip above already covers the page.
+		ui.Box().Key("window-controls-glass").Label("窗口按钮玻璃").IgnoreInput(true).Style(
+			s.Position(s.Absolute), s.Top(0), s.Right(0),
+			s.Width(func() float32 { return bar.Get().Right }),
+			s.Height(func() float32 { return kit.WindowTopInset() }),
+			s.Background(s.Transparent),
 		).MaterialFunc(func() ui.Material {
-			if vib.Get() {
+			if vib.Get() && bar.Get().Right > 0 {
 				return glass.Blur{Radius: 6}
 			}
 			return nil

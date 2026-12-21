@@ -39,6 +39,9 @@ type ReplacePage struct {
 	depsMissing *ui.Signal[bool]
 	runSeq      uint64
 	dropFocus   string
+	// dropOver is the current native file-drag target: an input id or the
+	// page-wide fallback. It drives only the visual highlight.
+	dropOver *ui.Signal[string]
 }
 
 // NewReplace creates the audio replacement page bound to a's queue.
@@ -54,6 +57,7 @@ func NewReplace(a *app.App) *ReplacePage {
 		status:      ui.NewSignal("就绪"),
 		errMsg:      ui.NewSignal(""),
 		depsMissing: ui.NewSignal(false),
+		dropOver:    ui.NewSignal(""),
 	}
 }
 
@@ -62,7 +66,8 @@ func (p *ReplacePage) View() {
 	c := ui.Current()
 	startFFmpegCheck(c, p.depsMissing)
 	ui.ScrollView().Style(kit.PageStyle).Key("replace-page").
-		OnFileDrop(func(files []string) { p.handleDropFiles("", files) }).Children(func() {
+		OnFileDrop(func(files []string) { p.handleDropFiles("", files) }).
+		OnFileDragOver(func(over bool) { recordDropOver(p.dropOver, dropTargetPage, over) }).Children(func() {
 		pageContent(func() {
 			headerView("replace", "音频覆盖", "用外部音频替换视频中的原始音轨", "FFmpeg", "replace-badge")
 			ui.Show(p.depsMissing, func() {
@@ -76,8 +81,11 @@ func (p *ReplacePage) View() {
 							Placeholder("选择或输入视频文件路径（mp4 / mkv / avi / mov）").
 							Label("视频文件路径").
 							Key("replace-video").
-							Style(s.Grow(1), s.MinWidth(0)).
+							Style(s.Grow(1), s.MinWidth(0), dropTargetHighlight(func() bool {
+								return dropHighlighted(p.dropOver, dropTargetVideo, p.pageDropTarget())
+							})).
 							OnFocus(func(in bool) { p.setDropFocus("video", in) }).
+							OnFileDragOver(func(over bool) { recordDropOver(p.dropOver, dropTargetVideo, over) }).
 							OnFileDrop(func(files []string) { p.handleDropFiles("video", files) })
 						browseButton(c, "replace-browse-video", "浏览视频", "浏览…", false, videoFilters(), p.Pick, p.video)
 					})
@@ -88,8 +96,11 @@ func (p *ReplacePage) View() {
 							Placeholder("选择或输入音频文件路径（mp3 / wav / flac / aac）").
 							Label("音频文件路径").
 							Key("replace-audio").
-							Style(s.Grow(1), s.MinWidth(0)).
+							Style(s.Grow(1), s.MinWidth(0), dropTargetHighlight(func() bool {
+								return dropHighlighted(p.dropOver, dropTargetAudio, p.pageDropTarget())
+							})).
 							OnFocus(func(in bool) { p.setDropFocus("audio", in) }).
+							OnFileDragOver(func(over bool) { recordDropOver(p.dropOver, dropTargetAudio, over) }).
 							OnFileDrop(func(files []string) { p.handleDropFiles("audio", files) })
 						browseButton(c, "replace-browse-audio", "浏览音频", "浏览…", false, audioFilters(), p.Pick, p.audio)
 					})
@@ -291,6 +302,15 @@ func (p *ReplacePage) setDropFocus(target string, focused bool) {
 	}
 }
 
+// pageDropTarget returns the path input a page-wide file drop fills: the
+// focused audio input, otherwise the primary video input.
+func (p *ReplacePage) pageDropTarget() string {
+	if p.dropFocus == dropTargetAudio {
+		return dropTargetAudio
+	}
+	return dropTargetVideo
+}
+
 // handleDropFiles fills the dropped local file into the explicit target, the
 // focused input when target is empty, or the video field by default.
 func (p *ReplacePage) handleDropFiles(target string, files []string) {
@@ -300,14 +320,10 @@ func (p *ReplacePage) handleDropFiles(target string, files []string) {
 		return
 	}
 	if target == "" {
-		if p.dropFocus == "audio" {
-			target = "audio"
-		} else {
-			target = "video"
-		}
+		target = p.pageDropTarget()
 	}
 	p.errMsg.Set("")
-	if target == "audio" {
+	if target == dropTargetAudio {
 		p.audio.Set(path)
 	} else {
 		p.video.Set(path)

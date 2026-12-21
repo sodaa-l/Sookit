@@ -36,6 +36,9 @@ type ExtractPage struct {
 	errMsg      *ui.Signal[string]
 	depsMissing *ui.Signal[bool]
 	runSeq      uint64
+	// dropOver is the page-wide native file-drag target; only the video input
+	// takes dropped files on this page, so any active drag highlights it.
+	dropOver *ui.Signal[string]
 }
 
 // NewExtract creates the audio extraction page bound to a's queue.
@@ -49,6 +52,7 @@ func NewExtract(a *app.App) *ExtractPage {
 		status:      ui.NewSignal("就绪"),
 		errMsg:      ui.NewSignal(""),
 		depsMissing: ui.NewSignal(false),
+		dropOver:    ui.NewSignal(""),
 	}
 }
 
@@ -57,7 +61,8 @@ func (p *ExtractPage) View() {
 	c := ui.Current()
 	startFFmpegCheck(c, p.depsMissing)
 	ui.ScrollView().Style(kit.PageStyle).Key("extract-page").
-		OnFileDrop(func(files []string) { p.handleDropFiles(files) }).Children(func() {
+		OnFileDrop(func(files []string) { p.handleDropFiles(files) }).
+		OnFileDragOver(func(over bool) { recordDropOver(p.dropOver, dropTargetPage, over) }).Children(func() {
 		pageContent(func() {
 			headerView("extract", "音频提取", "从视频文件中提取原始音频流", "FFmpeg", "extract-badge")
 			ui.Show(p.depsMissing, func() {
@@ -71,7 +76,9 @@ func (p *ExtractPage) View() {
 							Placeholder("选择或输入视频文件路径（mp4 / mkv / avi / mov）").
 							Label("视频文件路径").
 							Key("extract-video").
-							Style(s.Grow(1), s.MinWidth(0))
+							Style(s.Grow(1), s.MinWidth(0), dropTargetHighlight(func() bool {
+								return dropHighlighted(p.dropOver, dropTargetVideo, dropTargetVideo)
+							}))
 						browseButton(c, "extract-browse-video", "浏览视频", "浏览…", false, videoFilters(), p.Pick, p.video)
 					})
 				})

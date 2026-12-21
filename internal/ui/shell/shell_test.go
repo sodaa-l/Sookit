@@ -2,10 +2,13 @@ package shell
 
 import (
 	"fmt"
+	"image"
+	"math"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"sookit/internal/ui/kit"
@@ -157,6 +160,99 @@ func TestSidebarWhiteMainVibrancyAndFallback(t *testing.T) {
 	requirePixel("dark fallback", "sidebar", 150, 420, 24, 30, 33, 255)
 	requirePixel("dark fallback", "main", 900, 600, 15, 19, 21, 255)
 	requirePixel("dark fallback", "top strip", 900, 20, 15, 19, 21, 255)
+	cleanShellTester(t, tt)
+}
+
+// stripedTopPage paints high-contrast vertical stripes over the whole main
+// pane, including the top band under the drag strip, so the rendered image
+// shows exactly where the glass blur is applied.
+func stripedTopPage() Page {
+	return Page{
+		ID: "stripes", Title: "Stripes", Icon: kit.Get("sniff"),
+		View: func() {
+			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
+				p.Fill(r, style.RGB(255, 255, 255), 0)
+				for x := float32(0); x < r.W; x += 4 {
+					p.Fill(ui.Rect{X: r.X + x, Y: r.Y, W: 2, H: r.H}, style.RGB(0, 0, 0), 0)
+				}
+			})
+		},
+	}
+}
+
+// rowContrast returns how far apart the darkest and lightest red channel
+// values are along row y from x0 to x1.
+func rowContrast(img *image.RGBA, y, x0, x1 int) int {
+	lo, hi := 255, 0
+	for x := x0; x < x1; x++ {
+		v := int(img.RGBAAt(x, y).R)
+		lo, hi = min(lo, v), max(hi, v)
+	}
+	return hi - lo
+}
+
+// TestTitleBarBlurCoversOnlyWindowControls locks the requested glass scope:
+// the blur sits over the top-right 138x46 DIP caption-button rectangle only.
+// Content scrolling under the rest of the top band stays sharp, and the
+// overlay takes no input so the full-width transparent drag strip still moves
+// the window. Fallback and full-screen geometry retain their old behaviour.
+func TestTitleBarBlurCoversOnlyWindowControls(t *testing.T) {
+	h := New([]Page{stripedTopPage()})
+	tt := ui.NewTester(h.View(), 1000, 700)
+	t.Cleanup(tt.Close)
+	tt.SetDark(false)
+	tt.SetTitleBar(ui.TitleBar{Height: 46, Right: 138})
+	tt.SetVibrancy(true)
+
+	glassRect, ok := tt.Find("窗口按钮玻璃")
+	if !ok {
+		t.Fatal("window-controls glass overlay not found")
+	}
+	if math.Abs(float64(glassRect.X-862)) > 0.01 || math.Abs(float64(glassRect.Y)) > 0.01 ||
+		math.Abs(float64(glassRect.W-138)) > 0.01 || math.Abs(float64(glassRect.H-46)) > 0.01 {
+		t.Fatalf("glass rect = %v, want top-right 138x46 DIP at (862,0)", glassRect)
+	}
+
+	img := tt.Image()
+	if got := rowContrast(img, 20, 300, 820); got != 255 {
+		t.Errorf("unblurred top strip stripes contrast = %d, want 255 (full width must not be frosted)", got)
+	}
+	if got := rowContrast(img, 20, 900, 980); got > 8 {
+		t.Errorf("controls glass stripes contrast = %d, want blurred (<= 8)", got)
+	}
+
+	// The overlay ignores input: its center still resolves to the drag strip
+	// and a press there moves the window as before.
+	if !tt.DragRegionAt(glassRect.Center()) {
+		t.Fatalf("controls glass center %v blocked the window drag region", glassRect.Center())
+	}
+	drags := tt.WindowDrags()
+	tt.ClickAt(glassRect.Center())
+	if tt.WindowDrags() <= drags {
+		t.Errorf("pressing over the controls glass did not move the window (drags=%d)", tt.WindowDrags())
+	}
+
+	// Without Vibrancy the opaque fallback strip still covers the whole top
+	// band; the glass layer adds no material there.
+	tt.SetVibrancy(false)
+	img = tt.Image()
+	for _, x := range []int{300, 900} {
+		if c := img.RGBAAt(x, 20); c.R != 243 || c.G != 243 || c.B != 243 || c.A != 255 {
+			t.Errorf("fallback top strip at (%d,20) = rgba(%d,%d,%d,%d), want opaque #F3F3F3", x, c.R, c.G, c.B, c.A)
+		}
+	}
+
+	// With fewer buttons the blur narrows to just their room; in full screen
+	// both dimensions collapse so no glass band remains.
+	tt.SetVibrancy(true)
+	tt.SetTitleBar(ui.TitleBar{Height: 46, Right: 46})
+	if g, ok := tt.Find("窗口按钮玻璃"); !ok || math.Abs(float64(g.X-954)) > 0.01 || math.Abs(float64(g.W-46)) > 0.01 {
+		t.Errorf("close-only glass = %v (ok=%v), want 46 DIP wide at x=954", g, ok)
+	}
+	tt.SetTitleBar(ui.TitleBar{})
+	if g, ok := tt.Find("窗口按钮玻璃"); !ok || g.W > 0.01 || g.H > 0.01 {
+		t.Errorf("full-screen controls glass = %v (ok=%v), want zero width and height", g, ok)
+	}
 	cleanShellTester(t, tt)
 }
 
@@ -384,6 +480,26 @@ func TestHostPinnedNavigationBadgeAndLayout(t *testing.T) {
 	}
 	if h.CurrentID() != "alpha" || !tt.HasText("Alpha 页面") {
 		t.Errorf("return to alpha failed: id=%q texts=%q", h.CurrentID(), tt.Texts())
+	}
+	cleanShellTester(t, tt)
+}
+
+// TestSidebarHasNoFooterDivider keeps the bottom navigation visually light:
+// the footer stays pinned with the same items and styles, but without the
+// separator line above it.
+func TestSidebarHasNoFooterDivider(t *testing.T) {
+	pages := []Page{
+		simplePage("alpha", "Alpha", "Alpha 页面", "sniff"),
+		simplePage("queue", "任务队列", "队列页面", "queue"),
+		simplePage("settings", "设置", "设置页面", "settings"),
+	}
+	h := New(pages)
+	tt := ui.NewTester(h.View(), 1000, 700)
+	t.Cleanup(tt.Close)
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleSeparator {
+			t.Errorf("sidebar still exposes separator %q at %v, want footer divider removed", info.Name, info.Bounds)
+		}
 	}
 	cleanShellTester(t, tt)
 }

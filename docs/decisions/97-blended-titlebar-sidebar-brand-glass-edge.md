@@ -1,6 +1,7 @@
 # 决策 97. 融合标题栏：全高侧栏品牌与悬浮玻璃拖动条（借鉴 mygo-music）
 
 > 决策索引：[DEVELOPMENT.md](../DEVELOPMENT.md#决策索引)
+> 修订：顶部玻璃拖动条的材质与模糊范围后由决策 98、120 调整；拖动/安全区几何仍沿用本决策。
 > 日期：2026-12-20　来源：用户要求“学 mygo-music 的做法吧，但我们的 logo 以及软件名不要丢”。参考只读调研 https://github.com/egoist/mygo-music commit e8b9ef8faf0a8e5deebc556013de92ddeb2b103b（其 app.go / ui_main.go 的 TitleBarHidden + TitleBar + DragWindow + ScrollEdge 组合）。
 
 ## 决策

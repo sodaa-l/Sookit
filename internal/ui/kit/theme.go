@@ -68,6 +68,17 @@ func ApplyAccent(hex string) error {
 	return nil
 }
 
+// ActiveAccent returns the selected theme accent without the inactive-window
+// fade MyGo applies to Palette.Accent. The result follows ApplyAccent when read
+// inside a binding (for example s.Dynamic), and stays colored while dragging
+// files into an unfocused window from Explorer.
+func ActiveAccent() s.Color {
+	themeRevision.Get()
+	accentMu.RLock()
+	defer accentMu.RUnlock()
+	return accentColor
+}
+
 func themed(base *ui.Theme) *ui.Theme {
 	accentMu.RLock()
 	a := accentColor
