@@ -244,3 +244,12 @@
 - 新增 `docs/decisions/121-hide-sidebar-footer-divider.md`，同步决策 98 修订备注、DEVELOPMENT 索引与 DELIVERY。未升版、未提交或发布。
 - 验证范围：定向 shell 测试、gofmt 与 `git diff --check` 通过。全量测试启动后在既有 `internal/browser` 的 `TestBuiltNativeHostBinaryCapabilities` 遇到 Windows `0xc0000142` 构建错误，随后用户明确“全量测试不用跑了”，因此按指示停止，不重跑；全量 build/vet 本次未继续执行，不宣称全量门禁通过。
 - 补充（用户要求提交、AGENTS.md 更新提交门禁后）：以 `CGO_ENABLED=0 go test -p 1 -count=1 ./...` 重跑全量测试，全部包通过；`CGO_ENABLED=0 go build ./...` 与 `git diff --check` 通过；此前 `0xc0000142` 未复现。
+
+## 2026-12-21 源码模式浏览器桥接产物自动准备（决策 122）
+
+- 用户反馈源码运行时设置页“本机组件需要处理”、诊断缺少 `build/browser-bridge/com.sookit.browser.json` 与 `source-launch.json`、HKCU 指向 Program Files 且没有“修复”按钮；排查确认新仓缺少旧仓 `register_browser_bridge.py` 等价的源码桥接生成入口。
+- 新增 `browser.PrepareSourceBridge`：源码布局用 Go 构建 `build/browser-bridge/sookit-native-host/sookit-native-host.exe`，写 `source-launch.json`（`[绝对 go.exe, run, ., --silent]`、cwd=源码根）和固定 origin 的 host 清单；只写 `build/browser-bridge`，不写注册表。
+- `Diagnose`/`Repair` 对扩展完整且仅生成产物缺失或损坏的源码布局给出可修复：修复先准备产物，再探测/按需重建宿主，最后写 HKCU；扩展损坏或打包布局仍不可自动生成、不探测不写注册表。
+- 新增 `cmd/browser-bridge`（`--build-only`）与 `scripts/register_browser_bridge.ps1`（`-BuildOnly`），并补充 `docs/decisions/122-source-bridge-auto-prepare.md`、DEVELOPMENT/差异清单/MANUAL_FOLLOWUPS。
+- 实测：`go run ./cmd/browser-bridge --build-only` 与脚本 `-BuildOnly` 生成产物成功；完整修复前 HKCU/HKLM 均指向 `D:\Program Files\Sookit\com.sookit.browser.json`，运行完整修复后 HKCU 改为 `D:\project\sookit-mygo\build\browser-bridge\com.sookit.browser.json`、HKLM 未变；真实 `Diagnose` 返回 `ok=true can_repair=false registered=true issues=[]`。
+- 验证：`CGO_ENABLED=0 go test ./... -count=1` 全包通过，`CGO_ENABLED=0 go build ./...`、`git diff --check` 通过。真实 Chrome 扩展冷启动（`go run . --silent`）未端到端验证；未升版、未 push、未发布。

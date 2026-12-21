@@ -347,6 +347,20 @@ func localComponentIssues(layout Layout) []string {
 	return issues
 }
 
+// sourceBridgeRepairable reports whether the local issues of a source layout
+// are limited to generated bridge artifacts (host manifest, source launch
+// config or native host binary). Extension problems or packaged layouts are
+// never repairable this way.
+func sourceBridgeRepairable(layout Layout) bool {
+	if layout.Frozen {
+		return false
+	}
+	if len(extensionManifestIssues(layout.ExtensionDir())) > 0 {
+		return false
+	}
+	return len(localComponentIssues(layout)) > 0
+}
+
 // ProbeHostCapabilities runs <host> --bridge-capabilities (read-only: no
 // origin, no IPC, no GUI) with a 3 second timeout and checks the returned
 // action list covers every host action.
@@ -403,6 +417,7 @@ func Diagnose(options DiagnoseOptions) Diagnosis {
 	expectedHost := layout.HostExecutablePath()
 
 	localIssues := localComponentIssues(layout)
+	preparable := len(localIssues) > 0 && !layout.Frozen && len(extensionManifestIssues(layout.ExtensionDir())) == 0
 	compatibility := make([]string, 0)
 	if len(localIssues) == 0 {
 		probe := options.ProbeHost
@@ -521,7 +536,7 @@ func Diagnose(options DiagnoseOptions) Diagnosis {
 
 	return Diagnosis{
 		OK:                len(issues) == 0,
-		CanRepair:         len(issues) > 0 && len(localIssues) == 0 && !(layout.Frozen && len(compatibility) > 0),
+		CanRepair:         len(issues) > 0 && (len(localIssues) == 0 || preparable) && !(layout.Frozen && len(compatibility) > 0),
 		Issues:            issues,
 		ExtensionDir:      extensionDir,
 		ExpectedManifest:  expectedManifest,

@@ -29,6 +29,7 @@
 1. 将 `dist/.../browser-extension` 以“加载已解压的扩展程序”载入 Chrome/Chromium（扩展 ID 必须保持 `inplhidhdgncdjkkmbfcocedkabbaghn`，清单与宿主 allowed_origins 已固定）；若要发布到 Chrome Web Store，需开发者账号、隐私政策与商店审核（未做）。
 2. 宿主/注册表注册：便携版首启在可写目录写 `com.sookit.browser.json`；在设置 → 浏览器扩展点击“安装引导/重新检查/修复”完成 HKCU 注册（仅当前用户，不写 HKLM）。本机曾检测到旧版安装器注册的 HKLM/HKCU 指向 Program Files，诊断页会列出冲突；请按实际情况移除旧注册、避免指向不存在/旧版 host.exe。**不要**在未确认旧版是否还需使用时盲删旧程序。
 3. 若便携目录只读（如放入 Program Files），应用无法写 manifest：将目录放到用户可写位置，或由管理员预置指向同目录 `sookit-native-host.exe` 的 `com.sookit.browser.json` 并完成 HKCU 注册。
+   - 源码开发：运行 `go run ./cmd/browser-bridge` 或 `scripts/register_browser_bridge.ps1` 生成 `build/browser-bridge/` 产物并写 HKCU；`--build-only`/`-BuildOnly` 只准备产物不写注册表。设置页“修复”在扩展完整且仅桥接产物缺失/损坏时也会自动执行准备（决策 122）。`source-launch.json` 使用绝对 `go.exe run . --silent`，冷启动依赖本机 Go 工具链与模块缓存。
 4. 浏览器直推 sniff/parse_gif/monitor 已于 2026-12-21 接入页面（决策 107），download_best 也补齐嗅探页设置与迟到 X 封面（决策 108）；仍需在真实 Chrome + 扩展端做一次直推链路人工验证（含忙碌、重复、缺 yt-dlp、总闸关闭场景）。
 5. Chrome 商店/签名版扩展与 `nativehost` 路径变更后，运行设置页诊断确认为“正常”。
 

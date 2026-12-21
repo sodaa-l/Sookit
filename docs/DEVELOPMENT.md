@@ -40,7 +40,7 @@ automation_e2e.go       仅 //go:build e2e：导入 MyGo plugins/automation 供�
 | `internal/download` | `RunYTDLP`/`DownloadVideo/RunArgs`（宽容媒体验收、严格字幕清单、诊断回放）、aria2c、进度解析、缩略图下载 |
 | `internal/gifconv` | 自动质量决策/自定义参数/宽度搜索/预算、`ConvertToGIF`、`FetchItems`、`DownloadAndConvert` |
 | `internal/queue` | `Manager` 并发（默认3）、workspace/registry/completed 持久化、暂停/恢复/取消、进度解析、事件订阅、旧数据形状兼容 |
-| `internal/browser` | 协议、URL 白名单、`Server/Client` 命名管道、Native Host、注册诊断/修复、源码态重建 |
+| `internal/browser` | 协议、URL 白名单、`Server/Client` 命名管道、Native Host、注册诊断/修复、源码态重建与桥接产物准备 |
 | `internal/update` | `IsNewer/IsSemver/IsDateVersion/AssetVersion/SetupAssetName`、发布检查、安装器下载+SHA-256、yt-dlp/Deno 更新 |
 | `internal/ui/kit` | 主题 token、原始图标、Card/Section/Alert/Field/Button 等 MyGo 原生控件封装 |
 | `internal/ui/shell` | `Host`/`Page`、待挂载投递队列 `pendingPost`、自绘标题栏、侧栏、页面保活与 Badge |
@@ -100,7 +100,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 - `close_action=0` 隐藏窗口；`=1` 直接退出，Running/Waiting/Paused 任务存在时先确认；FAILED 卡片不作为“进行中”计入。
 - `quitApp` 在 UI 线程只置 quitting、取消自动退出定时器并写日志，后台 goroutine 依次关闭浏览器桥、`Queue.CancelAll(true)`、`mygo.App.Quit()`；`OnQuit` 负责 `App.Close()`（队列/日志收尾）。不要重新在主线程同步执行杀进程树/删除 workspace。
 - `task_complete_action`：0 无动作；1 在队列无待处理任务后 2 秒退出（启动/新任务可取消）；2 确认对话框返回后重新检查设置与待处理任务，再以绝对路径 `shutdown.exe /s /t 20` 执行。
-- 浏览器桥：命名管道仅当前用户+SYSTEM；总闸 fail-closed；协议/URL 白名单/超时按旧契约（决策 80）。已接 `status/activate/download_best/download_cover/sniff/parse_gif/monitor`（决策 107/108）；`sniff/parse_gif/monitor` 经 `callOnUI` 在 UI goroutine 调用页面入口，成功后才 `host.Go(对应页)`（不 showMain）；`download_best` 预检 yt-dlp、读嗅探页保存目录+增强嗅探开关、X 无已知封面后台补写 cover_url。打包态首次启动由 exe 同目录宿主生成 `com.sookit.browser.json`（机器绝对路径不能进包）。
+- 浏览器桥：命名管道仅当前用户+SYSTEM；总闸 fail-closed；协议/URL 白名单/超时按旧契约（决策 80）。已接 `status/activate/download_best/download_cover/sniff/parse_gif/monitor`（决策 107/108）；`sniff/parse_gif/monitor` 经 `callOnUI` 在 UI goroutine 调用页面入口，成功后才 `host.Go(对应页)`（不 showMain）；`download_best` 预检 yt-dlp、读嗅探页保存目录+增强嗅探开关、X 无已知封面后台补写 cover_url。打包态首次启动由 exe 同目录宿主生成 `com.sookit.browser.json`（机器绝对路径不能进包）。源码布局由 `browser.PrepareSourceBridge` 生成 `build/browser-bridge/` 下的 host、`source-launch.json`（`go run . --silent`）与清单；扩展完整而生成产物缺失/损坏时设置页“修复”会自动准备后再注册 HKCU（决策 122），也可运行 `go run ./cmd/browser-bridge` 或 `scripts/register_browser_bridge.ps1`。
 
 ## 测试与质量门禁
 
@@ -195,6 +195,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1   
 | 119 | 工具页拖放目标框主题色高亮 | `OnFileDragOver` + 共用悬停来源信号，只高亮实际接收输入；输出目录/空白按页面兜底映射到焦点输入或视频，切换/离开/放下清除；固定 1 DIP 边框 + 2 DIP 强调色外环/淡底纹不变几何；`kit.ActiveAccent()` 保持失焦时真实主题色并跟随主题色切换 | [119-tool-drop-target-highlight.md](decisions/119-tool-drop-target-highlight.md) |
 | 120 | 标题栏玻璃模糊仅覆盖窗口控制按钮矩形 | `page-top-edge` 保留全宽透明拖动/回退，不再承载模糊；同级 `window-controls-glass`（`IgnoreInput(true)`、右上角绝对定位、宽 `TitleBar.Right`、高 `kit.WindowTopInset()`）仅在 Vibrancy 且 `Right>0` 时返回无着色 `glass.Blur{Radius:6}`，三键=138×46 DIP，全屏归零；修订决策 97/98 的模糊范围，整窗 Mica 不受影响 | [120-titlebar-blur-over-window-controls-only.md](decisions/120-titlebar-blur-over-window-controls-only.md) |
 | 121 | 移除侧栏底部导航上方分隔线 | `sidebar()` 的 `hasPinned()` 分支删除 `ui.Divider()`；底部 `nav-footer` 仍由外层 `Column` 固定贴底，全部导航项参数/状态/间距不变，不新增替代线或背景；无障碍树无 `RoleSeparator`；修订决策 97/98 保留的分隔线部分 | [121-hide-sidebar-footer-divider.md](decisions/121-hide-sidebar-footer-divider.md) |
+| 122 | 源码模式浏览器桥接产物自动准备（方案 B 源码直启动） | `browser.PrepareSourceBridge` 构建 native host、写 `source-launch.json`（`[go.exe 绝对路径, run, ., --silent]`、cwd=源码根）和固定 origin 清单；扩展完整且仅生成产物缺失/损坏的源码布局 `CanRepair=true`，`Repair` 先准备再探测/重建并只写 HKCU；扩展损坏或打包布局仍不可自动准备；新增 `cmd/browser-bridge` 与 `scripts/register_browser_bridge.ps1` | [122-source-bridge-auto-prepare.md](decisions/122-source-bridge-auto-prepare.md) |
 | 旧 01–73 | 旧版行为决策（迁移参考） | 详见适用性矩阵；行为参考不等于当前实现已逐项对齐，具体以代码/交付说明为准 | [README.md](decisions/README.md) |
 
 ## 迁移说明

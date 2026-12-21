@@ -33,6 +33,7 @@
 | D-10 | 系统通知 | 任务完成通知无“打开文件夹”动作；多数通知点击只唤出主窗或队列，不跳对应页面 | 行为差异/缩水 | P2 | ✅ 已改进（117；MyGo 无动作按钮已记录，完成点击合并切队列+打开目录） |
 | D-11 | 浏览器桥接 | status 回执的 dark 恒为 false，不反映实际深色主题 | 缩水 | P2 | ✅ 已实现（117） |
 | D-12 | 封面格式 | 新仓解码以 PNG/JPEG/GIF 为主，旧 Qt 可显示的 WEBP 等封面可能失败或显示占位 | 格式边界 | P2 | ✅ 已记录边界（118，保留 PNG/JPEG/GIF，显式占位/测试） |
+| D-13 | 浏览器桥接 | 源码模式缺少生成 host/清单/source-launch.json 的入口，全新检出诊断为组件不完整且不提供“修复” | 缺口 | P1 | ✅ 已修复（122，源码自动准备 + `go run` 启动配置） |
 | B-01 | 关闭确认 | 新仓 WAITING/PAUSED 也拦截关闭，旧仓仅 RUNNING | 行为差异 | P2 | ✅ 保留并记录（118） |
 | B-02 | 完成动作 | 新仓在整个队列清空后触发，新任务会取消挂起退出；旧仓每个任务结束即触发 | 行为差异 | P2 | ✅ 保留并记录（118） |
 | B-03 | 单实例 | 非静默重复启动新仓唤出已有主窗；旧仓弹“已在运行，请勿重复启动” | 行为差异 | P2 | ✅ 保留并记录（118） |
@@ -199,6 +200,17 @@
    - [x] 若保留边界，在 README/DELIVERY/设置/提示中一致说明；失败不崩溃、不阻塞队列和封面下载。（2026-12-21 决策 118）
    - [x] 回归测试覆盖未知格式魔数诊断、占位显示、迟到封面重试与缓存清理。（决策 118；新增监控卡片 WEBP 占位测试，保留其余既有回归）
 - **证据位置**：新仓 internal/ui/pages/sniffpage/{page,actions,cover_fallback.go}、queuepage/page.go（decodableCover/ensureThumb）、gifpage/actions.go；internal/ui/image.go；DELIVERY §7.12；旧仓规格 §1.1、§1.3；旧仓 cover_image.py / gif_page.py。
+
+### D-13 源码模式浏览器桥接产物缺失且无法修复（P1，缺口）— ✅ 已修复（2026-12-21，决策 122）
+
+- **旧仓**：源码开发手动运行 `scripts/register_browser_bridge.py`，由 PyInstaller 在 `build/browser-bridge/` 生成冻结 host、清单和 `source-launch.json`；启动命令为 `[sys.executable, "-m", "sookit", "--silent"]` 直接运行源码，并写 HKCU 注册项。
+- **新仓（修复前）**：只有打包态 `ensurePackagedBrowserManifest` 与已完整产物的注册修复/旧 host 重建；没有脚本或生产代码生成 `build/browser-bridge/` 产物。全新源码布局清单与启动配置缺失，被诊断为组件不完整，`CanRepair=false`，界面仅有“重新检查”；HKCU 若仍指向旧 Program Files 安装则同时报冲突。
+- **修复**：新增 `browser.PrepareSourceBridge`（构建 native host、写 `source-launch.json` 的 `go run . --silent` 配置与清单）、`cmd/browser-bridge` 和 `scripts/register_browser_bridge.ps1`；源码布局扩展完整且仅生成产物缺失/损坏时 `CanRepair=true`，`Repair` 自动准备后探测/按需重建再写 HKCU；扩展损坏或打包布局仍不可自动生成。
+- **验收标准**：
+   - [x] 源码布局缺产物时诊断可修复；点击“修复”自动生成并注册，复查正常后提示“修复成功”。（2026-12-21，决策 122）
+   - [x] 启动配置使用解析后的绝对 `go.exe` 与 `run . --silent`、cwd=源码根；构建失败、Go 缺失或未产出宿主时不写清单或启动配置，任何准备失败都不探测、不写注册表。（2026-12-21，决策 122 单测）
+   - [x] 扩展文件损坏与打包布局缺产物仍不提供自动修复，不探测、不写注册表。（2026-12-21，决策 122 单测）
+- **证据位置**：新仓 internal/browser/{repair,diagnostics}.go、source_bridge_test.go、cmd/browser-bridge/main.go、scripts/register_browser_bridge.ps1、docs/decisions/122-source-bridge-auto-prepare.md；旧仓 scripts/register_browser_bridge.py、docs/decisions/70-browser-bridge-repair.md、73-browser-host-rebuild.md。
 
 ## 3. 行为与交互差异（B 系列，需确认或保留记录）
 
