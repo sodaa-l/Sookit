@@ -4,3 +4,4 @@ mygo_windows_*.syso
 /.tmp/
 /dist/
 /packaging/*.exe
+/启动Sookit.bat
