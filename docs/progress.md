@@ -390,3 +390,8 @@
 - 新增 `internal/ui/kit/page_content.go`：`PageHorizontalPadding=24`、`PageMaxWidth=1000`、`PageContent(gap, fill, body)`；`kit.PageStyle`/`PagePadding` 改用常量。八页正文统一放入 `PageContent`：嗅探16/监控12/动图10/队列18/设置16 均居中最大1000，前四页 `fill=true` 撑满剩余高度，设置与工具三页 `fill=false` 供 ScrollView；动图 PaddingX20→24、队列28→24，监控/工具/设置保持24；工具本地 `pageContent` 删除并改用共享 `kit.PageContent(16,false,...)`。
 - 新增 `internal/ui/kit/page_content_test.go`（1440/1000/800 宽 X=220/W1000、X=24/W952、X=24/W752；fill 内容 Y48/H252）。根包八页测试增加 1131 宽 `页头图标` X=224 与 `Resize(1440,900)` 后 X=320 断言。更新 `queuepage.TestCompletedGridMatchesLegacyLook`：1440 宽受 1000 DIP 居中列约束保持三列（封面 X=234..1206 对称），881 三列/720 两列不变。
 - 首轮全 `./internal/ui/... .` 时监控 `TestAutoCoverCancelledWhenCardRemoved` 在并行包负载下 3s 等待超时一次，单包与定向测试通过；其余 UI/根包测试通过。最终 `CGO_ENABLED=0 go test -count=1 -p 1 ./...`、`CGO_ENABLED=0 go vet ./...`、`CGO_ENABLED=0 go tool mygo vet ./...`、`CGO_ENABLED=0 go build ./...`、`git diff --check` 全部通过。未升版、未 push、未发布。
+
+## 2026-12-22 下载设置拆分为三张卡片（决策 138）
+
+- 用户要求把“下载设置”单卡拆成默认下载、yt-dlp、aria2c 三张。`settingspage.viewDownload` 改为三张 `kit.Card`：`download-default-card`（默认下载位置选择 + 系统目录/自定义目录块）、`download-ytdlp-card`（yt-dlp 并发分片数）、`download-aria2c-card`（加速开关 + 分隔线 + 连接数 + 缺失 aria2c 提示）。小节标题与 16 DIP 卡间距沿用；全部 Key、控件交互、禁用/保存/回滚逻辑不变。
+- 验证：`CGO_ENABLED=0 go test -count=1 ./internal/ui/pages/settingspage` 与 `CGO_ENABLED=0 go build ./...` 通过。未升版、未 push、未发布。

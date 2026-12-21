@@ -857,11 +857,14 @@ func (p *Page) viewDownload(c *ui.Context) {
 					OnClick(func() { p.pickDefaultDownloadDir(c, false) })
 			})
 		})
-		rowDivider()
+	}).Key("download-default-card")
+	kit.Card("", func() {
 		p.settingRow("yt-dlp 并发分片数", "HLS/DASH 分片流的并发下载数（yt-dlp -N），默认 8。", func() {
 			ui.Select(p.fragments, []string{"1", "2", "4", "8", "16"}).
 				Label("并发分片数").Key("download-fragments")
 		})
+	}).Key("download-ytdlp-card")
+	kit.Card("", func() {
 		rowDivider()
 		p.settingRow("使用 aria2c 加速", aria2cDesc, func() {
 			ui.Switch(p.useAria2c, "").Label("aria2c 加速开关").Key("download-aria2c").
@@ -878,7 +881,7 @@ func (p *Page) viewDownload(c *ui.Context) {
 				s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4), s.BreakAll(true),
 			)
 		}
-	})
+	}).Key("download-aria2c-card")
 }
 
 func downloadLocationLabel(mode string) string {
