@@ -290,17 +290,20 @@ func (p *Page) emptyView() {
 }
 
 func (p *Page) cardsView() {
-	ui.Row().Style(
-		s.Width(s.Fill), s.Gap(12), s.GapY(12), s.Wrap(true), s.Align(s.Stretch),
-	).Children(func() {
+	// Same responsive thumbnail grid as queuepage.completedPane so the cover
+	// width matches the 已完成 page at any window width.
+	ui.Box().Style(
+		s.Width(s.Fill), s.Padding(8),
+		s.Columns(s.RepeatAutoFill(s.Fr(1).Min(250).Max(500))),
+		s.GapX(16), s.GapY(24), s.AlignContent(s.Start),
+	).Key("monitor-grid").Children(func() {
 		ui.For(p.cards, func(c *CardModel) string { return c.ID }, p.cardView)
 	})
 }
 
 func (p *Page) cardView(c *CardModel) {
 	ui.Column().Style(
-		s.Width(s.Percent(48.5)), s.MinWidth(320), s.MaxWidth(520), s.Grow(1),
-		s.Padding(12), s.Gap(10), s.Radius(12),
+		s.Width(s.Fill), s.Padding(8), s.Gap(8), s.Radius(10),
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 	).Key("monitor-card-" + c.ID).Children(func() {
 		p.cardCover(c)
@@ -417,7 +420,7 @@ func (p *Page) cardProgress(c *CardModel) {
 func (p *Page) cardError(c *CardModel) {
 	ui.Show(func() bool { return c.track().Error != "" }, func() {
 		ui.Row().Style(
-			s.Width(s.Fill), s.Gap(6), s.Padding(8, 10), s.Radius(8), s.Align(s.Start),
+			s.Width(s.Fill), s.Gap(4), s.Padding(6, 8), s.Radius(6), s.Align(s.Start),
 			s.Background(s.Palette.Danger.Alpha(0.10)),
 			s.BorderWidth(1), s.BorderColor(s.Palette.Danger.Alpha(0.30)),
 		).Key("monitor-error-" + c.ID).Children(func() {
@@ -435,17 +438,17 @@ func (p *Page) cardError(c *CardModel) {
 
 func (p *Page) cardActions(c *CardModel) {
 	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.Button("观看").Key("monitor-watch-"+c.ID).
+		ui.Button("观看").Key("monitor-watch-" + c.ID).
 			Tooltip("在浏览器中打开该链接").
-			Style(s.Grow(1), s.MinWidth(0)).
+			Style(monitorActionButtonStyle).
 			OnClick(func() { p.openURL(c.URL) })
 		ui.Show(func() bool {
 			st := c.track()
 			return st.Waiting && !st.Downloading
 		}, func() {
-			ui.PrimaryButton("立即开始").Key("monitor-start-"+c.ID).
+			ui.PrimaryButton("立即开始").Key("monitor-start-" + c.ID).
 				Tooltip("跳过等待，立即检测直播状态").
-				Style(s.Grow(1), s.MinWidth(0)).
+				Style(monitorActionButtonStyle).
 				OnClick(func() { p.startNow(c) })
 		})
 		ui.Button(func() string {
@@ -453,18 +456,25 @@ func (p *Page) cardActions(c *CardModel) {
 				return "取消"
 			}
 			return "删除"
-		}).Key("monitor-remove-"+c.ID).
+		}).Key("monitor-remove-" + c.ID).
 			Tooltip("停止监控并从列表移除；下载中会同时取消队列任务").
-			Style(s.Grow(1), s.MinWidth(0)).
+			Style(monitorActionButtonStyle).
 			OnClick(func() { p.removeCard(c.ID) })
 	})
 }
+
+// monitorActionButtonStyle keeps the three equal-width action buttons at the
+// same compact scale as the smaller monitor card (padding, height and label).
+var monitorActionButtonStyle = s.Of(
+	s.Grow(1), s.MinWidth(0), s.Height(30), s.Padding(4, 8), s.Radius(8),
+	s.FontSize(13), s.FontWeight(s.Medium),
+)
 
 // cardCover is the legacy MonitorCard top cover slot: a 16:9 rounded image,
 // with "封面加载中…" / "暂无封面" placeholder text while no bitmap exists.
 func (p *Page) cardCover(c *CardModel) {
 	ui.Box().Style(
-		s.Width(s.Fill), s.AspectRatio(16.0/9.0), s.Radius(10), s.Overflow(s.Clip),
+		s.Width(s.Fill), s.AspectRatio(16.0/9.0), s.MinHeight(140), s.Radius(8), s.Overflow(s.Clip),
 		s.Background(s.Palette.Background), s.Align(s.Center), s.Justify(s.Center),
 	).Key("monitor-cover-" + c.ID).Children(func() {
 		ui.Show(func() bool { return c.cover != nil && c.cover.Get() != nil }, func() {
@@ -488,7 +498,7 @@ func (p *Page) cardCover(c *CardModel) {
 // cardDetails is the legacy MonitorCard information block: two-line bold
 // title, channel line, live/waiting status text and the scheduled time line.
 func (p *Page) cardDetails(c *CardModel) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 		ui.Text(c.binding(func(st CardState) string {
 			if strings.TrimSpace(st.Title) == "" {
 				return c.URL
@@ -496,7 +506,7 @@ func (p *Page) cardDetails(c *CardModel) {
 			return st.Title
 		})).Key("monitor-title-"+c.ID).
 			Style(
-				s.Width(s.Fill), s.FontSize(16), s.FontWeight(s.Bold),
+				s.Width(s.Fill), s.FontSize(15), s.FontWeight(s.Bold),
 				s.LineHeight(1.3), s.BreakAll(true), s.MaxLines(2),
 			)
 		ui.Text(c.binding(func(st CardState) string {

@@ -253,3 +253,11 @@
 - 新增 `cmd/browser-bridge`（`--build-only`）与 `scripts/register_browser_bridge.ps1`（`-BuildOnly`），并补充 `docs/decisions/122-source-bridge-auto-prepare.md`、DEVELOPMENT/差异清单/MANUAL_FOLLOWUPS。
 - 实测：`go run ./cmd/browser-bridge --build-only` 与脚本 `-BuildOnly` 生成产物成功；完整修复前 HKCU/HKLM 均指向 `D:\Program Files\Sookit\com.sookit.browser.json`，运行完整修复后 HKCU 改为 `D:\project\sookit-mygo\build\browser-bridge\com.sookit.browser.json`、HKLM 未变；真实 `Diagnose` 返回 `ok=true can_repair=false registered=true issues=[]`。
 - 验证：`CGO_ENABLED=0 go test ./... -count=1` 全包通过，`CGO_ENABLED=0 go build ./...`、`git diff --check` 通过。真实 Chrome 扩展冷启动（`go run . --silent`）未端到端验证；未升版、未 push、未发布。
+
+## 2026-12-21 监控卡片改用已完成页缩略图网格并等比缩小（决策 123）
+
+- 用户反馈直播监控封面太大，要求封面大小对齐「已完成」页，卡片与按钮等比缩小。核对：监控卡片原为 48.5% 宽（Min320/Max520）的 Wrap 行，封面近 500 宽；已完成页为 250–500 DIP 自适应列网格，881 DIP 窗口下封面约 250×140。
+- `internal/ui/pages/monitorpage/page.go`：`cardsView` 改用 `ui.Box` + `Padding(8)` + `Columns(RepeatAutoFill(Fr(1).Min(250).Max(500)))` + `GapX(16)/GapY(24)`（Key `monitor-grid`）；`cardView` 改 `Width(Fill)`、内边距 12→8、间隔 10→8、圆角 12→10；`cardCover` 增 `MinHeight(140)`、圆角 10→8；`cardDetails` 间隔 6→4、标题 16→15；`cardError` 内边距/间隔/圆角收紧；三按钮共用 `monitorActionButtonStyle`（`Grow(1), MinWidth(0), Height(30), Padding(4,8), Radius(8), FontSize(13), FontWeight(Medium)`）。Key、按钮顺序/可见条件/点击行为、封面加载/重试/自动封面均未改。
+- 新增 `internal/ui/pages/monitorpage/card_layout_test.go` `TestMonitorCardGridMatchesCompletedThumbnailSize`：加载真实解码封面，在 881/1400/700 DIP 三宽度断言封面宽=卡片内容宽（约 244/236/292，处于已完成页同款 230–295 范围）、高按 16:9 且 ≥140、三按钮等分宽（容差 2 DIP 描边差）、高 30 DIP。临时 `ui.Tester.Image()` 无头预览（1100×860、881×640）已目检，脚本与图片已删除。
+- 文档：新增 `docs/decisions/123-monitor-card-grid-scale.md`，同步 DEVELOPMENT 索引、决策 113 修订备注、DELIVERY 顶部增量。未改版本号。
+- 验证：`CGO_ENABLED=0 go test -count=1 ./internal/ui/pages/monitorpage/...` 通过；`CGO_ENABLED=0 go build ./...` 通过；`gofmt` 无差异，`git diff --check` 通过。未跑全量 `go test ./...`（单文件 UI 局部改动，按 AGENTS 约定只跑受影响包测试）；未 push/发布。
