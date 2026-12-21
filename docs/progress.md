@@ -270,3 +270,11 @@
 - 用 `ui.Tester.Image()` 重新导出 1100×860、881×640 预览并目检：四周留白与详情行距明显改善，881 窄列下“立即开始”仍完整显示；临时 `tmp_visual2_test.go` 与 `.tmp/monitor-layout-v2-*.png` 已删除。
 - 文档：新增 `docs/decisions/124-monitor-card-breathing-room.md`，决策 123 加修订备注，同步 DEVELOPMENT 索引与 DELIVERY 顶部增量。未改版本号。
 - 验证：`CGO_ENABLED=0 go test -count=1 ./internal/ui/pages/monitorpage/...` 通过；`CGO_ENABLED=0 go build ./...` 通过；`gofmt` 无差异，`git diff --check` 通过。未跑全量 `go test ./...`（单文件 UI 局部改动，按 AGENTS 约定只跑受影响包测试）；未 push/发布。
+
+## 2026-12-21 监控按钮高度回退为 30 DIP（修订决策 124）
+
+- 用户要求“按钮高度改回 30 DIP”。`internal/ui/pages/monitorpage/page.go` 的 `monitorActionButtonStyle`：`Height(34)`→`Height(30)`、`Padding(6,8)`→`Padding(4,8)`；`Grow(1)/MinWidth(0)/Radius(8)/FontSize(13)/FontWeight(Medium)` 与操作行 `Gap(8)` 不变。
+- 卡片内边距 12、主间隔 12、详情行距 6、标题 16、错误块 (8,10)/6/8、自适应网格与封面 16:9/MinHeight140/圆角 8 全部保持决策 124/123 值，未受本次回退影响。
+- `internal/ui/pages/monitorpage/card_layout_test.go` 的按钮高度断言改回 30 DIP；其余封面宽度/比例与按钮等宽断言、`title.X ≥ 44.5` 贴边断言保留。
+- 同步更新 `docs/decisions/124-monitor-card-breathing-room.md`（最终值）、决策 123 修订备注、DEVELOPMENT 索引与 DELIVERY 顶部说明。
+- 验证：`CGO_ENABLED=0 go test -count=1 ./internal/ui/pages/monitorpage/...` 通过；`CGO_ENABLED=0 go build ./...` 通过；`gofmt` 无差异，`git diff --check` 通过。未升版、未 push/发布。

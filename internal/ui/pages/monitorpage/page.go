@@ -465,10 +465,10 @@ func (p *Page) cardActions(c *CardModel) {
 }
 
 // monitorActionButtonStyle keeps the three action buttons equal-width inside
-// the smaller card: a 34 DIP touch height with the full 13 DIP label and an
-// 8 DIP horizontal pad that still fits the narrowest grid column.
+// the smaller card: a 30 DIP height with the full 13 DIP label and an 8 DIP
+// horizontal pad that still fits the narrowest grid column.
 var monitorActionButtonStyle = s.Of(
-	s.Grow(1), s.MinWidth(0), s.Height(34), s.Padding(6, 8), s.Radius(8),
+	s.Grow(1), s.MinWidth(0), s.Height(30), s.Padding(4, 8), s.Radius(8),
 	s.FontSize(13), s.FontWeight(s.Medium),
 )
 
