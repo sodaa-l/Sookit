@@ -60,6 +60,33 @@ func TestBrowserExtensionSwitchAndRollback(t *testing.T) {
 	})
 }
 
+func TestBrowserSettingsCardsShareOneContinuousSurface(t *testing.T) {
+	_, p := buildTestPage(t, nil, nil)
+	tt := mountTest(t, p)
+	waitText(t, tt, "FFmpeg  —  7.1.1")
+	scrollIntoView(t, tt, "本机组件")
+	tt.Frame()
+	img := tt.Image()
+	for _, heading := range []string{"Chrome 扩展", "本机组件"} {
+		r, ok := tt.Find(heading)
+		if !ok {
+			t.Fatalf("heading %q not found", heading)
+		}
+		x, y := testW/2, int(r.Y)
+		if y < 28 || y-16 >= testH {
+			t.Fatalf("heading %q rect %+v is not in the sampled viewport", heading, r)
+		}
+		// In the old three-card layout this point sat in the page background
+		// gap above the next card. In the merged card it is the same surface
+		// as the interior padding immediately above the heading.
+		gap := img.RGBAAt(x, y-28)
+		inside := img.RGBAAt(x, y-16)
+		if gap != inside {
+			t.Errorf("%s has a separate-card gap above it: gap=%v interior=%v", heading, gap, inside)
+		}
+	}
+}
+
 func TestBrowserExtensionCorruptConfigFailsClosed(t *testing.T) {
 	cases := []struct {
 		name    string

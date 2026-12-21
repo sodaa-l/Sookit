@@ -122,35 +122,36 @@ func elideMiddle(path string, max int) string {
 
 func (p *Page) viewBrowser(c *ui.Context) {
 	sectionTitle("浏览器扩展")
-	p.viewBrowserToggle()
-	p.viewBrowserGuide(c)
-	p.viewBrowserDiagnose(c)
+	kit.Card("", func() {
+		p.viewBrowserToggle()
+		rowDivider()
+		p.viewBrowserGuide(c)
+		rowDivider()
+		p.viewBrowserDiagnose(c)
+	}).Key("browser-settings-card")
 }
 
 func (p *Page) viewBrowserToggle() {
-	kit.Card("", func() {
-		p.settingRow("允许浏览器扩展调用 Sookit", "扩展页面上的 Sookit 按钮通过本机桥接调用桌面端；关闭后所有浏览器请求都会被拒绝。", func() {
-			ui.Switch(p.browserEnabled, "").Label("浏览器扩展开关").Key("browser-enabled").
-				Disabled(func() bool { return p.browserLocked }).
-				Tooltip("此开关只控制 Sookit 是否接收请求；扩展自身启停由 Chrome 管理。")
-		})
+	p.settingRow("允许浏览器扩展调用 Sookit", "扩展页面上的 Sookit 按钮通过本机桥接调用桌面端；关闭后所有浏览器请求都会被拒绝。", func() {
+		ui.Switch(p.browserEnabled, "").Label("浏览器扩展开关").Key("browser-enabled").
+			Disabled(func() bool { return p.browserLocked }).
+			Tooltip("此开关只控制 Sookit 是否接收请求；扩展自身启停由 Chrome 管理。")
 	})
 }
 
 func (p *Page) viewBrowserGuide(c *ui.Context) {
-	kit.Card("Chrome 扩展", func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
-			ui.Text("扩展已随安装包提供，首次使用需在 Chrome 中手动加载").Style(
-				s.Grow(1), s.MinWidth(0), s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.BreakAll(true),
-			)
-			ui.Show(func() bool { return !p.guideOpen.Get() }, func() {
-				ui.PrimaryButton("安装引导").Key("browser-guide-toggle").OnClick(func() { p.guideOpen.Set(true) })
-			}, func() {
-				ui.Button("收起引导").Key("browser-guide-toggle").OnClick(func() { p.guideOpen.Set(false) })
-			})
+	ui.Text("Chrome 扩展").Style(kit.CardTitleStyle)
+	ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+		ui.Text("扩展已随安装包提供，首次使用需在 Chrome 中手动加载").Style(
+			s.Grow(1), s.MinWidth(0), s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.BreakAll(true),
+		)
+		ui.Show(func() bool { return !p.guideOpen.Get() }, func() {
+			ui.PrimaryButton("安装引导").Key("browser-guide-toggle").OnClick(func() { p.guideOpen.Set(true) })
+		}, func() {
+			ui.Button("收起引导").Key("browser-guide-toggle").OnClick(func() { p.guideOpen.Set(false) })
 		})
-		ui.Show(p.guideOpen.Get, func() { p.viewGuideBody(c) }, nil)
 	})
+	ui.Show(p.guideOpen.Get, func() { p.viewGuideBody(c) }, nil)
 }
 
 func (p *Page) viewGuideBody(c *ui.Context) {
@@ -237,59 +238,58 @@ func (p *Page) openFolder(path string) error {
 }
 
 func (p *Page) viewBrowserDiagnose(c *ui.Context) {
-	kit.Card("本机组件", func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
-			ui.Text(func() string { return diagStatusText(p.diagPhase.Get()) }).Style(
-				s.Grow(1), s.MinWidth(0), s.FontSize(14), s.FontWeight(s.Medium), s.BreakAll(true),
-				s.Dynamic(func() s.Attr {
-					switch p.diagPhase.Get() {
-					case diagOK:
-						return s.TextColor(s.Palette.Success)
-					case diagRepairable:
-						return s.TextColor(s.Palette.Warning)
-					case diagBroken:
-						return s.TextColor(s.Palette.Danger)
-					default:
-						return s.TextColor(s.Palette.TextMuted)
-					}
-				}),
-			).Key("browser-components-status")
-			ui.Button("重新检查").Key("browser-recheck").
-				Disabled(func() bool {
-					ph := p.diagPhase.Get()
-					return ph == diagChecking || ph == diagRepairing
-				}).OnClick(func() { p.onRecheck(c) })
-			ui.Show(func() bool {
+	ui.Text("本机组件").Style(kit.CardTitleStyle)
+	ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+		ui.Text(func() string { return diagStatusText(p.diagPhase.Get()) }).Style(
+			s.Grow(1), s.MinWidth(0), s.FontSize(14), s.FontWeight(s.Medium), s.BreakAll(true),
+			s.Dynamic(func() s.Attr {
+				switch p.diagPhase.Get() {
+				case diagOK:
+					return s.TextColor(s.Palette.Success)
+				case diagRepairable:
+					return s.TextColor(s.Palette.Warning)
+				case diagBroken:
+					return s.TextColor(s.Palette.Danger)
+				default:
+					return s.TextColor(s.Palette.TextMuted)
+				}
+			}),
+		).Key("browser-components-status")
+		ui.Button("重新检查").Key("browser-recheck").
+			Disabled(func() bool {
 				ph := p.diagPhase.Get()
-				return ph == diagRepairable || ph == diagRepairing
-			}, func() {
-				ui.PrimaryButton(func() string {
-					if p.diagPhase.Get() == diagRepairing {
-						return "修复中…"
-					}
-					return "修复"
-				}).Key("browser-repair").
-					Disabled(func() bool { return p.diagPhase.Get() == diagRepairing }).
-					OnClick(func() { p.onRepair(c) })
-			})
-		})
+				return ph == diagChecking || ph == diagRepairing
+			}).OnClick(func() { p.onRecheck(c) })
 		ui.Show(func() bool {
 			ph := p.diagPhase.Get()
-			return (ph == diagRepairable || ph == diagBroken) && len(p.diagIssues.Get()) > 0
+			return ph == diagRepairable || ph == diagRepairing
 		}, func() {
-			ui.Column().Style(
-				s.Width(s.Fill), s.Gap(4), s.Padding(10, 12), s.Radius(8),
-				s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-			).Children(func() {
-				ui.Show(func() bool { return p.diagPhase.Get() == diagBroken }, func() {
-					ui.Text("组件文件不完整或检查失败，请尝试重新安装 Sookit。").Style(
-						s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted), s.BreakAll(true),
-					)
-				})
-				ui.Text(func() string { return "• " + strings.Join(p.diagIssues.Get(), "\n• ") }).Style(
-					s.FontSize(13), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted), s.BreakAll(true),
-				).Selectable().Key("browser-diagnose-details")
+			ui.PrimaryButton(func() string {
+				if p.diagPhase.Get() == diagRepairing {
+					return "修复中…"
+				}
+				return "修复"
+			}).Key("browser-repair").
+				Disabled(func() bool { return p.diagPhase.Get() == diagRepairing }).
+				OnClick(func() { p.onRepair(c) })
+		})
+	})
+	ui.Show(func() bool {
+		ph := p.diagPhase.Get()
+		return (ph == diagRepairable || ph == diagBroken) && len(p.diagIssues.Get()) > 0
+	}, func() {
+		ui.Column().Style(
+			s.Width(s.Fill), s.Gap(4), s.Padding(10, 12), s.Radius(8),
+			s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		).Children(func() {
+			ui.Show(func() bool { return p.diagPhase.Get() == diagBroken }, func() {
+				ui.Text("组件文件不完整或检查失败，请尝试重新安装 Sookit。").Style(
+					s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted), s.BreakAll(true),
+				)
 			})
+			ui.Text(func() string { return "• " + strings.Join(p.diagIssues.Get(), "\n• ") }).Style(
+				s.FontSize(13), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted), s.BreakAll(true),
+			).Selectable().Key("browser-diagnose-details")
 		})
 	})
 }
