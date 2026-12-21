@@ -294,3 +294,12 @@
 - 新增 `internal/proc/proc_windows_test.go` 的 `TestShowWindowProcAttributes` 与 `desktop_openfolder_test.go` 的 `TestOpenFolderCommandShowsExplorerWindow`；临时实验程序通过真实 `proc.Run(... ShowWindow:true)` 打开实验目录，COM 确认 `Visible=True`，测试后窗口已关闭、临时目录已删除（`.tmp/openfolder-experiment` 与 `%TEMP%/sookit-open-folder-experiment`）。未关闭用户既有的隐藏 Explorer 窗口。
 - 文档：新增 `docs/decisions/126-open-folder-visible-explorer.md`，决策 95 加修复备注，同步 DEVELOPMENT 索引与 DELIVERY 顶部增量。未改版本号。
 - 验证：`CGO_ENABLED=0 go test -count=1 . ./internal/proc/... ./internal/ui/pages/queuepage/...` 通过；`CGO_ENABLED=0 go build ./...`、`go vet ./internal/proc/... .` 通过；`gofmt` 无差异，`git diff --check` 通过。未跑全量 `go test ./...`（修改集中在桌面/进程包，按 AGENTS 约定跑受影响包）；未 push/发布。
+
+## 2026-12-21 主题色切换按钮悬停/按下样式修复（决策 127）
+
+- 用户附截图反馈“悬浮在主题色切换按钮上的样式太丑了吧”。截图选中薄荷绿按钮在悬停时底为浅灰绿而文字仍白。临时像素采样确认：`settingspage/page.go` 的 `accentButton` 只写了 Dynamic 常态样式，MyGo Button 默认 `Hover(SurfaceHover)`/`Pressed(SurfacePressed)` 覆写底色；选中薄荷绿实测常态 `#3A9B8A`→悬停 `#EFF6F4`→按下 `#DCEDE8`；未选中蓝常态与悬停同为 `#EFF6F4`。
+- `internal/ui/pages/settingspage/page.go` 的 `accentButton`：预取 `option := s.Hex(color)`；选中分支增加 `Hover(Background(AccentHover), BorderColor(AccentHover))`、`Pressed(Background(AccentPressed), BorderColor(AccentPressed))`，保留 Accent/AccentText 与描边；未选中分支增加 Hover `Background(option.Alpha(0.12)), BorderColor(option.Alpha(0.65))`、Pressed `Background(option.Alpha(0.20)), BorderColor(option)`；几何、Key、点击/保存/回滚不变。
+- 新增 `internal/ui/pages/settingspage/theme_accent_hover_test.go` 的 `TestAccentButtonHoverStates`：浅色主题下像素采样验证选中薄荷绿常态/悬停/按下/移开与 Accent、AccentHover、AccentPressed 一致，未选中道奇蓝悬停 `(224,242,255)`、按下 `(204,234,255)`，并断言文字对比度（选中悬停 ≥3.5、未选中悬停 ≥7）；点击选中蓝色后，指针仍悬停时底色跟随蓝色 AccentHover。
+- 用 `ui.Tester.Image()` 目检悬停选中薄荷绿（深绿底白字）与悬停未选中道奇蓝（淡蓝底+蓝边+深字）两张整页截图；临时 `zz_accent_*_tmp_test.go` 与 `.tmp/settings-accent-hover-*.png` 已删除。
+- 文档：新增 `docs/decisions/127-accent-button-hover-states.md`，同步 DEVELOPMENT 索引与 DELIVERY 顶部增量。未改版本号。
+- 验证：`CGO_ENABLED=0 go test -count=1 ./internal/ui/pages/settingspage/...` 通过；`CGO_ENABLED=0 go build ./...` 通过；`gofmt` 与 `git diff --check` 无差异。未跑全量 `go test ./...`（仅设置页单个样式函数改动，按 AGENTS 约定跑受影响包）；未 push/发布。

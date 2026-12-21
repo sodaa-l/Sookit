@@ -837,13 +837,30 @@ func (p *Page) viewDownload() {
 }
 
 func (p *Page) accentButton(c *ui.Context, color, label, key string) {
+	option := s.Hex(color)
 	ui.Button(label).Key(key).OnClick(func() { p.onPickAccent(c, color) }).Style(
 		s.Padding(8, 14), s.FontWeight(s.Medium),
 		s.Dynamic(func() s.Attr {
 			if p.accent.Get() == color {
-				return s.Of(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText), s.BorderWidth(1), s.BorderColor(s.Palette.Accent))
+				// Keep the accent fill while hovered/pressed (the default Button
+				// hover would turn it pale while the text stays white); use the
+				// theme's standard darker/lighter accent shades instead.
+				return s.Of(
+					s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText),
+					s.BorderWidth(1), s.BorderColor(s.Palette.Accent),
+					s.Hover(s.Background(s.Palette.AccentHover), s.BorderColor(s.Palette.AccentHover)),
+					s.Pressed(s.Background(s.Palette.AccentPressed), s.BorderColor(s.Palette.AccentPressed)),
+				)
 			}
-			return s.Of(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+			// An unselected option previews its own colour on hover: a light
+			// tint and matching border, while the text keeps the normal
+			// high-contrast text colour.
+			return s.Of(
+				s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text),
+				s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+				s.Hover(s.Background(option.Alpha(0.12)), s.BorderColor(option.Alpha(0.65))),
+				s.Pressed(s.Background(option.Alpha(0.20)), s.BorderColor(option)),
+			)
 		}),
 	)
 }

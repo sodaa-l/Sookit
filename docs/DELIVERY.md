@@ -17,6 +17,8 @@
 
 > 2026-12-21 修复「打开文件夹」不生效（决策 126）：根因是 `desktop.openFolder` 经 `internal/proc` 隐藏属性启动 Explorer，文件夹窗口被创建为 `Visible=False`。新增 `proc.Command.ShowWindow`（Explorer 命令为 true，其余子进程默认仍隐藏/无控制台）；`openFolderCommand` 统一生成目录/文件 `/select,` 命令并记录启动失败。实测修复后实验目录窗口 `Visible=True`，新增属性与命令测试。未升版、未 push、未发布。
 
+> 2026-12-21 主题色切换按钮悬停样式（决策 127）：截图反馈选中“薄荷绿”悬停时发白难看，根因是未覆盖 MyGo Button 默认 Hover/Pressed，导致 `Accent` 底被翻成 `SurfaceHover` 而白字仍在。选中项悬停/按下改为 `AccentHover`/`AccentPressed`（浅色薄荷绿 `#338879`/`#2C7468`）；未选中项悬停/按下改为候选色的 12%/20% 淡底 + 对应描边（道奇蓝 `#E0F2FF`/`#CCEAFF`），文字保持常规深色。新增像素与对比度回归测试。未升版、未 push、未发布。
+
 ## 1. 交付物位置
 
 | 类别 | 路径 |
