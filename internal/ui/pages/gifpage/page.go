@@ -206,7 +206,7 @@ func (p *Page) View() {
 
 	ui.Column().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0),
-		s.PaddingTop(kit.PageTop(14)), s.PaddingX(20), s.PaddingBottom(14), s.Gap(10),
+		s.PaddingTop(kit.PageHeaderTopPadding), s.PaddingX(20), s.PaddingBottom(14), s.Gap(10),
 	).OnFileDrop(p.handleDroppedFiles).
 		OnDataDrop(kit.TextDropOptions(), p.handleDroppedText).Children(func() {
 		p.headerView()

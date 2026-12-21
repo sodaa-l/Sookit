@@ -65,7 +65,7 @@ func NewReplace(a *app.App) *ReplacePage {
 func (p *ReplacePage) View() {
 	c := ui.Current()
 	startFFmpegCheck(c, p.depsMissing)
-	ui.ScrollView().Style(kit.PageStyle).Key("replace-page").
+	ui.ScrollView().Style(kit.PageStyle, s.PaddingTop(kit.PageHeaderTopPadding)).Key("replace-page").
 		OnFileDrop(func(files []string) { p.handleDropFiles("", files) }).
 		OnFileDragOver(func(over bool) { recordDropOver(p.dropOver, dropTargetPage, over) }).Children(func() {
 		pageContent(func() {

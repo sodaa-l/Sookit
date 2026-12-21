@@ -68,7 +68,7 @@ func NewBurn(a *app.App) *BurnPage {
 func (p *BurnPage) View() {
 	c := ui.Current()
 	startFFmpegCheck(c, p.depsMissing)
-	ui.ScrollView().Style(kit.PageStyle).Key("burn-page").
+	ui.ScrollView().Style(kit.PageStyle, s.PaddingTop(kit.PageHeaderTopPadding)).Key("burn-page").
 		OnFileDrop(func(files []string) { p.handleDropFiles("", files) }).
 		OnFileDragOver(func(over bool) { recordDropOver(p.dropOver, dropTargetPage, over) }).Children(func() {
 		pageContent(func() {

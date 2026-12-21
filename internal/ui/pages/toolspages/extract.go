@@ -60,7 +60,7 @@ func NewExtract(a *app.App) *ExtractPage {
 func (p *ExtractPage) View() {
 	c := ui.Current()
 	startFFmpegCheck(c, p.depsMissing)
-	ui.ScrollView().Style(kit.PageStyle).Key("extract-page").
+	ui.ScrollView().Style(kit.PageStyle, s.PaddingTop(kit.PageHeaderTopPadding)).Key("extract-page").
 		OnFileDrop(func(files []string) { p.handleDropFiles(files) }).
 		OnFileDragOver(func(over bool) { recordDropOver(p.dropOver, dropTargetPage, over) }).Children(func() {
 		pageContent(func() {

@@ -16,10 +16,12 @@ import (
 	"sookit/internal/ui/shell"
 )
 
-// TestAllPageHeadersUseShared44DIPTile renders every real page in the shell
-// and checks that each header comes from kit.PageHeader (the single shared
-// 44 DIP icon tile), so per-page copies cannot drift in icon/title sizes again.
-func TestAllPageHeadersUseShared44DIPTile(t *testing.T) {
+// TestAllPageHeadersUseShared44DIPTileAndAlignWithSidebar renders every real
+// page in the shell and checks that each header comes from kit.PageHeader
+// (the single shared 44 DIP icon tile), that removed badges stay gone, and
+// that every title's first dark ink row is flush with the top of the sidebar
+// navigation (the 视频嗅探 row at 54 DIP).
+func TestAllPageHeadersUseShared44DIPTileAndAlignWithSidebar(t *testing.T) {
 	dir := t.TempDir()
 	m := queue.NewManager(queue.Options{
 		CompletedFile:        filepath.Join(dir, "completed_tasks.json"),
@@ -47,6 +49,13 @@ func TestAllPageHeadersUseShared44DIPTile(t *testing.T) {
 	tt.SetDark(false)
 	tt.SetTitleBar(ui.TitleBar{Height: 46, Right: 138})
 	tt.Frame()
+	sidebarTop, ok := tt.Find("视频嗅探")
+	if !ok {
+		t.Fatal("top sidebar navigation row not found")
+	}
+	if sidebarTop.Y < 53.99 || sidebarTop.Y > 54.01 {
+		t.Fatalf("top sidebar navigation row Y = %.2f, want 54 DIP", sidebarTop.Y)
+	}
 
 	for _, p := range ps.list {
 		h.Go(p.ID)
@@ -57,6 +66,23 @@ func TestAllPageHeadersUseShared44DIPTile(t *testing.T) {
 		}
 		if tile.W < 43.99 || tile.W > 44.01 || tile.H < 43.99 || tile.H > 44.01 {
 			t.Errorf("%s header icon tile = %.2fx%.2f, want 44x44 DIP", p.ID, tile.W, tile.H)
+		}
+		titleTop := -1
+		img := tt.Image()
+		for y := 0; y < 96 && titleTop < 0; y++ {
+			for x := 201; x < 900; x++ {
+				c := img.RGBAAt(x, y)
+				if c.R < 90 && c.G < 110 && c.B < 110 {
+					titleTop = y
+					break
+				}
+			}
+		}
+		if titleTop < 0 {
+			t.Fatalf("%s title ink not found in the header", p.ID)
+		}
+		if titleTop != int(sidebarTop.Y) {
+			t.Errorf("%s title ink top Y = %d, sidebar navigation top Y = %.2f, want flush", p.ID, titleTop, sidebarTop.Y)
 		}
 		switch p.ID {
 		case "gif", "subtitle", "replace", "extract":

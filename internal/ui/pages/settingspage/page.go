@@ -456,7 +456,7 @@ func (p *Page) View() {
 	})
 	p.installWatchers(c)
 
-	ui.ScrollView().Style(kit.PageStyle).Key("settings-page").Children(func() {
+	ui.ScrollView().Style(kit.PageStyle, s.PaddingTop(kit.PageHeaderTopPadding)).Key("settings-page").Children(func() {
 		p.viewHeader()
 		p.viewAlert()
 		p.viewGeneral(c)

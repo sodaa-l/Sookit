@@ -351,7 +351,7 @@ func (p *Page) completedPane() {
 }
 
 var (
-	pageStyle = s.Of(kit.PageStyle, s.PaddingTop(kit.PageTop(20)), s.PaddingX(28), s.PaddingBottom(26), s.Gap(18))
+	pageStyle = s.Of(kit.PageStyle, s.PaddingTop(kit.PageHeaderTopPadding), s.PaddingX(28), s.PaddingBottom(26), s.Gap(18))
 
 	metaStyle  = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 	labelStyle = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))

@@ -5,10 +5,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// PageHeaderTopPadding is the fixed top padding every page uses so its
+// page header starts at 48 DIP. The 22 DIP bold title's first ink row sits
+// 6 DIP below that (54 DIP), flush with the top of the sidebar navigation's
+// first row (12 + 24 + 8 + 10 = 54 DIP). It stays fixed without window controls too.
+const PageHeaderTopPadding float32 = 48
+
 // PageHeaderOptions describes a shared page header. Icon names come from
 // kit.Get; Title and Description are the only text rows. Badge, when set,
-// is placed on the title line directly after the title (status/count pills).
-// Action, when set, is placed at the far right (for example a refresh button).
+// is placed at the far right of the header row (status/count pills). Action,
+// when set, follows it at the far right (for example a refresh button).
 type PageHeaderOptions struct {
 	Icon        string
 	Title       string
@@ -38,9 +44,6 @@ func PageHeader(o PageHeaderOptions) ui.Element {
 				if o.TitleKey != "" {
 					title.Key(o.TitleKey)
 				}
-				if o.Badge != nil {
-					o.Badge()
-				}
 			})
 			if o.Description != "" {
 				ui.Text(o.Description).Style(
@@ -48,6 +51,9 @@ func PageHeader(o PageHeaderOptions) ui.Element {
 				)
 			}
 		})
+		if o.Badge != nil {
+			o.Badge()
+		}
 		if o.Action != nil {
 			o.Action()
 		}

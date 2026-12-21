@@ -369,3 +369,17 @@
 - 八页接入：嗅探动态状态（`sniff-status`）与监控任务计数（`monitor-count`）用监控样式徽标并内联标题右侧；动图页删除“GIF”；字幕烧录/音频覆盖/音频提取删除“FFmpeg”及旧 badge Key；队列刷新按钮保留右侧；设置保留 `settings-title`；各页私有尺寸/行内边距删除，页面级顶部起点与业务/Key 不变。
 - 新增 `internal/ui/kit/page_header_test.go`（44 图标块、间距、徽标位置/白底像素、tone 切换与文字动态更新）与根包 `page_header_uniform_test.go`（八个真实页面在 1131×731 壳层均用共享页头、动图与工具页无独立徽标文本）；工具三页/动图测试更新；设置页连续表面测试采样移到卡片左内边距以避开页头 6 DIP 变化引起的滚动亚像素偏移。
 - 八页 1131×731 截图目检通过，临时探针与截图已删除；`CGO_ENABLED=0 go test -count=1 ./...`、`CGO_ENABLED=0 go vet ./...`、`CGO_ENABLED=0 go tool mygo vet ./...`、`CGO_ENABLED=0 go build ./...` 全部通过。文档同步决策 134（133 标注修订）、DEVELOPMENT 索引/架构摘要、DELIVERY 顶部与本文件；未升版、未 push、未发布。
+
+## 2026-12-22 页头徽标恢复行末靠右（决策 135，修订 134）
+
+- 用户要求“徽标位置采取原来的靠右”。`internal/ui/kit/page_header.go` 将 `Badge` 从标题行内移到文字列之后的行末右侧槽位（`Action` 仍在行末；若两者并存则徽标在前、操作在后，均按行 Gap12 分隔）。`StatusBadge` 监控页样式不变。
+- 嗅探状态徽标（`sniff-status`）与监控任务计数（`monitor-count`）恢复页头最右侧显示；动图/工具页已删除的静态徽标、队列刷新按钮、设置标题 Key 与各页尺寸/顶部起点不变。
+- `internal/ui/kit/page_header_test.go` 断言徽标远离标题并推到右侧、操作在徽标之后 12 DIP；`TestAllPageHeadersUseShared44DIPTileAndAlignWithSidebar`（136 扩展）、shell 嗅探标题对齐、monitorpage/sniffpage 测试通过；1131×731 嗅探/监控页截图确认徽标靠右不遮挡；临时探针与截图已删除。
+- 全量并行测试时 `internal/download.TestContextCancellationKillsProcessTree`（11.87s 取消超时）与 `internal/ui/pages/monitorpage.TestQueueFailureRetriesAndCleansFailedTask`（3s 重试等待超时）各出现一次历史高负载时序抖动，两包单独复测通过；串行全量 `go test -count=1 -p 1 ./...` 通过。未升版、未 push、未发布。
+
+## 2026-12-22 所有页面页头与侧栏导航顶部齐平（决策 136，修订 133/134）
+
+- 用户打开真实 Sookit 要求用 computer use 逐页检查；检查发现尽管 134/135 已统一尺寸与徽标靠右，但仅嗅探页标题与侧栏导航顶部齐平，监控/动图/工具/队列/设置页因分别保留 `PageTop(18/14/20/20/20)` 顶部起点而偏低 16/12/18 DIP，用户指出“要与侧栏齐平啊”。
+- `internal/ui/kit/page_header.go` 导出固定 `PageHeaderTopPadding float32 = 48`；嗅探删除本地 `headerTopPadding`，监控/动图/工具三页/队列/设置全部改为 `s.PaddingTop(kit.PageHeaderTopPadding)`（保留各自其他内边距与间距）。页头行顶 48 + 22 DIP 标题首行墨迹 6 = 54 DIP，等于侧栏导航顶部行盒顶 12+24+8+10=54；固定值使全屏无控件时仍齐平。
+- 根包测试改名 `TestAllPageHeadersUseShared44DIPTileAndAlignWithSidebar`：在 1131×731 真实壳层逐页切换八页，断言 `页头图标` 44×44、删除徽标不出现、主区标题首个深色墨迹行 Y=侧栏顶部导航行 Y=54；修复前监控等页失败，修复后八页全部通过。无头八页截图显示八页图标块顶均 Y=50.336、标题顶 54，目检无裁切/重叠；临时探针与截图已删除。
+- 验证：`CGO_ENABLED=0 go test -count=1 ./internal/ui/... .` 全绿；最终 `CGO_ENABLED=0 go test -count=1 -p 1 ./...`、`CGO_ENABLED=0 go vet ./...`、`CGO_ENABLED=0 go tool mygo vet ./...`、`CGO_ENABLED=0 go build ./...`、`git diff --check` 全部通过。未升版、未 push、未发布。

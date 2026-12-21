@@ -83,8 +83,8 @@ func TestPageHeaderSharedGeometryAndStatusBadge(t *testing.T) {
 		t.Fatalf("inline status badge text missing; texts=%q", tt.Texts())
 	}
 	badgeRect := badge.Bounds()
-	if badgeRect.X < title.X+title.W+7.99 {
-		t.Errorf("badge X = %.2f, want an 8 DIP gap after the title (title right %.2f)", badgeRect.X, title.X+title.W)
+	if badgeRect.X < title.X+title.W+50 {
+		t.Errorf("badge X = %.2f should be pushed to the far right, clear of the title right %.2f", badgeRect.X, title.X+title.W)
 	}
 	if badgeRect.Y < title.Y-12 || badgeRect.Y > title.Y+12 {
 		t.Errorf("badge Y = %.2f should sit centered on the title row (title Y %.2f)", badgeRect.Y, title.Y)
@@ -93,8 +93,11 @@ func TestPageHeaderSharedGeometryAndStatusBadge(t *testing.T) {
 	if !ok {
 		t.Fatalf("header action button not found; texts=%q", tt.Texts())
 	}
-	if action.X <= badgeRect.X+badgeRect.W {
-		t.Errorf("action X = %.2f should sit after the title/badge block (badge right %.2f)", action.X, badgeRect.X+badgeRect.W)
+	if action.X < badgeRect.X+badgeRect.W+11.99 {
+		t.Errorf("action X = %.2f should sit 12 DIP after the right-aligned badge (badge right %.2f)", action.X, badgeRect.X+badgeRect.W)
+	}
+	if action.X < 700 {
+		t.Errorf("action X = %.2f should sit at the far right of the 800 DIP header", action.X)
 	}
 
 	theme := LightTheme()

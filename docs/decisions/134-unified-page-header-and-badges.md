@@ -3,6 +3,7 @@
 > 决策索引：[DEVELOPMENT.md](../DEVELOPMENT.md#决策索引)
 > 日期：2026-12-21　来源：用户要求“每一页这一块的图标大小文字大小都不统一，能不能统一成这样”，确认方案时补充“徽标用监控页的样式，同时动图页右上角的 GIF、几个 FFmpeg 相关页面右上角的 FFmpeg 删掉”。
 > 关系：统一决策 86/133 等页面页头的内部尺寸与徽标表现；嗅探页顶部 48 DIP 与侧栏选中项对齐（决策 133）沿用不变。仅页头外观，不改各页顶部起点、卡片间距、业务逻辑与既有 Key。
+> 修订：徽标位置由决策 135 恢复为页头行末靠右；各页顶部起点（原保留各自 base）由决策 136 统一为 `kit.PageHeaderTopPadding=48` 与侧栏顶部齐平；徽标样式、统一尺寸与删除静态徽标均沿用本决策。
 
 ## 决策
 
@@ -20,7 +21,7 @@
 ## 测试与验证
 
 - 新增 `internal/ui/kit/page_header_test.go` 的 `TestPageHeaderSharedGeometryAndStatusBadge`：断言页头图标块 44×44 DIP、标题与图标间距 12 DIP、副标题与标题左对齐并在其下、徽标位于标题右侧 8 DIP、Action 位于徽标之后；像素断言浅色主题下徽标内部为 `Surface` 白底而非强调色淡底、圆点随 tone 从 Accent 切到 Success，文字信号改为“嗅探中”后动态更新。
-- 新增根包 `page_header_uniform_test.go` 的 `TestAllPageHeadersUseShared44DIPTile`：用隔离临时 App 装配八个真实页面并在 1131×731 真实壳层逐页切换，断言每页均存在共享页头（`页头图标` 44×44 DIP），且动图/字幕烧录/音频覆盖/音频提取页不再渲染独立 `GIF`/`FFmpeg` 徽标文本。
+- 新增根包 `page_header_uniform_test.go` 的 `TestAllPageHeadersUseShared44DIPTileAndAlignWithSidebar`（对齐断言由决策 136 追加）：用隔离临时 App 装配八个真实页面并在 1131×731 真实壳层逐页切换，断言每页均存在共享页头（`页头图标` 44×44 DIP），且动图/字幕烧录/音频覆盖/音频提取页不再渲染独立 `GIF`/`FFmpeg` 徽标文本。
 - 更新既有测试：工具三页初始渲染断言不再期待 `FFmpeg`（缺失依赖提示出现时仍允许提示包含 FFmpeg，无提示时断言无独立 `FFmpeg` 文本）；动图初始渲染断言不存在精确 `GIF` 文本节点；设置页连续表面测试采样点改到卡片左内边距以避开因页头高度变化导致的滚动亚像素偏移（卡片结构与业务未变）。
 - 修复后 `CGO_ENABLED=0 go test -count=1 ./internal/ui/kit ./internal/ui/shell ./internal/ui/pages/...` 暴露的两处测试假设已修正；最终 `CGO_ENABLED=0 go test -count=1 ./...`、`CGO_ENABLED=0 go vet ./...`、`CGO_ENABLED=0 go tool mygo vet ./...`、`CGO_ENABLED=0 go build ./...` 全部通过。
 - 逐页无头截图目检八个页面：图标块 44 DIP、24 图标、22 粗体标题、13 副标题一致；嗅探/监控徽标为白底描边小圆点胶囊位于标题右侧，动图与三个 FFmpeg 页无独立徽标，队列刷新按钮与设置标题正常，无裁切或重叠；临时诊断探针与截图已删除。未升版、未 push、未发布。
