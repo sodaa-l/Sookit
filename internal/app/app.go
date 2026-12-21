@@ -68,16 +68,28 @@ func New(version string) (*App, error) {
 		ActiveWorkspacesFile: paths.ActiveWorkspacesFile(),
 		CoverDir:             paths.CoverDir(),
 		DownloadsDir:         dl,
+		DownloadsDirFunc:     a.DefaultDownloadDir,
 	})
 	a.Log.Infof("[app] Sookit %s 启动，数据目录 %s", version, a.DataDir)
 	return a, nil
 }
 
 // DownloadsDir is the user's actual Windows Downloads known folder (which may
-// be redirected to another drive), used as the default output directory and
-// as the final fallback when a task's configured directory is not writable.
+// be redirected to another drive). DefaultDownloadDir applies the user's
+// saved default-download location on top of this system folder.
 func (a *App) DownloadsDir() string {
 	return paths.DownloadsDir()
+}
+
+// DefaultDownloadDir resolves the user's current default download directory.
+// The system Downloads known folder is used when no valid custom folder is
+// selected, so existing installations keep their previous behavior.
+func (a *App) DefaultDownloadDir() string {
+	system := paths.DownloadsDir()
+	if a == nil || a.Cfg == nil {
+		return system
+	}
+	return a.Cfg.LoadDownloadLocation().Resolve(system)
 }
 
 // Close stops the queue (killing running process trees) and flushes logs.

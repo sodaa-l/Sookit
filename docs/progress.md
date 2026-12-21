@@ -332,3 +332,13 @@
 - 回归测试 `internal/ui/pages/settingspage/theme_accent_hover_test.go` 重写改名 `TestAccentButtonHoverOwnAccentAndBorder`：采样按钮内部底色、顶部边框行（`ceil(Y)`）以及按钮内精确文字颜色像素，覆盖 `AccentSurfacePressed` 四个明暗 token、选中/悬停/按下/移开、各自的悬停底色、主题色边框与对比度（深底/浅底文字分别 ≥7、未选中白字 ≥3）。目检浅色选中薄荷绿、同状态悬停、悬停道奇蓝三张整页截图；临时探针 `zz_hover_border_probe_tmp_test.go` 与 `.tmp/hover-border-*.png` 已删除。
 - 验证：定向 `TestAccentButtonHoverOwnAccentAndBorder` 通过。因跨包改 `kit`，运行 `CGO_ENABLED=0 go test -count=1 ./...` 首次全量并发时 4 个不相关进程取消用例超时（`internal/download.TestContextCancellationKillsProcessTree`、`internal/gifconv.TestCancelKillsYTDLPProcess`、`internal/proc.TestCaptureBytesContextCancelsProcessTree`、`internal/queue.TestCancelKillsRealProcessTreeAndCleansWorkspace`）；单独重跑 `./internal/download ./internal/gifconv ./internal/proc ./internal/queue` 全部通过；随后 `CGO_ENABLED=0 go test -count=1 -p 1 ./...` 全量串行通过，`CGO_ENABLED=0 go build ./...` 通过，`git diff --check`/`gofmt` 无差异。未 push/发布。
 - 文档：新增 `docs/decisions/130-accent-button-hover-own-accent-border.md`，129 标注后续修订，同步 DEVELOPMENT 索引、DELIVERY 顶部与 progress。未改版本号。
+
+## 2026-12-21 设置页默认下载位置切换（决策 131）
+
+- 用户要求设置页可选择默认“下载”文件夹或自定义默认下载路径，确认方案后实施。`internal/config/download_location.go` 新增 `download.default_dir_mode`（`system`/`custom`）与 `custom_default_dir`：旧配置/非法值回退系统模式，切换系统时保留清洗后的自定义路径；自定义目录校验绝对路径、不存在则创建并做临时写入探测；`Store.Update` 增加保存失败时恢复缓存快照，避免界面回滚但内存仍残留失败值。
+- `internal/app/app.go` 保留 `DownloadsDir()` 为系统 KnownFolder，新增 `DefaultDownloadDir()` 应用配置；`tasks.go` 的任务入队、浏览器封面及嗅探/动图/监控默认目录调用统一改用该解析器。队列 `Options.DownloadsDirFunc` 在 workspace 最终移动失败回退时动态解析当前默认目录；已排队/运行任务的目标不变，页面显式保存目录仍优先。
+- `internal/ui/pages/settingspage/page.go` 下载设置顶部新增“默认下载位置”下拉（`download-default-location`）与路径显示/“选择文件夹…”（`download-custom-pick`）；首次选自定义自动打开文件夹选择器，取消/错误/非法目录/配置写失败恢复原模式并提示，后台检查目录并 `Context.Post` 回 UI，操作期间禁用控件，成功后立即生效。
+- 新增/扩展 `internal/config/download_location_test.go`、`internal/app/download_location_test.go`、设置页、嗅探、动图、监控及 `internal/queue/workspace_test.go` 回归：覆盖配置兼容/校验/缓存回滚、首次选择/修改/系统-自定义切换复用、取消与错误回滚、各入口与队列动态回退；测试使用临时目录、注入钩子或本机 `httptest`，不做公网真实下载。
+- 验证：首次并行 `CGO_ENABLED=0 go test -count=1 ./...` 只有 `internal/proc.TestCaptureBytesContextCancelsProcessTree` 高负载超时（11.94s，历史时序抖动）；单包复测 5.595s 通过，随后 `CGO_ENABLED=0 go test -count=1 -p 1 ./...` 全量通过；`CGO_ENABLED=0 go build ./...`、`go vet ./...`、`go tool mygo vet ./...` 通过；`gofmt` 与 `git diff --check` 无差异。未升版、未 push、未发布。
+- 视觉：`ui.Tester` 881×640 无头渲染检查系统/自定义两种布局，下拉、路径、按钮与下载设置卡片无重叠或溢出；临时探针和截图已删除。
+- 文档：新增 `docs/decisions/131-default-download-location-switch.md`，106 加后续关系说明，同步 DEVELOPMENT 决策索引、DELIVERY 顶部增量与本文件。

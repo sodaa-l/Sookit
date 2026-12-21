@@ -3,6 +3,7 @@
 > 决策索引：[DEVELOPMENT.md](../DEVELOPMENT.md#决策索引)
 > 日期：2026-12-21　来源：用户提醒本机 Downloads 不在 C 盘，追问当前逻辑是否可靠。
 > 状态：真实缺陷已修复并测试；未构建发布包，版本仍 .13。源码启动器重启后生效，之前构建的 dist 不包含该修复。
+> 后续：决策 131 在保留本决策 Windows KnownFolder 系统默认目录的基础上，增加设置页“默认下载位置”系统/自定义切换；`App.DefaultDownloadDir()` 负责应用配置，`App.DownloadsDir()` 仍返回系统 KnownFolder。
 
 ## 实测问题
 
@@ -28,4 +29,3 @@
 - `internal/app/downloads_windows_test.go TestAppDownloadsDirMatchesWindowsKnownFolder`：`(&App{}).DownloadsDir()==paths.DownloadsDir()` 且是绝对路径。
 - `internal/queue/downloads_windows_test.go TestDefaultDownloadsDirMatchesWindowsKnownFolder`：queue.defaultDownloadsDir()==paths.DownloadsDir()。
 - 定向 `CGO_ENABLED=0 go test ./internal/paths ./internal/app ./internal/queue -count=1` 全部 ok；全量 `CGO_ENABLED=0 go test -count=1 ./...` 首轮因高负载导致 internal/download 与 internal/proc 的两个进程树取消时序测试超时（与路径无关），单独复测分别 1.85s/1.33s 通过，随后全量复跑 24 个包全部 ok；`CGO_ENABLED=0 go vet ./...`、`go tool mygo vet ./...` 通过。已有页面测试使用临时 DownloadsDir 或 app override，路径优先级未变，全部通过。
-

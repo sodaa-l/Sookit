@@ -63,7 +63,7 @@ type Manager struct {
 	completedFile        string
 	activeWorkspacesFile string
 	coverDir             string
-	downloadsDir         string
+	downloadsDir         func() string
 
 	ev     *eventQueue
 	closed bool
@@ -90,8 +90,17 @@ func NewManager(opts Options) *Manager {
 	if opts.CoverDir == "" {
 		opts.CoverDir = paths.CoverDir()
 	}
-	if opts.DownloadsDir == "" {
-		opts.DownloadsDir = defaultDownloadsDir()
+	fallbackDir := opts.DownloadsDir
+	if fallbackDir == "" {
+		fallbackDir = defaultDownloadsDir()
+	}
+	downloadsDir := func() string {
+		if opts.DownloadsDirFunc != nil {
+			if dir := strings.TrimSpace(opts.DownloadsDirFunc()); dir != "" {
+				return dir
+			}
+		}
+		return fallbackDir
 	}
 	m := &Manager{
 		active:               map[string]*task{},
@@ -100,7 +109,7 @@ func NewManager(opts Options) *Manager {
 		completedFile:        opts.CompletedFile,
 		activeWorkspacesFile: opts.ActiveWorkspacesFile,
 		coverDir:             opts.CoverDir,
-		downloadsDir:         opts.DownloadsDir,
+		downloadsDir:         downloadsDir,
 		ev:                   newEventQueue(),
 	}
 	m.mu.Lock()

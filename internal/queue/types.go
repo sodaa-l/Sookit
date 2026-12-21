@@ -146,4 +146,8 @@ type Options struct {
 	ActiveWorkspacesFile string
 	CoverDir             string
 	DownloadsDir         string
+	// DownloadsDirFunc, when set, resolves the fallback destination at
+	// finalization time so runtime default-folder changes take effect. An
+	// empty result falls back to DownloadsDir (or the legacy default).
+	DownloadsDirFunc func() string
 }

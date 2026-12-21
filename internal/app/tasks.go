@@ -18,7 +18,7 @@ import (
 type DownloadRequest struct {
 	URL        string
 	FormatSpec string
-	OutputDir  string // empty means the user's Downloads folder
+	OutputDir  string // empty means the configured default download folder
 	Title      string
 	// Optional metadata persisted with the task record.
 	CoverURL      string
@@ -46,7 +46,7 @@ func (a *App) EnqueueYTDLP(req DownloadRequest) (queue.TaskSnapshot, error) {
 	}
 	outDir := strings.TrimSpace(req.OutputDir)
 	if outDir == "" {
-		outDir = a.DownloadsDir()
+		outDir = a.DefaultDownloadDir()
 	}
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
@@ -175,7 +175,7 @@ func (a *App) DownloadBrowserCover(urls []string, title, fallback, outDir string
 		return "", errors.New("无法获取该视频的封面链接")
 	}
 	if strings.TrimSpace(outDir) == "" {
-		outDir = a.DownloadsDir()
+		outDir = a.DefaultDownloadDir()
 	}
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return "", fmt.Errorf("无法创建保存目录: %w", err)

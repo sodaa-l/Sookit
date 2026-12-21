@@ -212,10 +212,16 @@ func (s *Store) Update(fn func(m map[string]any) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	m := s.loadLocked()
+	before := clone(m).(map[string]any)
 	if err := fn(m); err != nil {
+		s.cache = before
 		return err
 	}
-	return s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		s.cache = before
+		return err
+	}
+	return nil
 }
 
 // UpdateSection merges values into a top-level section object.

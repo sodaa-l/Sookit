@@ -316,7 +316,7 @@ func (p *Page) startAutoCover(cardID string, snap queue.TaskSnapshot) {
 		outDir, _ = p.settings()
 	}
 	if strings.TrimSpace(outDir) == "" && p.a != nil {
-		outDir = p.a.DownloadsDir()
+		outDir = p.a.DefaultDownloadDir()
 	}
 	outDir = strings.TrimSpace(outDir)
 	if outDir == "" {

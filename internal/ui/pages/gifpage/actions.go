@@ -68,7 +68,7 @@ func cleanOutDir(raw string) string {
 
 func (p *Page) defaultOutDir() string {
 	if p.app != nil {
-		if d := strings.TrimSpace(p.app.DownloadsDir()); d != "" {
+		if d := strings.TrimSpace(p.app.DefaultDownloadDir()); d != "" {
 			return d
 		}
 	}

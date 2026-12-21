@@ -521,7 +521,7 @@ func (p *Page) resolveOutDir() string {
 		return dir
 	}
 	if p.app != nil {
-		return p.app.DownloadsDir()
+		return p.app.DefaultDownloadDir()
 	}
 	return paths.DownloadsDir()
 }

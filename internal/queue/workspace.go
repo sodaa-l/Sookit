@@ -217,9 +217,10 @@ func (m *Manager) removeWorkspace(path string) {
 }
 
 // finalizeWorkspaceLocked moves a completed task's outputs from its workspace
-// into the user's output directory (falling back to Downloads when a file
-// cannot be placed there), using the old `_1`, `_2` suffix rule to avoid
-// overwrites. The workspace is removed only when every source file was moved.
+// into the user's output directory (falling back to the currently configured
+// default download directory when a file cannot be placed there), using the
+// old `_1`, `_2` suffix rule to avoid overwrites. The workspace is removed
+// only when every source file was moved.
 func (m *Manager) finalizeWorkspaceLocked(t *task) []string {
 	srcs := append([]string(nil), t.outputFiles...)
 	if len(srcs) == 0 {
@@ -238,8 +239,10 @@ func (m *Manager) finalizeWorkspaceLocked(t *task) []string {
 	if t.outputDir != "" {
 		destCandidates = append(destCandidates, t.outputDir)
 	}
-	if m.downloadsDir != "" {
-		destCandidates = append(destCandidates, m.downloadsDir)
+	if m.downloadsDir != nil {
+		if fallback := strings.TrimSpace(m.downloadsDir()); fallback != "" {
+			destCandidates = append(destCandidates, fallback)
+		}
 	}
 
 	moved := make([]string, 0, len(srcs))

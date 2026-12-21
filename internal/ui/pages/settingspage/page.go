@@ -21,6 +21,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -46,6 +47,9 @@ const (
 	themeFollowSystem = "跟随系统"
 	themeLight        = "浅色"
 	themeDark         = "深色"
+
+	defaultDirSystem = "系统“下载”文件夹"
+	defaultDirCustom = "自定义文件夹"
 )
 
 type alertMsg struct {
@@ -119,6 +123,10 @@ type Page struct {
 	OpenFolder func(path string) error
 	OpenURL    func(url string) error
 
+	// PickDownloadDir overrides the native folder picker for the default
+	// download location. Nil uses mygo.Dialog.Open.
+	PickDownloadDir func(defaultDir string) (string, error)
+
 	// Dependency updates. Nil fields use internal/update and real processes.
 	VersionProbe     func(tool string) (string, error)
 	CheckToolsUpdate func(ctx context.Context, client *http.Client, opts update.ToolsOptions) update.ToolsUpdateCheck
@@ -177,6 +185,12 @@ type Page struct {
 	aria2cAvailable bool
 	themeMode       *ui.Signal[int]
 	accent          *ui.Signal[string]
+
+	defaultDirMode      *ui.Signal[string]
+	customDownloadDir   *ui.Signal[string]
+	downloadDirBusy     *ui.Signal[bool]
+	systemDownloadsDir  string
+	savedDefaultDirMode string
 
 	diagBusy        atomic.Bool
 	toolsRefreshing atomic.Bool
@@ -280,6 +294,16 @@ func (p *Page) initState() {
 
 	p.themeMode = ui.NewSignal(themeMode)
 	p.accent = ui.NewSignal(accent)
+
+	loc := config.DownloadLocation{Mode: config.DownloadLocationSystem}
+	if p.app != nil && p.app.Cfg != nil {
+		loc = p.app.Cfg.LoadDownloadLocation()
+	}
+	p.systemDownloadsDir = paths.DownloadsDir()
+	p.savedDefaultDirMode = loc.Mode
+	p.defaultDirMode = ui.NewSignal(downloadLocationLabel(loc.Mode))
+	p.customDownloadDir = ui.NewSignal(loc.CustomDir)
+	p.downloadDirBusy = ui.NewSignal(false)
 }
 
 func fragmentChoice(v int) int {
@@ -438,7 +462,7 @@ func (p *Page) View() {
 		p.viewGeneral(c)
 		p.viewBrowser(c)
 		p.viewDependencies(c)
-		p.viewDownload()
+		p.viewDownload(c)
 		p.viewPersonalization(c)
 		p.viewAbout(c)
 	})
@@ -809,10 +833,35 @@ func (p *Page) viewGeneral(c *ui.Context) {
 	})
 }
 
-func (p *Page) viewDownload() {
+func (p *Page) viewDownload(c *ui.Context) {
 	sectionTitle("下载设置")
 	aria2cDesc := "使用 aria2c 多连接下载大文件；不可用时自动回退到内置下载器。"
 	kit.Card("", func() {
+		p.settingRow("默认下载位置", "用于未自行指定保存目录的下载；各页面填写的保存目录／输出目录仍优先。", func() {
+			ui.Select(p.defaultDirMode, []string{defaultDirSystem, defaultDirCustom}).
+				Label("默认下载位置选择").Key("download-default-location").
+				Disabled(func() bool { return p.downloadDirBusy.Get() }).
+				OnChange(func() { p.onDefaultDirSelection(c) })
+		})
+		ui.Show(func() bool { return p.defaultDirMode.Get() == defaultDirSystem }, func() {
+			ui.Text(func() string { return "当前使用系统“下载”文件夹：" + p.systemDownloadsDir }).Style(
+				s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4), s.BreakAll(true),
+			).Key("download-system-dir")
+		})
+		ui.Show(func() bool { return p.defaultDirMode.Get() == defaultDirCustom }, func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+					ui.Text("当前自定义文件夹").Style(s.FontSize(13), s.FontWeight(s.Medium))
+					ui.Text(func() string { return p.customDownloadDir.Get() }).Style(
+						s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4), s.BreakAll(true),
+					).Key("download-custom-dir")
+				})
+				ui.Button("选择文件夹…").Key("download-custom-pick").
+					Disabled(func() bool { return p.downloadDirBusy.Get() }).
+					OnClick(func() { p.pickDefaultDownloadDir(c, false) })
+			})
+		})
+		rowDivider()
 		p.settingRow("yt-dlp 并发分片数", "HLS/DASH 分片流的并发下载数（yt-dlp -N），默认 8。", func() {
 			ui.Select(p.fragments, []string{"1", "2", "4", "8", "16"}).
 				Label("并发分片数").Key("download-fragments")
@@ -834,6 +883,127 @@ func (p *Page) viewDownload() {
 			)
 		}
 	})
+}
+
+func downloadLocationLabel(mode string) string {
+	if mode == config.DownloadLocationCustom {
+		return defaultDirCustom
+	}
+	return defaultDirSystem
+}
+
+func downloadLocationMode(label string) string {
+	if label == defaultDirCustom {
+		return config.DownloadLocationCustom
+	}
+	return config.DownloadLocationSystem
+}
+
+// onDefaultDirSelection runs only for a user change of the Select. Programmatic
+// rollback writes do not re-enter this handler.
+func (p *Page) onDefaultDirSelection(c *ui.Context) {
+	if c == nil || p.downloadDirBusy.Peek() {
+		return
+	}
+	rollback := p.savedDefaultDirMode
+	mode := downloadLocationMode(p.defaultDirMode.Peek())
+	dir := p.customDownloadDir.Peek()
+	if mode == config.DownloadLocationCustom && strings.TrimSpace(dir) == "" {
+		p.pickDefaultDownloadDir(c, true)
+		return
+	}
+	p.persistDefaultDownloadLocation(c, mode, dir, rollback)
+}
+
+func (p *Page) restoreDefaultDirMode(mode string) {
+	p.defaultDirMode.Set(downloadLocationLabel(mode))
+}
+
+func (p *Page) persistDefaultDownloadLocation(c *ui.Context, mode, customDir, rollbackMode string) {
+	store, err := p.cfg()
+	if err != nil {
+		p.restoreDefaultDirMode(rollbackMode)
+		p.flash(kit.ToneError, "保存失败", "无法保存默认下载位置，已恢复原状态："+err.Error())
+		return
+	}
+	p.downloadDirBusy.Set(true)
+	go func() {
+		err := store.SaveDownloadLocation(config.DownloadLocation{Mode: mode, CustomDir: customDir})
+		c.Post(func() {
+			p.downloadDirBusy.Set(false)
+			if err != nil {
+				p.restoreDefaultDirMode(rollbackMode)
+				p.flash(kit.ToneError, "保存失败", "无法保存默认下载位置，已恢复原状态："+err.Error())
+				return
+			}
+			p.savedDefaultDirMode = mode
+			p.customDownloadDir.Set(config.NormalizeDownloadDir(customDir))
+			p.restoreDefaultDirMode(mode)
+		})
+	}()
+}
+
+func (p *Page) pickDefaultDownloadDir(c *ui.Context, switching bool) {
+	if c == nil || p.downloadDirBusy.Peek() {
+		return
+	}
+	store, cfgErr := p.cfg()
+	if cfgErr != nil {
+		if switching {
+			p.restoreDefaultDirMode(p.savedDefaultDirMode)
+		}
+		p.flash(kit.ToneError, "保存失败", "无法保存默认下载位置，已恢复原状态："+cfgErr.Error())
+		return
+	}
+	start := strings.TrimSpace(p.customDownloadDir.Peek())
+	if start == "" {
+		start = p.systemDownloadsDir
+	}
+	rollback := p.savedDefaultDirMode
+	p.downloadDirBusy.Set(true)
+	go func() {
+		var chosen string
+		var err error
+		if p.PickDownloadDir != nil {
+			chosen, err = p.PickDownloadDir(start)
+		} else {
+			var dirs []string
+			dirs, err = mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "选择默认下载文件夹", DefaultPath: start, Directory: true})
+			if err == nil && len(dirs) > 0 {
+				chosen = dirs[0]
+			}
+		}
+		chosen = strings.TrimSpace(chosen)
+		stage := "pick"
+		if err == nil && chosen != "" {
+			stage = "save"
+			err = store.SaveDownloadLocation(config.DownloadLocation{Mode: config.DownloadLocationCustom, CustomDir: chosen})
+		}
+		c.Post(func() {
+			p.downloadDirBusy.Set(false)
+			if err != nil {
+				if switching {
+					p.restoreDefaultDirMode(rollback)
+				}
+				if stage == "pick" {
+					p.flash(kit.ToneError, "选择文件夹失败", err.Error())
+				} else {
+					p.flash(kit.ToneError, "保存失败", "无法保存默认下载位置，已恢复原状态："+err.Error())
+				}
+				return
+			}
+			if chosen == "" {
+				// Cancelling the first custom selection keeps the previous mode.
+				if switching {
+					p.restoreDefaultDirMode(rollback)
+				}
+				return
+			}
+			p.savedDefaultDirMode = config.DownloadLocationCustom
+			p.customDownloadDir.Set(config.NormalizeDownloadDir(chosen))
+			p.restoreDefaultDirMode(config.DownloadLocationCustom)
+		})
+	}()
 }
 
 func (p *Page) accentButton(c *ui.Context, color, label, key string) {

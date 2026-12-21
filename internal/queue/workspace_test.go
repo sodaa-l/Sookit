@@ -428,3 +428,43 @@ func TestFinalizeWorkspaceFallsBackToDownloads(t *testing.T) {
 		t.Errorf("workspace not removed after all files moved: %v", err)
 	}
 }
+
+func TestFinalizeWorkspaceUsesCurrentDefaultFallbackDir(t *testing.T) {
+	base := t.TempDir()
+	first := filepath.Join(base, "first")
+	second := filepath.Join(base, "second")
+	for _, dir := range []string{first, second} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current := first
+	m := NewManager(Options{
+		MaxConcurrent:        1,
+		CompletedFile:        filepath.Join(base, "completed.json"),
+		ActiveWorkspacesFile: filepath.Join(base, "workspaces.json"),
+		CoverDir:             filepath.Join(base, "covers"),
+		DownloadsDir:         first,
+		DownloadsDirFunc:     func() string { return current },
+	})
+	t.Cleanup(func() { _ = m.Close() })
+	current = second
+	ws := filepath.Join(base, "ws")
+	if err := os.MkdirAll(ws, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(ws, "video.mp4")
+	if err := os.WriteFile(src, []byte("payload"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	task := &task{workspace: ws, outputDir: filepath.Join(base, "missing"), outputFiles: []string{src}}
+	m.mu.Lock()
+	moved := m.finalizeWorkspaceLocked(task)
+	m.mu.Unlock()
+	if len(moved) != 1 || filepath.Dir(moved[0]) != second {
+		t.Fatalf("fallback moved = %v, want one file under current default %s", moved, second)
+	}
+	if b, err := os.ReadFile(moved[0]); err != nil || string(b) != "payload" {
+		t.Fatalf("fallback content = %q, err=%v", b, err)
+	}
+}
