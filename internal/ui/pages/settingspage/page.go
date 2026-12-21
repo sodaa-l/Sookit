@@ -838,29 +838,33 @@ func (p *Page) viewDownload() {
 
 func (p *Page) accentButton(c *ui.Context, color, label, key string) {
 	option := s.Hex(color)
-	// Hover is the vivid solid fill; pressed deepens it a little. Both are
-	// expressed from the option's own colour so previewing a non-selected
-	// option never flashes the currently selected accent.
-	hover := s.Hover(s.Background(option), s.TextColor(s.Palette.AccentText), s.BorderColor(option))
-	pressedColor := option.Mix(s.Hex("#000000"), 0.12)
-	pressed := s.Pressed(s.Background(pressedColor), s.TextColor(s.Palette.AccentText), s.BorderColor(pressedColor))
+	// Selected and hovered use the active-window colours of a selected sidebar
+	// row: SurfacePressed fill with ordinary Palette.Text text. Pressed stays
+	// on the same colours so pressing does not flash the solid option fill.
+	hover := s.Hover(
+		s.Background(s.Palette.SurfacePressed),
+		s.TextColor(s.Palette.Text),
+		s.BorderColor(s.Palette.SurfacePressed),
+	)
+	pressed := s.Pressed(
+		s.Background(s.Palette.SurfacePressed),
+		s.TextColor(s.Palette.Text),
+		s.BorderColor(s.Palette.SurfacePressed),
+	)
 	ui.Button(label).Key(key).OnClick(func() { p.onPickAccent(c, color) }).Style(
 		s.Padding(8, 14), s.FontWeight(s.Medium),
 		s.Dynamic(func() s.Attr {
 			if p.accent.Get() == color {
-				// Selected is the soft tinted chip (the former hover preview):
-				// pale fill, matching border and normal high-contrast text.
 				return s.Of(
-					s.Background(option.Alpha(0.12)), s.TextColor(s.Palette.Text),
-					s.BorderWidth(1), s.BorderColor(option.Alpha(0.65)),
+					s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text),
+					s.BorderWidth(1), s.BorderColor(s.Palette.SurfacePressed),
 					hover, pressed,
 				)
 			}
-			// Unselected rests neutral; hover previews the full selected fill
-			// in this option's colour (the style selected used to have).
+			// Unselected uses the option's own solid colour with white text.
 			return s.Of(
-				s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text),
-				s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+				s.Background(option), s.TextColor(s.Palette.AccentText),
+				s.BorderWidth(1), s.BorderColor(option),
 				hover, pressed,
 			)
 		}),

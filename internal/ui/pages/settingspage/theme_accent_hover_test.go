@@ -11,12 +11,12 @@ import (
 	"sookit/internal/ui/kit"
 )
 
-// TestAccentButtonSelectedHoverSwap pins the swapped theme-colour chip states:
-// selected is the soft tinted preview (pale option-colour fill, matching border,
-// normal text), while hovering either chip shows the vivid solid fill in that
-// option's own colour with accent text. Pressed deepens the solid fill.
-// Light theme is the reported case; dark theme is spot-checked too.
-func TestAccentButtonSelectedHoverSwap(t *testing.T) {
+// TestAccentButtonSidebarSelectedColors pins the new theme-colour chip states:
+// selected and hovered use the active-window colours of a selected sidebar row
+// (SurfacePressed fill, ordinary Palette.Text text), while an unselected chip
+// shows its own solid colour with accent text. Pressed stays on the sidebar
+// colours instead of flashing a different fill.
+func TestAccentButtonSidebarSelectedColors(t *testing.T) {
 	if err := kit.ApplyAccent(kit.AccentMint); err != nil {
 		t.Fatal(err)
 	}
@@ -46,112 +46,134 @@ func TestAccentButtonSelectedHoverSwap(t *testing.T) {
 	at := func(r ui.Rect) color.RGBA {
 		return tt.Image().RGBAAt(int(r.X+r.W-10), int(r.Y+r.H/2))
 	}
+	// Exact matches occur in glyph cores, so the count confirms the text colour
+	// actually rendered (not just the colour the test expects for contrast).
+	textPixels := func(r ui.Rect, want color.RGBA) int {
+		img := tt.Image()
+		n := 0
+		for y := int(r.Y) + 3; y < int(r.Y+r.H)-3; y++ {
+			for x := int(r.X) + 3; x < int(r.X+r.W)-3; x++ {
+				c := img.RGBAAt(x, y)
+				if c.R == want.R && c.G == want.G && c.B == want.B && c.A == want.A {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	expectText := func(when string, r ui.Rect, want color.RGBA) {
+		t.Helper()
+		if n := textPixels(r, want); n < 20 {
+			t.Errorf("%s: only %d pixels of expected text colour %v; label is not rendered in that colour", when, n, want)
+		}
+	}
+	assertSurfacePressed := func(when string, r ui.Rect) {
+		t.Helper()
+		want := light(kit.LightTheme().SurfacePressed)
+		if got := at(r); got != want {
+			t.Errorf("%s fill = %v, want SurfacePressed %v (same as a selected sidebar row)", when, got, want)
+		}
+		expectText(when, r, light(kit.LightTheme().Text))
+		if ratio := accentContrast(at(r), light(kit.LightTheme().Text)); ratio < 7 {
+			t.Errorf("%s text contrast = %.2f, want >= 7", when, ratio)
+		}
+	}
 	mint, blue := rectOf(mintLabel), rectOf(blueLabel)
-	// Resolved colours of #3A9B8A and #0098ff and their pressed shades (12% black).
 	mintSolid := color.RGBA{R: 0x3A, G: 0x9B, B: 0x8A, A: 0xFF}
 	blueSolid := color.RGBA{R: 0x00, G: 0x98, B: 0xFF, A: 0xFF}
-	mintPressed := color.RGBA{R: 0x33, G: 0x88, B: 0x79, A: 0xFF}
-	bluePressed := color.RGBA{R: 0x00, G: 0x86, B: 0xE0, A: 0xFF}
-	// Selected fills are the option colour at 12% over the card: #E7F3F1 /
-	// #E0F2FF in light, #152C3C for blue in dark.
-	lightMintTint := color.RGBA{R: 231, G: 243, B: 241, A: 255}
-	lightBlueTint := color.RGBA{R: 224, G: 242, B: 255, A: 255}
-	darkBlueTint := color.RGBA{R: 21, G: 44, B: 60, A: 255}
 
-	// Selected mint at rest: the former hover preview, not a solid fill.
-	if got := at(mint); got != lightMintTint {
-		t.Fatalf("selected mint rest = %v, want tinted selected fill %v", got, lightMintTint)
-	}
-	if got := accentContrast(at(mint), light(kit.LightTheme().Text)); got < 7 {
-		t.Errorf("selected mint rest text contrast = %.2f, want >= 7", got)
-	}
-
-	// Hovering the selected chip switches to the vivid former selected fill.
+	// Selected mint at rest and while hovered/pressed uses the sidebar
+	// selection colours, not the option's solid mint fill.
+	assertSurfacePressed("selected mint rest", mint)
 	if err := tt.Hover(mintLabel); err != nil {
 		t.Fatal(err)
 	}
-	if got := at(mint); got != mintSolid {
-		t.Errorf("selected mint hover = %v, want solid mint %v", got, mintSolid)
-	}
-	if got := accentContrast(at(mint), light(kit.LightTheme().AccentText)); got < 3 {
-		t.Errorf("selected mint hover text contrast = %.2f, want >= 3", got)
-	}
+	assertSurfacePressed("selected mint hover", mint)
 	center := ui.Point{X: mint.X + mint.W/2, Y: mint.Y + mint.H/2}
 	tt.PressButton(center, 0, 1)
-	if got := at(mint); got != mintPressed {
-		t.Errorf("selected mint pressed = %v, want deepened solid fill %v", got, mintPressed)
-	}
+	assertSurfacePressed("selected mint pressed", mint)
 	tt.ReleaseButton(center, 0)
 	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Frame()
-	if got := at(mint); got != lightMintTint {
-		t.Errorf("selected mint after pointer leaves = %v, want tinted selected fill %v", got, lightMintTint)
+	assertSurfacePressed("selected mint after pointer leaves", mint)
+
+	// Unselected blue shows its own solid blue with white accent text at rest.
+	if got := at(blue); got != blueSolid {
+		t.Fatalf("unselected blue rest = %v, want its own solid blue %v", got, blueSolid)
+	}
+	expectText("unselected blue rest", blue, light(kit.LightTheme().AccentText))
+	if ratio := accentContrast(at(blue), light(kit.LightTheme().AccentText)); ratio < 3 {
+		t.Errorf("unselected blue rest text contrast = %.2f, want >= 3", ratio)
 	}
 
-	// Unselected blue rests neutral, then hover/press use its own solid blue
-	// (not the currently selected mint accent).
-	if got := at(blue); got != light(kit.LightTheme().SurfaceHover) {
-		t.Fatalf("unselected blue rest = %v, want SurfaceHover %v", got, light(kit.LightTheme().SurfaceHover))
-	}
+	// Hovering unselected blue switches to the selected-sidebar colours of the
+	// current (mint) accent; pressing keeps them. Clicking switches accent so
+	// the SurfacePressed token becomes the blue variant, with the pointer still
+	// over the selected chip.
 	if err := tt.Hover(blueLabel); err != nil {
 		t.Fatal(err)
 	}
-	if got := at(blue); got != blueSolid {
-		t.Errorf("unselected blue hover = %v, want its own solid blue %v", got, blueSolid)
-	}
-	if got := accentContrast(at(blue), light(kit.LightTheme().AccentText)); got < 3 {
-		t.Errorf("unselected blue hover text contrast = %.2f, want >= 3", got)
-	}
+	assertSurfacePressed("unselected blue hover under mint", blue)
 	center = ui.Point{X: blue.X + blue.W/2, Y: blue.Y + blue.H/2}
 	tt.PressButton(center, 0, 1)
-	if got := at(blue); got != bluePressed {
-		t.Errorf("unselected blue pressed = %v, want deepened solid blue %v", got, bluePressed)
-	}
+	assertSurfacePressed("unselected blue pressed under mint", blue)
 	tt.ReleaseButton(center, 0)
 	waitText(t, tt, "当前主题色：道奇蓝（#0098ff）")
-	// The click leaves the pointer over the now-selected blue chip: while
-	// hovered it stays solid; leaving turns it into the blue tinted selection.
 	tt.Frame()
-	if got := at(blue); got != blueSolid {
-		t.Errorf("selected blue while hovered = %v, want solid blue %v", got, blueSolid)
-	}
+	assertSurfacePressed("selected blue hovered", blue)
 	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Frame()
-	if got := at(blue); got != lightBlueTint {
-		t.Errorf("selected blue rest = %v, want tinted selected fill %v", got, lightBlueTint)
+	assertSurfacePressed("selected blue rest", blue)
+	if got, want := at(blue), (color.RGBA{R: 210, G: 236, B: 255, A: 255}); got != want {
+		t.Errorf("selected blue rest = %v, want blue SurfacePressed #D2ECFF %v", got, want)
 	}
-	if got := accentContrast(at(blue), light(kit.LightTheme().Text)); got < 7 {
-		t.Errorf("selected blue rest text contrast = %.2f, want >= 7", got)
+
+	// With blue selected, mint is unselected: it rests solid mint and hovers to
+	// the blue-accent SurfacePressed (still matching the selected sidebar row).
+	if got := at(mint); got != mintSolid {
+		t.Fatalf("unselected mint rest under blue accent = %v, want its own solid mint %v", got, mintSolid)
 	}
-	// With blue selected, mint is unselected: its hover still previews solid mint.
+	expectText("unselected mint rest under blue accent", mint, light(kit.LightTheme().AccentText))
+	if ratio := accentContrast(at(mint), light(kit.LightTheme().AccentText)); ratio < 3 {
+		t.Errorf("unselected mint rest text contrast = %.2f, want >= 3", ratio)
+	}
 	if err := tt.Hover(mintLabel); err != nil {
 		t.Fatal(err)
 	}
-	if got := at(mint); got != mintSolid {
-		t.Errorf("unselected mint hover under blue accent = %v, want solid mint %v", got, mintSolid)
+	assertSurfacePressed("unselected mint hover under blue", mint)
+	if got, want := at(mint), (color.RGBA{R: 210, G: 236, B: 255, A: 255}); got != want {
+		t.Errorf("unselected mint hover under blue = %v, want blue SurfacePressed #D2ECFF %v", got, want)
 	}
 	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Frame()
 
-	// Dark theme: the selected fill is a dark tint of the option colour; hover
-	// stays the same solid option fill and its text stays accent text.
+	// Dark theme: selected blue rest uses the dark blue SurfacePressed #123C59
+	// and ordinary light text; unselected mint still rests solid mint white text.
 	tt.SetDark(true)
-	waitFor(t, tt, "dark selected blue tint", func() bool { return at(blue) == darkBlueTint })
-	if err := tt.Hover(blueLabel); err != nil {
-		t.Fatal(err)
+	waitFor(t, tt, "dark selected blue SurfacePressed", func() bool {
+		return at(blue) == dark(kit.DarkTheme().SurfacePressed)
+	})
+	if got, want := at(blue), (color.RGBA{R: 18, G: 60, B: 89, A: 255}); got != want {
+		t.Errorf("dark selected blue rest = %v, want blue SurfacePressed #123C59 %v", got, want)
 	}
-	if got := at(blue); got != blueSolid {
-		t.Errorf("dark selected blue hover = %v, want solid blue %v", got, blueSolid)
+	expectText("dark selected blue rest", blue, dark(kit.DarkTheme().Text))
+	if ratio := accentContrast(at(blue), dark(kit.DarkTheme().Text)); ratio < 7 {
+		t.Errorf("dark selected blue rest text contrast = %.2f, want >= 7", ratio)
 	}
-	if got := accentContrast(at(blue), dark(kit.DarkTheme().AccentText)); got < 3 {
-		t.Errorf("dark selected blue hover text contrast = %.2f, want >= 3", got)
+	if got := at(mint); got != mintSolid {
+		t.Fatalf("dark unselected mint rest = %v, want its own solid mint %v", got, mintSolid)
+	}
+	expectText("dark unselected mint rest", mint, dark(kit.DarkTheme().AccentText))
+	if ratio := accentContrast(at(mint), dark(kit.DarkTheme().AccentText)); ratio < 3 {
+		t.Errorf("dark unselected mint rest text contrast = %.2f, want >= 3", ratio)
 	}
 	if err := tt.Hover(mintLabel); err != nil {
 		t.Fatal(err)
 	}
-	if got := at(mint); got != mintSolid {
-		t.Errorf("dark unselected mint hover = %v, want solid mint %v", got, mintSolid)
+	if got, want := at(mint), dark(kit.DarkTheme().SurfacePressed); got != want {
+		t.Errorf("dark unselected mint hover = %v, want dark blue SurfacePressed %v", got, want)
 	}
+	expectText("dark unselected mint hover", mint, dark(kit.DarkTheme().Text))
 }
 
 // accentContrast is the WCAG sRGB contrast ratio between two opaque colours.
