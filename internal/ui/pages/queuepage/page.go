@@ -260,19 +260,13 @@ func (p *Page) View() {
 }
 
 func (p *Page) header() {
-	ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Center)).Children(func() {
-		ui.Box().Style(
-			s.Width(46), s.Height(46), s.NoShrink(true), s.Radius(13),
-			s.Align(s.Center), s.Justify(s.Center),
-			s.Background(s.Palette.Accent.Alpha(0.12)),
-		).Children(func() {
-			ui.Icon(kit.Get("queue")).Style(s.Width(24), s.Height(24), s.TextColor(s.Palette.Accent))
-		})
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text("任务队列").Style(s.FontSize(26), s.FontWeight(s.Bold), s.LineHeight(1.1))
-			ui.Text("查看下载与处理任务的进度").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-		})
-		p.actionButton("刷新", "refresh", "queue-refresh", btnStyleNeutral, func() { p.Refresh() })
+	kit.PageHeader(kit.PageHeaderOptions{
+		Icon:        "queue",
+		Title:       "任务队列",
+		Description: "查看下载与处理任务的进度",
+		Action: func() {
+			p.actionButton("刷新", "refresh", "queue-refresh", btnStyleNeutral, func() { p.Refresh() })
+		},
 	})
 }
 

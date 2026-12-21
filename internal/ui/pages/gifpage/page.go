@@ -243,22 +243,10 @@ func (p *Page) Stop() {
 }
 
 func (p *Page) headerView() {
-	ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		ui.Box().Style(
-			s.Width(42), s.Height(42), s.Radius(11), s.NoShrink(true),
-			s.Background(s.Palette.Accent.Alpha(0.14)), s.Align(s.Center), s.Justify(s.Center),
-		).Children(func() {
-			ui.Icon(kit.Get("gif")).Style(s.Width(22), s.Height(22), s.TextColor(s.Palette.Accent))
-		})
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text("X (Twitter) 动图下载").Style(s.FontSize(21), s.FontWeight(s.Bold), s.SingleLine(true))
-			ui.Text("粘贴推文链接，勾选动图或视频，一键下载并转为 GIF").Style(kit.SmallStyle, s.SingleLine(true))
-		})
-		ui.Badge("GIF").Style(
-			s.Padding(2, 9), s.Radius(999), s.NoShrink(true),
-			s.Background(s.Palette.Accent.Alpha(0.14)), s.TextColor(s.Palette.Accent),
-			s.FontSize(13), s.FontWeight(s.Semibold),
-		)
+	kit.PageHeader(kit.PageHeaderOptions{
+		Icon:        "gif",
+		Title:       "X (Twitter) 动图下载",
+		Description: "粘贴推文链接，勾选动图或视频，一键下载并转为 GIF",
 	})
 }
 

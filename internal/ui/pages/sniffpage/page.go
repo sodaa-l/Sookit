@@ -279,31 +279,13 @@ func (p *Page) mediaSurfaceView() {
 }
 
 func (p *Page) headerView() {
-	ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		ui.Box().Style(
-			s.Width(44), s.Height(44), s.Radius(12), s.Align(s.Center), s.Justify(s.Center),
-			s.Background(s.Palette.Accent.Alpha(0.14)),
-		).Children(func() {
-			ui.Icon(kit.Get("sniff")).Style(s.Width(24), s.Height(24), s.TextColor(s.Palette.Accent))
-		})
-		ui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text("视频嗅探").Style(s.FontSize(22), s.FontWeight(s.Bold))
-				ui.Badge(func() string { return p.statusText() }).
-					Style(s.Padding(2, 9), s.Radius(999), s.FontSize(13), s.FontWeight(s.Semibold), s.NoShrink(true),
-						s.Dynamic(func() s.Attr {
-							switch p.statusTone() {
-							case "success":
-								return s.Of(s.Background(s.Palette.Success.Alpha(0.14)), s.TextColor(s.Palette.Success))
-							case "danger":
-								return s.Of(s.Background(s.Palette.Danger.Alpha(0.14)), s.TextColor(s.Palette.Danger))
-							default:
-								return s.Of(s.Background(s.Palette.Accent.Alpha(0.14)), s.TextColor(s.Palette.Accent))
-							}
-						})).Key("sniff-status")
-			})
-			ui.Text("粘贴视频链接，比较画质与编码，选择精确格式下载").Style(kit.SmallStyle, s.SingleLine(true))
-		})
+	kit.PageHeader(kit.PageHeaderOptions{
+		Icon:        "sniff",
+		Title:       "视频嗅探",
+		Description: "粘贴视频链接，比较画质与编码，选择精确格式下载",
+		Badge: func() ui.Element {
+			return kit.StatusBadge(func() string { return p.statusText() }, func() string { return p.statusTone() }, "sniff-status")
+		},
 	})
 }
 

@@ -788,17 +788,11 @@ func (p *Page) settingRow(title, desc string, control func()) {
 }
 
 func (p *Page) viewHeader() {
-	ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Center), s.Padding(0, 0, 6)).Children(func() {
-		ui.Box().Style(
-			s.Width(46), s.Height(46), s.Radius(12), s.NoShrink(true),
-			s.Background(s.Palette.Accent.Alpha(0.14)), s.Align(s.Center), s.Justify(s.Center),
-		).Children(func() {
-			ui.Icon(kit.Get("settings")).Style(s.Width(24), s.Height(24), s.TextColor(s.Palette.Accent))
-		})
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-			ui.Text("设置").Style(s.FontSize(26), s.FontWeight(s.Bold)).Key("settings-title")
-			ui.Text("管理常规行为、浏览器扩展、依赖更新、下载与个性化选项").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.BreakAll(true))
-		})
+	kit.PageHeader(kit.PageHeaderOptions{
+		Icon:        "settings",
+		Title:       "设置",
+		Description: "管理常规行为、浏览器扩展、依赖更新、下载与个性化选项",
+		TitleKey:    "settings-title",
 	})
 }
 

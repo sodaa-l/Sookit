@@ -20,11 +20,14 @@ func TestExtractInitialRender(t *testing.T) {
 		"视频文件", "输出目录", "浏览视频", "浏览输出目录",
 		"▶ 提取音频",
 		"输出文件：选择视频文件后显示默认路径",
-		"就绪", "0%", "自动命名", "FFmpeg",
+		"就绪", "0%", "自动命名",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("initial render missing %q; texts=%v", want, tt.Texts())
 		}
+	}
+	if tt.HasText("FFmpeg") && !tt.HasText(missingFFmpegMsg) {
+		t.Errorf("removed FFmpeg header badge must not render; texts=%v", tt.Texts())
 	}
 	requireButtonDisabled(t, tt, "▶ 提取音频", false)
 	if tt.HasText("请选择视频文件") {

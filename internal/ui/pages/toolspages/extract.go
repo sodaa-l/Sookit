@@ -64,7 +64,11 @@ func (p *ExtractPage) View() {
 		OnFileDrop(func(files []string) { p.handleDropFiles(files) }).
 		OnFileDragOver(func(over bool) { recordDropOver(p.dropOver, dropTargetPage, over) }).Children(func() {
 		pageContent(func() {
-			headerView("extract", "音频提取", "从视频文件中提取原始音频流", "FFmpeg", "extract-badge")
+			kit.PageHeader(kit.PageHeaderOptions{
+				Icon:        "extract",
+				Title:       "音频提取",
+				Description: "从视频文件中提取原始音频流",
+			})
 			ui.Show(p.depsMissing, func() {
 				kit.Alert(missingFFmpegMsg, kit.ToneWarn, "extract-deps-alert")
 			})

@@ -177,28 +177,13 @@ var (
 )
 
 func (p *Page) headerView() {
-	ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		ui.Box().Style(
-			s.Width(42), s.Height(42), s.NoShrink(true), s.Radius(12),
-			s.Background(s.Palette.Accent.Alpha(0.12)),
-			s.Align(s.Center), s.Justify(s.Center),
-		).Children(func() {
-			ui.Icon(kit.Get("monitor")).Style(s.Width(22), s.Height(22), s.TextColor(s.Palette.Accent))
-		})
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text("直播 / Premiere 自动监控").Style(s.FontSize(22), s.FontWeight(s.Bold))
-			ui.Text("输入 YouTube 视频或频道链接，自动轮询；开播或 Premiere 结束后自动下载最高画质").
-				Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
-		})
-		ui.Row().Style(
-			s.Gap(6), s.Padding(5, 11), s.NoShrink(true), s.Radius(999),
-			s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-			s.Align(s.Center),
-		).Children(func() {
-			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(999), s.Background(s.Palette.Accent))
-			ui.Text(func() string { return fmt.Sprintf("%d 个监控任务", len(p.cards.Get())) }).
-				Key("monitor-count").Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
-		})
+	kit.PageHeader(kit.PageHeaderOptions{
+		Icon:        "monitor",
+		Title:       "直播 / Premiere 自动监控",
+		Description: "输入 YouTube 视频或频道链接，自动轮询；开播或 Premiere 结束后自动下载最高画质",
+		Badge: func() ui.Element {
+			return kit.StatusBadge(func() string { return fmt.Sprintf("%d 个监控任务", len(p.cards.Get())) }, nil, "monitor-count")
+		},
 	})
 }
 

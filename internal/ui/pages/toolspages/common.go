@@ -271,28 +271,6 @@ func statusBlock(running *ui.Signal[bool], status *ui.Signal[string], progress *
 	return col
 }
 
-// headerView builds the page header: an accent-tinted icon tile, large title,
-// muted subtitle and an optional trailing badge, as in the shared shell.
-func headerView(iconName, title, desc, badge, badgeKey string) ui.Element {
-	row := ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Center), s.Padding(2, 0))
-	row.Children(func() {
-		ui.Box().Style(
-			s.Width(46), s.Height(46), s.Radius(14), s.NoShrink(true),
-			s.Background(s.Palette.Accent.Alpha(0.14)), s.Align(s.Center), s.Justify(s.Center),
-		).Children(func() {
-			ui.Icon(kit.Get(iconName)).Style(s.Width(24), s.Height(24), s.TextColor(s.Palette.Accent))
-		})
-		ui.Column().Style(s.Gap(3), s.Grow(1), s.MinWidth(0)).Children(func() {
-			ui.Text(title).Style(s.FontSize(26), s.FontWeight(s.Bold), s.NoWrap(true))
-			ui.Text(desc).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.BreakAll(true))
-		})
-		if badge != "" {
-			kit.Badge(badge).Key(badgeKey)
-		}
-	})
-	return row
-}
-
 // pageContent centers a readable-width column inside the page ScrollView so
 // wide windows do not stretch forms across the whole content area.
 func pageContent(body func()) ui.Element {

@@ -362,3 +362,10 @@
 - 用户附图要求“视频嗅探”标题的上端与侧栏选中态上端齐平。`internal/ui/pages/sniffpage/page.go` 新增 `headerTopPadding float32 = 48`，`View()` 在 `kit.PageStyle` 之后覆盖 `s.PaddingTop(headerTopPadding)`；侧栏选中项盒顶 12+24+8+10=54 DIP，页头行顶 48 DIP + 22 DIP 粗体标题首行深色墨迹 6 DIP = 54 DIP。固定 48 不使用 `PageTop(2)`：全屏无标题栏时仍保持墨迹顶 54，且图标块顶 48 仍在 46 DIP 拖动条下方 2 DIP；其余子项沿用 PageStyle 的左右 24/底 28/间距 16，内容整体较原 `PageTop(20)` 上移 18 DIP。
 - 新增 `internal/ui/shell/sniff_header_alignment_test.go` 的 `TestSniffHeaderTitleTopMatchesSelectedSidebarRow`：1131×731 真实壳层分别在 `TitleBar{Height:46, Right:138}` 与清空 TitleBar 两种状态扫描像素，断言选中侧栏项盒 Y=54、标题首个深色墨迹行 Y=54 且 `cleanShellTester` 通过；无头截图目检对齐且无重叠，临时探针与截图已删除。
 - 验证：`CGO_ENABLED=0 go test -count=1 ./internal/ui/shell ./internal/ui/pages/sniffpage` 与 `CGO_ENABLED=0 go build ./...` 通过，`gofmt`/`git diff --check` 无差异。文档同步决策 133、DEVELOPMENT 索引/架构摘要、DELIVERY 顶部与本文件；未升版、未 push、未发布。
+
+## 2026-12-21 全站页头统一与监控样式徽标（决策 134）
+
+- 用户要求各页页头图标/文字大小统一为嗅探页样式，随后补充：徽标改用监控页样式，删除动图页右上角“GIF”与三个 FFmpeg 页右上角“FFmpeg”。新增 `internal/ui/kit/page_header.go`：`PageHeader` 统一 44×44 R12 图标块 + 24 图标、12 行间距、22 Bold 标题、2 列间距、13 Muted 单行副标题，可选标题右侧 8 间距徽标与行末 Action；`StatusBadge` 为监控页白底/1px 描边/6 圆点/13 Medium Muted 文字胶囊，支持动态文字与 tone 圆点色。
+- 八页接入：嗅探动态状态（`sniff-status`）与监控任务计数（`monitor-count`）用监控样式徽标并内联标题右侧；动图页删除“GIF”；字幕烧录/音频覆盖/音频提取删除“FFmpeg”及旧 badge Key；队列刷新按钮保留右侧；设置保留 `settings-title`；各页私有尺寸/行内边距删除，页面级顶部起点与业务/Key 不变。
+- 新增 `internal/ui/kit/page_header_test.go`（44 图标块、间距、徽标位置/白底像素、tone 切换与文字动态更新）与根包 `page_header_uniform_test.go`（八个真实页面在 1131×731 壳层均用共享页头、动图与工具页无独立徽标文本）；工具三页/动图测试更新；设置页连续表面测试采样移到卡片左内边距以避开页头 6 DIP 变化引起的滚动亚像素偏移。
+- 八页 1131×731 截图目检通过，临时探针与截图已删除；`CGO_ENABLED=0 go test -count=1 ./...`、`CGO_ENABLED=0 go vet ./...`、`CGO_ENABLED=0 go tool mygo vet ./...`、`CGO_ENABLED=0 go build ./...` 全部通过。文档同步决策 134（133 标注修订）、DEVELOPMENT 索引/架构摘要、DELIVERY 顶部与本文件；未升版、未 push、未发布。

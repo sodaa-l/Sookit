@@ -72,7 +72,11 @@ func (p *BurnPage) View() {
 		OnFileDrop(func(files []string) { p.handleDropFiles("", files) }).
 		OnFileDragOver(func(over bool) { recordDropOver(p.dropOver, dropTargetPage, over) }).Children(func() {
 		pageContent(func() {
-			headerView("subtitle", "字幕烧录", "将 ASS/SRT 字幕永久烧录到视频画面中", "FFmpeg", "burn-badge")
+			kit.PageHeader(kit.PageHeaderOptions{
+				Icon:        "subtitle",
+				Title:       "字幕烧录",
+				Description: "将 ASS/SRT 字幕永久烧录到视频画面中",
+			})
 			ui.Show(p.depsMissing, func() {
 				kit.Alert(missingFFmpegMsg, kit.ToneWarn, "burn-deps-alert")
 			})

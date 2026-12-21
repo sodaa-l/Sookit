@@ -69,7 +69,11 @@ func (p *ReplacePage) View() {
 		OnFileDrop(func(files []string) { p.handleDropFiles("", files) }).
 		OnFileDragOver(func(over bool) { recordDropOver(p.dropOver, dropTargetPage, over) }).Children(func() {
 		pageContent(func() {
-			headerView("replace", "音频覆盖", "用外部音频替换视频中的原始音轨", "FFmpeg", "replace-badge")
+			kit.PageHeader(kit.PageHeaderOptions{
+				Icon:        "replace",
+				Title:       "音频覆盖",
+				Description: "用外部音频替换视频中的原始音轨",
+			})
 			ui.Show(p.depsMissing, func() {
 				kit.Alert(missingFFmpegMsg, kit.ToneWarn, "replace-deps-alert")
 			})

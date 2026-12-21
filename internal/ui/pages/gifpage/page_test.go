@@ -364,6 +364,11 @@ func TestInitialRenderEmptyState(t *testing.T) {
 	if h.tt.HasText("暂无日志") {
 		h.t.Errorf("log panel must not be rendered on the page")
 	}
+	for _, txt := range h.tt.Texts() {
+		if txt == "GIF" {
+			h.t.Errorf("removed GIF header badge must not render")
+		}
+	}
 	if !h.isDisabled("下载并转 GIF") {
 		h.t.Errorf("download button must be disabled before parsing")
 	}

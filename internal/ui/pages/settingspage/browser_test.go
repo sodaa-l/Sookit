@@ -72,7 +72,8 @@ func TestBrowserSettingsCardsShareOneContinuousSurface(t *testing.T) {
 		if !ok {
 			t.Fatalf("heading %q not found", heading)
 		}
-		x, y := testW/2, int(r.Y)
+		// Sample inside the card's left padding, clear of row text and dividers.
+		x, y := int(r.X)-8, int(r.Y)
 		if y < 28 || y-16 >= testH {
 			t.Fatalf("heading %q rect %+v is not in the sampled viewport", heading, r)
 		}
