@@ -1,12 +1,13 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Downloads the optional components embedded by our NSIS installer.
+  Downloads the components embedded by our NSIS installer.
 .DESCRIPTION
-  Binaries are never committed. FFmpeg is pinned; yt-dlp and Deno are always
-  the latest official GitHub release at build time. GitHub's asset SHA-256
-  digest is checked for yt-dlp/Deno, and a pinned SHA-256 for FFmpeg. Any
-  checksum mismatch removes the download and stops packaging.
+  Binaries are never committed. FFmpeg and aria2c are pinned; yt-dlp and Deno
+  are always the latest official GitHub release at build time. GitHub's asset
+  SHA-256 digest is checked for yt-dlp/Deno, and pinned SHA-256 values for
+  FFmpeg and aria2c. Any checksum mismatch removes the download and stops
+  packaging.
 #>
 [CmdletBinding()]
 param(
@@ -22,6 +23,12 @@ $CacheDir = Join-Path $Root "build/installer-cache"
 # FFmpeg is a fixed, immutable release asset.
 $FFmpegUrl = "https://github.com/GyanD/codexffmpeg/releases/download/8.1.1/ffmpeg-8.1.1-essentials_build.zip"
 $FFmpegHash = "6f58ce889f59c311410f7d2b18895b33c03456463486f3b1ebc93d97a0f54541"
+
+# aria2c is a fixed, immutable release asset. Its release has no GitHub
+# digest, so this is the published archive SHA-256 (also used by the old
+# PyQt6 installer).
+$Aria2Url = "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip"
+$Aria2Hash = "67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288"
 
 function Get-GitHubLatestAsset {
     param([string]$Repo, [string]$Name)
@@ -61,10 +68,12 @@ function Get-PinnedFile {
     }
 }
 
-New-Item -ItemType Directory -Force -Path $PayloadDir, $CacheDir, (Join-Path $PayloadDir "ffmpeg"), (Join-Path $PayloadDir "yt-dlp") | Out-Null
+New-Item -ItemType Directory -Force -Path $PayloadDir, $CacheDir, (Join-Path $PayloadDir "ffmpeg"), (Join-Path $PayloadDir "yt-dlp"), (Join-Path $PayloadDir "aria2c") | Out-Null
 
 $ffZip = Join-Path $CacheDir "ffmpeg-8.1.1-essentials_build.zip"
 Get-PinnedFile -Url $FFmpegUrl -Path $ffZip -Sha256 $FFmpegHash
+$aria2Zip = Join-Path $CacheDir "aria2-1.37.0-win-64bit-build1.zip"
+Get-PinnedFile -Url $Aria2Url -Path $aria2Zip -Sha256 $Aria2Hash
 $ytdlpLatest = Get-GitHubLatestAsset -Repo "yt-dlp/yt-dlp" -Name "yt-dlp.exe"
 $denoLatest = Get-GitHubLatestAsset -Repo "denoland/deno" -Name "deno-x86_64-pc-windows-msvc.zip"
 Write-Host ("Latest yt-dlp release: {0}; latest Deno release: {1}" -f $ytdlpLatest.Version, $denoLatest.Version)
@@ -75,8 +84,9 @@ Get-PinnedFile -Url $ytdlpLatest.Url -Path $ytdlpDest -Sha256 $ytdlpLatest.Sha25
 
 $ffWork = Join-Path $env:TEMP ("sookit-installer-ff-" + [guid]::NewGuid().ToString("N"))
 $denoWork = Join-Path $env:TEMP ("sookit-installer-deno-" + [guid]::NewGuid().ToString("N"))
+$aria2Work = Join-Path $env:TEMP ("sookit-installer-aria2-" + [guid]::NewGuid().ToString("N"))
 try {
-    New-Item -ItemType Directory -Force -Path $ffWork, $denoWork | Out-Null
+    New-Item -ItemType Directory -Force -Path $ffWork, $denoWork, $aria2Work | Out-Null
     Expand-Archive -LiteralPath $ffZip -DestinationPath $ffWork -Force
     $ffmpeg = Get-ChildItem -LiteralPath $ffWork -Recurse -File -Filter "ffmpeg.exe" | Select-Object -First 1
     $ffprobe = Get-ChildItem -LiteralPath $ffWork -Recurse -File -Filter "ffprobe.exe" | Select-Object -First 1
@@ -87,11 +97,15 @@ try {
     $deno = Get-ChildItem -LiteralPath $denoWork -Recurse -File -Filter "deno.exe" | Select-Object -First 1
     if (-not $deno) { throw "Deno archive did not contain deno.exe" }
     Copy-Item -LiteralPath $deno.FullName -Destination (Join-Path $PayloadDir "yt-dlp/deno.exe") -Force
+    Expand-Archive -LiteralPath $aria2Zip -DestinationPath $aria2Work -Force
+    $aria2 = Get-ChildItem -LiteralPath $aria2Work -Recurse -File -Filter "aria2c.exe" | Select-Object -First 1
+    if (-not $aria2) { throw "aria2 archive did not contain aria2c.exe" }
+    Copy-Item -LiteralPath $aria2.FullName -Destination (Join-Path $PayloadDir "aria2c/aria2c.exe") -Force
 } finally {
-    Remove-Item -LiteralPath $ffWork, $denoWork -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $ffWork, $denoWork, $aria2Work -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-$needed = @("ffmpeg/ffmpeg.exe", "ffmpeg/ffprobe.exe", "yt-dlp/yt-dlp.exe", "yt-dlp/deno.exe")
+$needed = @("ffmpeg/ffmpeg.exe", "ffmpeg/ffprobe.exe", "yt-dlp/yt-dlp.exe", "yt-dlp/deno.exe", "aria2c/aria2c.exe")
 foreach ($item in $needed) {
     $path = Join-Path $PayloadDir $item
     if (-not (Test-Path -LiteralPath $path)) { throw "Payload file missing after fetch: $path" }

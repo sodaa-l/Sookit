@@ -28,7 +28,7 @@
 - **精简安装**：仅核心程序
 - **自定义安装**：自行勾选可选组件
 
-安装包已包含 Chrome 扩展文件，首次使用仍需在 Chrome 中手动加载（见下文）。升级安装不会覆盖已有的 FFmpeg 或 yt-dlp 组件。
+无论选择哪种方式，aria2c 都随核心程序安装到 `tools\aria2c\`。安装包已包含 Chrome 扩展文件，首次使用仍需在 Chrome 中手动加载（见下文）。升级安装不会覆盖已有的 FFmpeg 或 yt-dlp 组件。
 
 ### 方式二：源码运行
 
@@ -40,7 +40,7 @@ go run .
 
 首次运行可在「设置 → 依赖更新」点击「下载/更新」，安装内置的 yt-dlp 与 Deno；如果检测到使用 PATH 中的 yt-dlp，则这里只检查版本，不代为下载。
 
-FFmpeg / ffprobe 可放到程序目录的 `tools\ffmpeg\`，也可以使用系统 PATH 中的版本。aria2c 是不随安装包提供的可选加速项，放到 `tools\aria2c\aria2c.exe` 后可在下载设置中启用；缺少时会自动使用默认下载器，不影响功能。
+FFmpeg / ffprobe 可放到程序目录的 `tools\ffmpeg\`，也可以使用系统 PATH 中的版本。aria2c 随安装版提供；源码运行时，可将 `aria2c.exe` 放到 `tools\aria2c\` 后启用。缺少 aria2c 时会自动使用默认下载器，不影响功能。
 
 ## Chrome 视频页按钮
 
@@ -85,7 +85,7 @@ pwsh -File scripts/register_browser_bridge.ps1
 | 运行日志 | `%LOCALAPPDATA%\Sookit\log\sookit.log` |
 | yt-dlp / Deno | 程序目录 `tools\yt-dlp`（完整安装内置；内置版优先，缺失时回退系统 PATH 中的 yt-dlp） |
 | FFmpeg / ffprobe | 程序目录 `tools\ffmpeg`（完整安装内置；缺失时回退系统 PATH） |
-| aria2c | 程序目录 `tools\aria2c\aria2c.exe`（可选加速，不随安装包提供；缺少时使用默认下载器） |
+| aria2c | 程序目录 `tools\aria2c\aria2c.exe`（随安装包提供；源码运行时需自行放置，缺少时使用默认下载器） |
 | Chrome 扩展 | 安装目录下的 `browser-extension`；源码运行时为仓库的 `browser-extension` |
 
 ## 📄 许可

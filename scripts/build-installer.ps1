@@ -4,8 +4,9 @@
   Build the self-maintained Sookit NSIS installer from MyGo's application stage.
 .DESCRIPTION
   Copies only application files into a clean stage (never MyGo's old installer
-  or install.ps1), obtains the pinned optional components, and compiles
-  packaging/installer/installer.nsi with makensis. No code signing is done.
+  or install.ps1), obtains the pinned components (including mandatory
+  aria2c), and compiles packaging/installer/installer.nsi with makensis.
+  No code signing is done.
 #>
 [CmdletBinding()]
 param(
@@ -52,6 +53,7 @@ Require-File (Join-Path $PayloadDir "ffmpeg/ffmpeg.exe") "FFmpeg payload"
 Require-File (Join-Path $PayloadDir "ffmpeg/ffprobe.exe") "FFprobe payload"
 Require-File (Join-Path $PayloadDir "yt-dlp/yt-dlp.exe") "yt-dlp payload"
 Require-File (Join-Path $PayloadDir "yt-dlp/deno.exe") "Deno payload"
+Require-File (Join-Path $PayloadDir "aria2c/aria2c.exe") "aria2c payload"
 
 if (Test-Path -LiteralPath $StageDir) { Remove-Item -LiteralPath $StageDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $StageDir | Out-Null

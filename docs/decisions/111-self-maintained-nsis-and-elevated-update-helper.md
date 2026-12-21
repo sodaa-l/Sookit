@@ -2,6 +2,7 @@
 
 > 日期：2026-12-21　来源：用户 m00987 选择“只让更新器提权”路线，并要求 NSIS 支持“卸载时可选删除 %APPDATA%\Sookit 与 %LOCALAPPDATA%\Sookit”“可安装至 Program Files”“自定义组件选择页”；m01015 批准实施。
 > 关系：本决策部分取代决策 110。110 的 MyGo plugins/updater 原生窗口、原生自动下载开关和默认 per-user 安装器不再采用；110 的工具后台检查、Ed25519 更新清单、mygo.json updates 与 tagPrefix build. 继续有效。
+> 更新（决策 144）：组件清单补充 aria2c 1.37.0，随核心程序始终安装；可选组件仍为 FFmpeg/ffprobe 与 yt-dlp/Deno。
 
 ## 背景
 

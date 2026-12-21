@@ -34,7 +34,7 @@
 5. Chrome 商店/签名版扩展与 `nativehost` 路径变更后，运行设置页诊断确认为“正常”。
 
 ## 4. 外部工具与依赖
-- 正式分发自维护 NSIS 的可选 FFmpeg/ffprobe、Deno、yt-dlp 由固定/最新官方 release 下载到 build/installer-payload（不入库）；需自行核对各工具许可证（FFmpeg LGPL/GPL 配置、Deno MIT、yt-dlp Unlicense 等）与源码/许可提供义务；aria2c 仍不在安装器中捆绑。
+- 正式分发自维护 NSIS 的核心 aria2c 1.37.0 与可选 FFmpeg/ffprobe、Deno、yt-dlp 由固定/最新官方 release 下载到 build/installer-payload（不入库）；需自行核对各工具许可证（aria2c GPL-2.0-or-later、FFmpeg LGPL/GPL 配置、Deno MIT、yt-dlp Unlicense 等）与源码/许可提供义务。
 - yt-dlp/Deno 更新下载依赖 GitHub 端点；在受限网络/代理环境请验证可达性。更新路径已做 zip-slip 与大小/写入检查；Sookit 本体由提权 helper 调 MyGo 核心更新（决策111），工具自动检查只提示不自动下载。
 - 组件更新提权助手（决策 114，2026-12-21 接入）：在真实 Program Files/只读目录验证 yt-dlp/Deno 更新预检转提权、UAC 接受/拒绝、进度百分比、取消标记中止并清理 .part/.aria2/临时 zip/临时文件、部分成功（yt-dlp 更新后 Deno 失败/取消）逐组件结果可读；确认真实 GitHub 下载/替换后版本探测刷新。单测/集成已用注入覆盖，未在真机提权执行。
 - 文件/链接拖放（决策 115）：在真实 Explorer/浏览器将视频/字幕/音频文件拖到工具页各输入框及页面空白处、拖 URL 文本到嗅探/监控/动图输入区，确认真实 OLE 拖放在 MyGo OnFileDrop/OnDataDrop 下生效与提示正确。

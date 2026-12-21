@@ -16,9 +16,18 @@ Sookit 自身以 **GPL-3.0-or-later** 发布（见仓库根 `LICENSE`）。发�
 
 `go.mod`/`go.sum` 中其余条目用于构建工具或间接依赖解析，不会链接进发布的 `Sookit.exe`（可用 `go version -m Sookit.exe` 核对实际嵌入模块）。
 
-## 外部工具（不随本项目发布包捆绑）
+## 安装包内置的外部工具
 
-Sookit 在运行时调用用户环境中的 FFmpeg/ffprobe、yt-dlp、aria2c、Deno 等外部程序；它们各自遵循独立许可证，本项目不重新分发这些二进制（用户可通过设置页下载 yt-dlp/Deno 到本地工具目录）。
+自维护 NSIS 安装包会把下列独立可执行程序放入安装目录的 `tools\`，它们不会链接进 `Sookit.exe`，分别遵循自己的许可证。FFmpeg/ffprobe 与 yt-dlp/Deno 按安装器中选择的组件安装，aria2c 随核心程序始终安装；源码运行时也可由用户自行提供。各工具的源码、版权与完整许可信息以其官方发布为准。
+
+| 组件 | 版本 / 获取方式 | 许可证 |
+|---|---|---|
+| aria2c | 1.37.0，固定发布包 | GPL-2.0-or-later，含 OpenSSL 链接例外；许可原文见 [aria2/COPYING](aria2/COPYING) 与 [aria2/LICENSE.OpenSSL](aria2/LICENSE.OpenSSL) |
+| FFmpeg / ffprobe | 8.1.1 essentials，固定发布包（可选组件） | GPL-3.0（该发布包内的 `LICENSE`） |
+| yt-dlp | 构建时 GitHub latest（可选组件） | Unlicense（上游 `LICENSE`） |
+| Deno | 构建时 GitHub latest（可选组件） | MIT（上游 `LICENSE.md`） |
+
+更新工具时，Sookit 可从上游下载 yt-dlp/Deno 到本地工具目录。
 
 ## 资产
 

@@ -90,7 +90,7 @@ Function ComponentsPage
   ${If} $gCompDialog == error
     Abort
   ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 20u "选择要安装的组件。Sookit 核心程序和卸载程序始终安装；可选组件二进制放在安装目录的 tools 下。"
+  ${NSD_CreateLabel} 0 0 100% 20u "Sookit 核心程序与 aria2c 始终安装；可选组件位于安装目录的 tools 下。"
   Pop $0
   ${NSD_CreateRadioButton} 0 26u 100% 14u "完整安装：核心 + FFmpeg/ffprobe + yt-dlp/Deno"
   Pop $gCompFull
@@ -111,7 +111,7 @@ Function ComponentsPage
   Pop $gCompStartBox
   ${NSD_CreateCheckbox} 14u 142u 100% 14u "创建桌面快捷方式"
   Pop $gCompDesktopBox
-  ${NSD_CreateLabel} 0 166u 100% 34u "升级安装：已存在的 FFmpeg 或 yt-dlp 组件不会被安装器覆盖，避免把设置页更新过的组件降级；需要更新组件时请在 Sookit 设置 → 依赖更新中操作。"
+  ${NSD_CreateLabel} 0 166u 100% 34u "升级安装不会覆盖已有的 FFmpeg 或 yt-dlp；aria2c 随核心程序更新。yt-dlp/Deno 可在 Sookit 设置 → 依赖更新中更新。"
   Pop $0
 
   ${If} $gCompPreset == 0
@@ -340,6 +340,8 @@ Section "Sookit 核心程序（必需）" SecCore
   SetOutPath "$INSTDIR"
   File /r "${STAGE}\*"
   File "${STAGE}\.mygo-files"
+  SetOutPath "$INSTDIR\tools\aria2c"
+  File "${PAYLOAD}\aria2c\aria2c.exe"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\com.sookit.desktop" "DisplayName" "Sookit"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\com.sookit.desktop" "DisplayVersion" "${VERSION}"

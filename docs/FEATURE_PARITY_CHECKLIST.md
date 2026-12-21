@@ -107,8 +107,8 @@
 - **新仓（决策 111）**：
   - 普通权限主进程（未注册 MyGo updater 插件窗口）：设置页“检查 Sookit 更新”+自动检查 watcher（2s 首查、4h±15%、失败 5m→1h），结果驱动“发现新版本/已是最新/失败/已忽略”；提供“打开 Release 页面”“忽略此版本”，ignore_version 仅用户点击写入；自动检查发现新版本时经 app.Notify 通知（同版本每会话仅首次，点击设置页）。
   - “下载并安装更新”（用户确认）才经 ShellExecute runas 启动同 exe `--sookit-update-helper`，UAC 只用于提权 helper；helper 调用 MyGo `Updater.Check()/Update.Install()` 做签名校验、差量/全量下载、原子替换、.mygo-files 清理和首次启动回滚。状态文件回报 starting/checking/downloading/installing/done/failed/cancelled 与百分比，设置页显示进度并可写取消标记；成功后普通权限主进程 App.Relaunch()。40min helper 超时。没有自动下载/自动安装（安装必须点击确认）。
-  - 自维护 NSIS（packaging/installer/installer.nsi + scripts/build-installer.ps1）：默认 Program Files\Sookit、管理员、可改目录（末级规范 Sookit）、核心必选 + FFmpeg+ffprobe / yt-dlp+Deno 可选组件、完整/精简/自定义预设、开始菜单/桌面快捷方式、HKLM 卸载登记、.mygo-files；已存在可选组件不覆盖（不降级）；旧 HKCU per-user 安装提示先卸载不自动删；卸载自定义页两个默认不勾分别删除 %APPDATA%\Sookit / %LOCALAPPDATA%\Sookit（/S 默认不删）。
-  - 组件不入库：FFmpeg 8.1.1 固定 SHA-256；yt-dlp/Deno 每次查询 GitHub latest release 并用 API SHA-256 digest 校验（下载/哈希失败中止构建）；安装到 $INSTDIR\tools 不加入 .mygo-files。
+  - 自维护 NSIS（packaging/installer/installer.nsi + scripts/build-installer.ps1）：默认 Program Files\Sookit、管理员、可改目录（末级规范 Sookit）、核心必选（含 aria2c）+ FFmpeg+ffprobe / yt-dlp+Deno 可选组件、完整/精简/自定义预设、开始菜单/桌面快捷方式、HKLM 卸载登记、.mygo-files；已存在可选组件不覆盖（不降级）；旧 HKCU per-user 安装提示先卸载不自动删；卸载自定义页两个默认不勾分别删除 %APPDATA%\Sookit / %LOCALAPPDATA%\Sookit（/S 默认不删）。
+  - 组件不入库：FFmpeg 8.1.1 与 aria2c 1.37.0 固定 SHA-256；aria2c 始终装入核心；yt-dlp/Deno 每次查询 GitHub latest release 并用 API SHA-256 digest 校验（下载/哈希失败中止构建）；安装到 $INSTDIR\tools 不加入 .mygo-files。
   - 发布：go tool mygo build -skip-installer（仍产 MyGo 签名更新归档/manifest，-upload 上传）；该构建不产 MyGo 安装器。CI 安装 NSIS 后跑 build-installer.ps1 并上传自有安装器+sha256；release.yml 在明确授权后才建 draft Release/上传/人工 Publish。
   - **仍未对齐/边界**：没有旧版常驻更新提示条/导航红点（设置页结果+通知替代）；没有旧独立 updater.exe 窗口，改为设置页进度+取消；无 Authenticode；真实 Program Files/UAC/旧 per-user 迁移/卸载复选框与真实 Release 更新/回滚需人工真机验证。
 - **验收**：
